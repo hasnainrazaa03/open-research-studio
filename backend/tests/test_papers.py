@@ -1,0 +1,146 @@
+"""Offering 1: document parsing, evidence labels, quote verification, reproduction + comparison."""
+import json
+import shutil
+
+import pytest
+
+from app.config import settings
+from app.models import StoredFile
+from app.services.execution.runner import collect_outputs, execute, new_job_dir, run_system_script
+from app.services.papers import assistant
+from app.services.papers.document import build_document, find_quote
+from app.services.papers.guide import apply_edits, build_guide
+from app.services.papers.reproduction import compare, detect_targets, draft_plan, generate_code, parse_table
+from app.services.papers.supplements import parse_codebook, scan_code
+from app.services.papers.walkthrough import build_walkthrough_heuristic
+
+
+def _stored(assets, name, role, fid):
+    d = settings.data_dir / "projects" / "t" / "files" / fid
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(assets / name, d / name)
+    return StoredFile(id=fid, project_id="t", role=role, original_name=name,
+                      stored_path=f"projects/t/files/{fid}/{name}")
+
+
+@pytest.fixture(scope="module")
+def sample(assets):
+    pdf = _stored(assets, "rural_broadband_paper.pdf", "paper", "p1")
+    data = _stored(assets, "rural_broadband_survey.csv", "data", "d1")
+    code = _stored(assets, "rural_broadband_analysis.py", "code", "c1")
+    cb = _stored(assets, "rural_broadband_codebook.md", "codebook", "k1")
+    ext = run_system_script("extract_pdf.py", [pdf], {"path": "inputs/rural_broadband_paper.pdf"})
+    assert ext["ok"], ext
+    doc = build_document(ext["result"], "p1", pdf.original_name)
+    prof = run_system_script("profile_dataset.py", [data], {"path": "inputs/rural_broadband_survey.csv"})
+    assert prof["ok"], prof
+    hits = scan_code(code)
+    codebook = parse_codebook(cb)
+    wt = build_walkthrough_heuristic(doc, prof["result"], codebook, hits, {"has_data": True})
+    return {"doc": doc, "profile": prof["result"], "hits": hits, "codebook": codebook, "wt": wt}
+
+
+def test_document_structure(sample):
+    doc = sample["doc"]
+    titles = [s["title"] for s in doc["sections"]]
+    assert "4 Methods" in titles and "5 Results" in titles
+    labels = [c["label"] for c in doc["captions"]]
+    assert labels == ["Table 1", "Table 2", "Figure 1"]
+    assert all(s["page"] >= 1 for s in doc["sentences"])
+
+
+def test_walkthrough_labels_and_sources(sample):
+    wt = sample["wt"]
+    for t in wt["topics"]:
+        for it in t["items"]:
+            assert it["evidence"] in {"stated", "supplement", "inferred", "missing"}
+            if it["evidence"] == "stated":
+                # every stated item quotes a passage that really exists in the PDF text
+                assert it["sources"] and find_quote(sample["doc"], it["sources"][0]["quote"]) is not None
+            if it["evidence"] == "supplement":
+                assert it["sources"][0].get("line")
+    design = next(t for t in wt["topics"] if t["key"] == "design")["items"][0]
+    assert design["evidence"] == "inferred" and "cross-sectional" in design["text"].lower()
+    unclear = {i.get("check"): i for t in wt["topics"] if t["key"] == "unclear" for i in t["items"]}
+    assert "standard_errors" in unclear and "log_zero" in unclear and "weights" in unclear
+    assert unclear["log_zero"]["resolution"]["evidence"] == "supplement"  # resolved by the authors' code
+
+
+def test_llm_quotes_are_verified(sample, monkeypatch):
+    class FakeProvider:
+        name, model = "fake", "fake-1"
+
+        def complete_json(self, **_):
+            return {"items": [
+                {"topic": "question", "text": "Real quote", "evidence": "stated", "note": "",
+                 "quotes": [{"page": 1, "quote": "This paper examines whether household broadband access is associated "
+                                                 "with employment"}]},
+                {"topic": "findings", "text": "Invented claim", "evidence": "stated", "note": "",
+                 "quotes": [{"page": 2, "quote": "broadband doubled wages in every county we studied"}]},
+            ]}
+
+    monkeypatch.setattr(assistant, "get_provider", lambda: FakeProvider())
+    out, stamp = assistant.build_walkthrough(sample["doc"], sample["profile"], sample["codebook"], sample["hits"],
+                                             {"has_data": True})
+    items = {i["text"]: i for t in out["topics"] for i in t["items"]}
+    assert items["Real quote"]["evidence"] == "stated"
+    assert items["Invented claim"]["evidence"] == "inferred"
+    assert "could not be found" in items["Invented claim"]["note"]
+    assert stamp["unverified_quotes_downgraded"] == 1
+
+
+def test_parse_regression_table():
+    cap = {"body_lines": ["(1) (2)", "Broadband access 0.097*** 0.060**", "(0.026) (0.027)", "Controls No Yes",
+                          "Observations 1,500 1,500", "R-squared 0.009 0.112"]}
+    t = parse_table(cap)
+    assert t["classification"] == "regression" and t["columns"] == ["(1)", "(2)"]
+    row = t["rows"][0]
+    assert row["values"][0]["value"] == 0.097 and row["values"][0]["stars"] == 3
+    assert row["se"][1]["value"] == 0.027
+
+
+def _run_plan(plan, assets):
+    job = new_job_dir("test")
+    shutil.copyfile(assets / "rural_broadband_survey.csv", job / "inputs" / "rural_broadband_survey.csv")
+    (job / "code" / "main.py").write_text(generate_code(plan))
+    sel, res = execute(job, "template")
+    out = collect_outputs(job, job / "collected")
+    shutil.rmtree(job)
+    assert res.exit_code == 0, res.stderr[-2000:]
+    return compare(plan, out["result"], "succeeded")
+
+
+def test_reproduces_table_2_and_detects_discrepancy(sample, assets):
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    cmp = _run_plan(plan, assets)
+    assert cmp["verdict"] == "matched" and cmp["n_checked"] == 8
+    # Changing the ambiguous zero-income decision changes the sample -> mismatch with explained causes
+    for d in plan["sample"]["decisions"]:
+        if d["kind"] == "log_zero":
+            d["choice"], d["user_changed"] = "log1p", True
+    cmp2 = _run_plan(plan, assets)
+    assert cmp2["verdict"] in {"not_matched", "partial"}
+    assert any(c["title"] == "Different analytic sample" for c in cmp2["causes"])
+
+
+def test_reproduces_table_1_and_figure_is_unchecked(sample, assets):
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    p1 = draft_plan(targets["table-1"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    assert _run_plan(p1, assets)["verdict"] == "matched"
+    pf = draft_plan(targets["figure-1"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    assert _run_plan(pf, assets)["verdict"] == "could_not_check"
+
+
+def test_guide_labels_and_user_edits(sample):
+    targets = detect_targets(sample["doc"])
+    g = build_guide(sample["doc"], sample["wt"], sample["profile"], sample["hits"],
+                    {"data": {"name": "d.csv", "sha256": "x"}, "code": [], "codebook": None}, targets)
+    assert {s["stage"] for s in g["steps"]} == {"materials", "environment", "data_prep", "analysis", "outputs"}
+    steps = g["steps"] + [{"id": "", "stage": "analysis", "title": "My check", "instructions": "x"}]
+    steps[0] = {**steps[0], "instructions": "changed"}
+    edited = apply_edits(g, steps)
+    assert edited["steps"][0]["edited"] is True and edited["steps"][0]["evidence"] == g["steps"][0]["evidence"]
+    assert edited["steps"][-1]["evidence"] == "user"

@@ -1,0 +1,185 @@
+"""Shared plan lifecycle (draft -> approved -> run) for both offerings."""
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from ..models import Plan, Project, Run, StoredFile, utcnow
+from ..storage import read_text
+from .common import latest_artifact
+from .datasets import codegen as ds_codegen
+from .datasets.interpret import interpret
+from .datasets.questions import validate as ds_validate
+from .execution.codegen import content_hash
+from .execution.runner import POSTPROCESSORS, enqueue_run, input_record
+from .execution.sandbox import select_backend
+from .papers import reproduction
+
+
+class PlanError(ValueError):
+    def __init__(self, message: str, errors: list[str] | None = None):
+        super().__init__(message)
+        self.errors = errors or []
+
+
+def _profile(db: Session, project_id: str) -> dict | None:
+    a = latest_artifact(db, project_id, "data_profile")
+    return a.data if a else None
+
+
+def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
+    profile = _profile(db, plan.project_id)
+    if plan.kind == "analysis":
+        if profile is None:
+            return ["The dataset has not been profiled yet."], []
+        return ds_validate(plan.data, profile)
+    errors = reproduction.validate_plan(plan.data, profile)
+    warnings = []
+    if plan.data.get("approach") == "authors_code":
+        sel = select_backend("uploaded")
+        if sel.backend is None:
+            warnings.append(sel.reason)
+    for d in plan.data.get("sample", {}).get("decisions", []):
+        if d.get("evidence") == "inferred":
+            warnings.append(f"Unconfirmed decision: {d['question']} (current choice: {d['choice']}).")
+    return errors, warnings
+
+
+def generate_code(db: Session, plan: Plan) -> str:
+    if plan.kind == "analysis":
+        profile = _profile(db, plan.project_id)
+        return ds_codegen.generate_code(plan.data, profile, plan.id, plan.version)
+    if plan.data.get("approach") == "authors_code":
+        ac = plan.data.get("authors_code", {})
+        sf = db.get(StoredFile, ac.get("file_id", ""))
+        return read_text(sf, limit=200_000) if sf else "# Code file not found."
+    return reproduction.generate_code(plan.data, plan.id, plan.version)
+
+
+def plan_view(db: Session, plan: Plan) -> dict:
+    errors, warnings = validate_plan(db, plan)
+    code = ""
+    code_error = ""
+    if not errors:
+        try:
+            code = generate_code(db, plan)
+        except Exception as exc:  # surface generation problems as a plan error, not a 500
+            code_error = f"Could not generate code for this plan: {exc}"
+    return {**plan.to_dict(), "errors": errors + ([code_error] if code_error else []), "warnings": warnings,
+            "code_preview": code}
+
+
+def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -> Plan:
+    """Editing an approved plan creates a new draft version; drafts are edited in place."""
+    data = dict(data)
+    if plan.kind == "reproduction":
+        old = {d["id"]: d for d in plan.data.get("sample", {}).get("decisions", [])}
+        for d in data.get("sample", {}).get("decisions", []):
+            prev = old.get(d.get("id"))
+            if prev and prev.get("choice") != d.get("choice"):
+                d["user_changed"] = True
+                d["evidence"] = "inferred"
+                d["rationale"] = (prev.get("rationale", "") + " Changed by the reviewer from "
+                                                               f"'{prev.get('choice')}' to '{d.get('choice')}'.").strip()
+    if plan.status == "draft":
+        plan.data = data
+        if title:
+            plan.title = title[:300]
+        db.flush()
+        return plan
+    new = Plan(project_id=plan.project_id, kind=plan.kind, title=(title or plan.title)[:300],
+               version=plan.version + 1, status="draft", data=data, parent_id=plan.id)
+    db.add(new)
+    db.flush()
+    return new
+
+
+def approve(db: Session, plan: Plan) -> Plan:
+    errors, _ = validate_plan(db, plan)
+    if errors:
+        raise PlanError("The plan has problems that must be fixed before approval.", errors)
+    plan.status = "approved"
+    plan.approved_at = utcnow()
+    plan.content_hash = content_hash(plan.data)
+    db.flush()
+    return plan
+
+
+def start_run(db: Session, plan: Plan) -> Run:
+    if plan.status != "approved":
+        raise PlanError("Approve the plan before running it.")
+    errors, _ = validate_plan(db, plan)
+    if errors:
+        raise PlanError("The plan is no longer valid for the current data.", errors)
+    project = db.get(Project, plan.project_id)
+    data_ref = (plan.data.get("data") if plan.kind == "analysis" else plan.data.get("materials", {}).get("data")) or {}
+    data_file = db.get(StoredFile, data_ref.get("file_id", "")) if data_ref else None
+    if data_file is None:
+        raise PlanError("The dataset used by this plan was deleted. Upload it again and create a new plan.")
+    if data_file.sha256 != data_ref.get("sha256"):
+        raise PlanError("The dataset changed since this plan was created. Create a new plan for the new version.")
+    code = generate_code(db, plan)
+    inputs = [input_record(data_file)]
+    params: dict = {}
+    code_origin = "template"
+    command = "python analysis.py" if plan.kind == "analysis" else "python reproduction.py"
+    citations: list[dict] = []
+    limitations: list[str] = list(plan.data.get("limitations", []))
+    if plan.kind == "analysis":
+        params = {"method": plan.data["method"], "options": plan.data.get("options", {}),
+                  "seed": plan.data.get("options", {}).get("seed"),
+                  "preprocessing": plan.data.get("preprocessing", {})}
+        title = f"{plan.title}"
+    else:
+        t = plan.data["target"]
+        title = plan.title or f"Reproduce {t['label']}"
+        citations = [{"kind": "paper", "page": t["page"], "label": t["label"], "quote": t["title"]}]
+        for d in plan.data.get("sample", {}).get("decisions", []):
+            citations += [s for s in d.get("sources", [])][:1]
+            if d.get("evidence") == "inferred":
+                limitations.append(f"Inferred decision: {d['question']} → {d['choice']}.")
+        limitations.insert(0, plan.data.get("scope_statement", ""))
+        params = {"seed": plan.data.get("seed", 0), "approach": plan.data.get("approach", "template")}
+        if plan.data.get("approach") == "authors_code":
+            ac = plan.data["authors_code"]
+            code_files = [c["file_id"] for c in plan.data.get("materials", {}).get("code", [])]
+            entry = ac.get("entry_name", "")
+            code_origin = "uploaded"
+            command = f"python {entry} inputs/{data_file.original_name}"
+            params.update({"code_files": code_files, "argv": [f"code/{entry}", f"inputs/{data_file.original_name}"]})
+            for fid in code_files:
+                sf = db.get(StoredFile, fid)
+                if sf:
+                    inputs.append(input_record(sf) | {"path": f"code/{sf.original_name}"})
+            title = plan.title or f"Run authors' code for {t['label']}"
+    run = Run(project_id=project.id, plan_id=plan.id, kind=plan.kind, title=title[:300], status="queued",
+              code_origin=code_origin, inputs=inputs, plan_snapshot={**plan.data, "_plan": {
+                  "id": plan.id, "version": plan.version, "title": plan.title}},
+              plan_hash=plan.content_hash, code=code, command=command, params=params,
+              provider=plan.data.get("provider", {}), citations=citations,
+              limitations=[x for x in limitations if x])
+    db.add(run)
+    db.flush()
+    rid = run.id
+    db.commit()
+    enqueue_run(rid)
+    return run
+
+
+def _post_analysis(db: Session, run: Run) -> None:
+    if run.status == "succeeded":
+        run.interpretation = interpret(run.plan_snapshot, run.outputs)
+
+
+def _post_reproduction(db: Session, run: Run) -> None:
+    cmp = reproduction.compare(run.plan_snapshot, run.outputs, run.status)
+    if run.code_origin == "uploaded" and run.status == "succeeded":
+        cmp["summary"] = ("The authors' code ran, but its printed output is not parsed automatically. Compare the "
+                          "log output with the paper's values; no automatic match was recorded.")
+        cmp["verdict"] = "could_not_check"
+    if run.status == "not_executed":
+        cmp["summary"] = "Nothing was executed, so the result could not be checked. " + (run.error or {}).get("hint", "")
+    run.comparison = cmp
+
+
+POSTPROCESSORS["analysis"] = _post_analysis
+POSTPROCESSORS["reproduction"] = _post_reproduction

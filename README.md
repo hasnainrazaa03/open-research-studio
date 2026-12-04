@@ -1,0 +1,188 @@
+# Open Research Studio
+
+*An open research workbench for students, research assistants and independent researchers working with quantitative data.*
+(The name is provisional — see [Renaming](#renaming).)
+
+It has **two independent offerings** that share projects, files, execution, run history and exports:
+
+| | **Understand & Reproduce a Paper** | **Explore a Dataset** |
+|---|---|---|
+| You bring | A paper PDF, plus optional data, code, codebook, repository link | One CSV, Excel (.xlsx) or Parquet file |
+| You get | A source-linked walkthrough of how the study was done → an editable, ordered replication guide → a reviewed plan to reproduce one table or figure, run in a sandbox and compared with the paper | A data profile with quality warnings → an assessment of whether your question is answerable (and whether it is causal) → a reviewed analysis plan → charts, tables, plain-language results, code and exports |
+
+Neither offering depends on the other, and nothing runs until you approve a plan.
+
+---
+
+## Quick start
+
+**Requirements:** [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you), Node.js 20+ and npm. macOS or Linux. Docker is optional.
+
+```bash
+make setup      # backend deps (uv) + frontend deps (npm) + .env from .env.example
+make dev        # API on http://127.0.0.1:8000, web app on http://127.0.0.1:5173
+```
+
+Open **http://127.0.0.1:5173**. On first start two **sample projects** are created and processed in the background (about 10 seconds): a fictional paper with simulated data, and a simulated school-district dataset.
+
+Single-process alternative (serves the built UI from the API): `make run` → http://127.0.0.1:8000.
+
+Without `make`:
+
+```bash
+cd backend && uv sync && .venv/bin/uvicorn app.main:app --port 8000        # terminal 1
+cd frontend && npm install && npm run dev                                   # terminal 2
+```
+
+Other tasks: `make test` (backend tests + frontend type-check), `make worker-image` (optional Docker isolation), `make samples` (regenerate sample assets), `make clean-data` (delete all local projects).
+
+### Optional: a language model
+
+The default is an **offline assistant** (deterministic rules + a methods glossary) — everything works without any API key. To use Claude for the walkthrough, explanations and question-to-column mapping:
+
+```bash
+make setup-anthropic
+# in .env:
+ORS_LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=...            # stays on the server; never sent to the browser or written to logs
+```
+
+The default model is `claude-opus-5-5` (`ORS_ANTHROPIC_MODEL`), called with structured JSON outputs and the API's server-side refusal fallback enabled (`ORS_ANTHROPIC_FALLBACKS=off` to disable). If a call fails, the app falls back to the offline assistant and says so in the UI.
+
+### Optional: Docker isolation
+
+With Docker running, `make worker-image` builds `ors-worker:latest`; the app then uses containers automatically (`ORS_SANDBOX=auto`). This is also what enables running **code uploaded with a paper**.
+
+---
+
+## How it works
+
+```
+ Browser (React + TypeScript, Vite)
+        │  /api
+ FastAPI app ──────────────── SQLite (metadata)  +  ./data (immutable uploads, run outputs)
+   │  papers/   datasets/   plans + runs   workspace   exports
+   │
+   ├─ LLM provider interface ── mock (offline)  |  anthropic (optional)
+   │
+   └─ Sandbox runner ──► Docker container  |  macOS sandbox-exec  |  separate process  |  demo (no execution)
+                          (profiling, PDF extraction, analyses, reproductions — never in the API process)
+```
+
+**Stack choice.** The repository was empty. Python/FastAPI was chosen because the core work (pandas, statsmodels, scikit-learn, PDF text extraction) lives in the Python ecosystem; React + TypeScript + Vite for a typed, fast UI; SQLite + local files so it runs with zero infrastructure. Charts are hand-built SVG (no chart dependency) so they share one visual system and always offer a table view.
+
+### Offering 1 — Understand & Reproduce a Paper
+
+1. **Extract** (sandboxed): `pdfplumber` reads page text and typography. The API turns it into sections, paragraphs, sentences and table/figure captions, each with its page number.
+2. **Walkthrough**: research question, motivation, hypotheses, design, data/sample, variables, data preparation, methods, sequence of analyses, findings, limitations, and **missing or unclear details**. Every item carries one evidence label:
+   - **Stated** — a direct quote, with page, section and a clickable source viewer that highlights the passage;
+   - **Supplement / code** — found in an uploaded codebook or analysis script (file + line);
+   - **Inferred** — the system's interpretation, listing the passages it is based on;
+   - **Missing / unclear** — from a generic checklist (standard-error estimator, software versions, seeds for stochastic methods, weights, log of zeros, timing, sample size, missing-data handling, data/code availability, variables absent from the data). Gaps that the supplementary code resolves are shown as resolved, with the code line.
+   With a language model, every quote it cites is **verified against the PDF text**; unverifiable "stated" claims are downgraded to *inferred* with a note.
+3. **Explain**: ask about an item, a section, or anything in the paper. Answers separate the paper's words (stated) from general method knowledge (background) and the system's mapping (inferred).
+4. **Replication guide**: ordered steps across five stages (materials, environment, data preparation, analyses, output checks), each with evidence label, status (*ready / decision needed / blocked*), code, expected output and a check. Edit, reorder, add, delete, mark reviewed; edits are versioned; export to Markdown.
+5. **Reproduce one result**: tables and figures are detected and parsed (regression tables: coefficients, standard errors, N, R²; descriptive tables: group statistics). A **reproduction plan** is drafted with sample construction, **researcher decisions** (e.g. how zeros were handled before a log transform, which robust SE estimator, weights), models or summaries, and the reported values to compare. You review, edit and approve it; generated code runs in the sandbox; the result is compared with the paper with explicit tolerances (*rounds to the printed value*; N exact) and given a verdict: **Matched / Partially matched / Did not match / Could not be checked**, with likely causes of discrepancies. Coverage is shown per result; the app never claims the whole paper was reproduced.
+
+### Offering 2 — Explore a Dataset
+
+1. **Profile** (sandboxed): types (numeric, categorical, binary, identifier, date, year, text), missingness, duplicates and duplicate IDs, panel structure, distributions, outliers, missing-data codes such as 999, numbers stored as text, inconsistent category spellings, impossible percentages — each warning explains why it matters. Raw rows (first 100 and a random sample) are viewable; the original file is never modified.
+2. **Question**: type a question or pick a suggestion. Rules decide feasibility (*yes / partly / no*), detect **causal language** and propose an associational reframing, choose the columns and a method with rationale, assumptions, limitations and data that would help.
+3. **Plan**: method, variables, options (seed, test split, k, period…), data-preparation decisions and row filters, validated against the profile, with the exact code shown before approval.
+4. **Results**: plain-language summary generated from the numbers (never causal wording; always "what this does not show"), metrics, charts with table views, tables, data-preparation steps, code, logs, provenance.
+
+Methods: descriptive summaries · group comparisons (Welch t-test / ANOVA + Kruskal–Wallis / chi-square, effect sizes) · correlations (Pearson + Spearman) · regression (OLS with HC1 robust SEs, or logistic with odds ratios and marginal effects; VIF check; residual plot) · prediction/classification (random forest or linear/logistic; held-out test set, 5-fold CV, baseline, permutation importance, leakage warning) · clustering (k-means with silhouette, explicit "not automatically meaningful" warning) · time trends (aggregation by period, linear trend with CI, coverage warnings).
+
+### Shared run record
+
+Every run stores: input files with version and SHA-256, the approved plan snapshot and hash, the exact code, command, sandbox type and limits, library versions, seed and parameters, provider/model (if any), logs, outputs (tables, charts, metrics, values), comparison or interpretation, sources and known limitations. Exports: **notebook (.ipynb)**, **Python script**, **run summary (.md)**, **results (.json)**, **zip bundle** (optionally with inputs). The zip runs standalone: `python reproduction.py` with the inputs in `./inputs/`. Whole projects export as a zip too.
+
+---
+
+## Safety, privacy and execution
+
+| Code | Where it runs | Notes |
+|---|---|---|
+| Data profiling, PDF text extraction (fixed scripts) | Docker → macOS sandbox → separate process | Untrusted files are parsed **outside** the API process. |
+| Analyses and reproductions (generated from vetted templates, parameters validated) | Docker → macOS sandbox → separate process; **not executed** if `ORS_SANDBOX=demo` | Column names and text are embedded only as escaped literals; formulas use sanitized identifiers. |
+| Code uploaded with a paper | **Docker only** | Without Docker the run is recorded as *not executed* (safe demo) with the reason and the code shown. |
+
+- **Docker**: `--network none`, read-only root filesystem, non-root user, all capabilities dropped, `no-new-privileges`, memory/CPU/PID limits, read-only inputs.
+- **macOS sandbox** (`sandbox-exec`, used when Docker is unavailable): network denied, launching other programs denied, writes confined to the run folder, the home folder / other projects / the repository unreadable; CPU, memory (RSS watchdog) and wall-clock limits.
+- **Separate process** (Linux without Docker): CPU/memory/time limits, no secrets in the environment, network blocked only if `unshare` is available; labeled "reduced isolation" and used only for template-generated code.
+- Runs receive a minimal environment (no API keys); logs are scrubbed for key patterns.
+- Uploads: per-role extension allowlists, magic-byte checks, size limits, safe filenames, zip archives listed but never extracted outside a container; stored read-only and versioned.
+- Model output never decides what code runs. Paper text is passed to a model as quoted data, never as instructions.
+- Files are stored only on this machine (`./data`), never used to train models, and deleting a project deletes its files and run outputs. The **System & privacy** page shows exactly what is enabled and what is sent to a language model (nothing in offline mode).
+
+---
+
+## What is real, what is demo
+
+| Feature | Status |
+|---|---|
+| PDF extraction, walkthrough, evidence labels, source viewer, explanations (offline) | **Real** (deterministic rules; quality depends on how clearly the paper is written) |
+| Walkthrough / explanations with Claude | **Implemented, not exercised against the live API in this build** (no key was available); falls back to offline mode on any error |
+| Replication guide generation and editing | **Real** |
+| Table detection and reported-value extraction | **Real, best-effort** — works for text-based tables with one row per line; values should be checked in the plan |
+| Reproduction of regression and descriptive tables, comparison and verdicts | **Real** — executed in the sandbox and compared numerically |
+| Figures | Recomputed for real; **comparison needs values you enter** (figures print no numbers) |
+| Running authors' uploaded code | **Docker only.** The Docker backend is implemented but **was not exercised here** (the Docker daemon was not running); without Docker it is a clearly labeled *not executed* demo |
+| Dataset profiling, question assessment, all seven analysis methods, interpretation | **Real** |
+| Sample projects | Real runs on **simulated data and a fictional paper**, labeled as samples everywhere; not research findings |
+
+---
+
+## Assumptions and decisions
+
+- **Scope:** quantitative, tabular studies (survey, administrative, panel). One result per reproduction plan; multiple results are reproduced as separate plans whose runs are listed together, with coverage shown.
+- **Comparison tolerance:** a reproduced value matches when it rounds to the printed value (±0.5 of the last printed digit); sample sizes must match exactly. Editable per value.
+- **Defaults when the paper is silent** (always shown as *inferred* decisions you can change): drop rows with values ≤ 0 before a log transform; HC1 for unspecified "robust" standard errors; unweighted estimates; listwise deletion for missing values.
+- **Causal language** in a dataset question is always flagged; results are reported as associations.
+- **Panel data** is detected and flagged (rows treated as independent overstate precision); panel estimators are not offered in the MVP.
+- **Repository links** are stored as references only; nothing is fetched from the internet (avoids SSRF and licensing issues). Upload code files or a zip instead.
+- **Raw-data view** shows the first 100 rows and a reproducible random sample of 100 (paging through the full file is not offered).
+- **Excel:** only the first sheet is read (noted in the profile). Legacy `.xls` is not supported.
+- Limits (configurable): 50 MB per file, 1,000,000 rows, 300 columns, 80 PDF pages, 180 s / 2 GB per run.
+
+## Limitations and next steps
+
+- Scanned PDFs (no text layer) are rejected — OCR is not included. Multi-column layouts and complex tables may be parsed imperfectly.
+- Only Python reproductions are generated; Stata/R scripts can be read as evidence but not executed.
+- Supported reproduction models: OLS / linear probability, logit, group summaries. No fixed-effects panel estimators, IV, DiD or survey-design variance estimation yet.
+- The offline assistant answers by locating passages and explaining recognized methods; it does not write free-form prose. A language model improves explanations but is optional.
+- No user accounts or sharing: this is a single-user local application.
+- Possible next steps: authors'-code output parsing for automatic comparison, more estimators, OCR, multi-sheet Excel, guide-to-plan linking for whole-paper reproduction as a sequence of runs.
+
+---
+
+## Project layout
+
+```
+backend/
+  app/
+    main.py, config.py, db.py, models.py, storage.py
+    routers/            projects (workspace, files) · papers · datasets · runs (plans + runs + exports)
+    services/
+      execution/        sandbox.py (backends + policy) · runner.py (run lifecycle) · codegen.py (safe codegen helpers)
+      papers/           document · walkthrough · supplements · glossary · assistant · guide · reproduction · service
+      datasets/         methods · questions · codegen · interpret · service
+      llm/              base (interface) · anthropic_provider · selection
+      plans.py, exports.py, common.py
+    worker_scripts/     sandboxed profiling and PDF extraction scripts
+    samples/            seed.py + assets (fictional paper, simulated data, codebook, script)
+  scripts/make_samples.py
+  tests/                safety · papers · datasets · API end to end
+frontend/src/
+  pages/                Home · Workspace · NewProject · RunPage · System · paper/* · dataset/*
+  components/           Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
+worker/Dockerfile       container image for isolated runs
+```
+
+## Testing
+
+`make test` runs 33 backend tests (upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
+
+## Renaming
+
+Change `ORS_APP_NAME` in `.env` (shown throughout the UI and in exports) and the fallback in `frontend/src/brand.ts`; the `<title>` in `frontend/index.html` and the favicon are the only other places the name appears.

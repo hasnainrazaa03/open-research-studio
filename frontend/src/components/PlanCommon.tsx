@@ -1,0 +1,80 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api";
+import { useAsyncAction } from "../hooks";
+import type { PlanRec, RunLite } from "../types";
+import { CodeView } from "./CodeView";
+import { Icon } from "./Icon";
+import { Disclosure, ErrorBox, Spinner } from "./ui";
+
+export function PlanStatus({ plan }: { plan: Pick<PlanRec, "status" | "version"> }) {
+  if (plan.status === "approved") return <span className="badge ok"><Icon name="check" size={12} stroke={2.6} />Approved · v{plan.version}</span>;
+  if (plan.status === "superseded") return <span className="badge">Superseded · v{plan.version}</span>;
+  return <span className="badge warn">Draft · v{plan.version} — review before running</span>;
+}
+
+export function Validation({ plan }: { plan: PlanRec }) {
+  if (!plan.errors?.length && !plan.warnings?.length) {
+    return <div className="callout ok"><Icon name="check" className="ic" /><div>The plan is consistent with the data. Review it, then approve.</div></div>;
+  }
+  return (
+    <div className="stack tight">
+      {!!plan.errors?.length && (
+        <div className="callout bad"><Icon name="alert" className="ic" /><div><strong>Fix before approving</strong>
+          <ul className="clean small" style={{ marginTop: 4 }}>{plan.errors.map((e) => <li key={e}>{e}</li>)}</ul></div></div>
+      )}
+      {!!plan.warnings?.length && (
+        <div className="callout warn"><Icon name="alert" className="ic" /><div><strong>Check these</strong>
+          <ul className="clean small" style={{ marginTop: 4 }}>{plan.warnings.map((e) => <li key={e}>{e}</li>)}</ul></div></div>
+      )}
+    </div>
+  );
+}
+
+export function CodePreview({ plan, label }: { plan: PlanRec; label: string }) {
+  if (!plan.code_preview) return null;
+  return (
+    <Disclosure summary={<>{label} <span className="subtle small">({plan.code_preview.split("\n").length} lines — exactly what will run)</span></>}>
+      <CodeView code={plan.code_preview} maxHeight={460} />
+    </Disclosure>
+  );
+}
+
+/** Save / approve / run controls shared by both plan editors. */
+export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone }: {
+  plan: PlanRec; dirty: boolean; onSave: () => Promise<PlanRec | undefined>; onChanged: (p: PlanRec) => void; runs: RunLite[]; tone: "paper" | "dataset";
+}) {
+  const act = useAsyncAction();
+  const nav = useNavigate();
+  const [confirmed, setConfirmed] = useState(false);
+  const planRuns = runs.filter((r) => r.plan_id === plan.id);
+  const hasErrors = !!plan.errors?.length;
+  return (
+    <div className="stack tight">
+      <ErrorBox error={act.error} />
+      <div className="approve-bar">
+        <div className="small muted grow">
+          {dirty ? "You have unsaved changes." :
+            plan.status === "draft" ? "Nothing runs until you approve this plan." :
+              plan.status === "approved" ? `Approved${planRuns.length ? ` · ${planRuns.length} run${planRuns.length > 1 ? "s" : ""}` : ""}. Editing creates a new version; past runs keep this one.` : "This version was replaced by a newer one."}
+        </div>
+        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(onSave)}>{act.busy && <Spinner />}Save changes</button>}
+        {!dirty && plan.status === "draft" && (
+          <>
+            <label className="checkbox small"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
+            <button className={`btn ${tone}`} disabled={hasErrors || !confirmed || act.busy}
+              onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/approve`)))}>
+              {act.busy && <Spinner />}<Icon name="check" size={15} />Approve plan
+            </button>
+          </>
+        )}
+        {!dirty && plan.status === "approved" && (
+          <button className={`btn ${tone}`} disabled={act.busy}
+            onClick={() => act.run(async () => { const r = await api.post<RunLite>(`/api/plans/${plan.id}/run`); nav(`/runs/${r.id}`); })}>
+            {act.busy && <Spinner />}<Icon name="play" size={14} />{planRuns.length ? "Run again" : "Run in sandbox"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,2601 @@
+respondent_id,region,age,female,education,household_income,broadband,employed,search_hours,remote_any,survey_weight
+R00001,Midwest,57,1,Bachelor's or higher,69800.0,1,1,3.1,0,1.19
+R00002,West,80,0,Some college,,0,0,2.5,1,0.731
+R00003,South,53,0,High school,37400.0,0,1,0.8,1,0.76
+R00004,West,57,1,Some college,53400.0,1,1,0.6,0,1.169
+R00005,Midwest,50,0,High school,59800.0,0,1,1.8,0,0.55
+R00006,Northeast,55,0,High school,119300.0,0,1,2.0,0,0.781
+R00007,South,70,1,Bachelor's or higher,460000.0,1,1,1.4,0,1.134
+R00008,South,65,1,High school,45500.0,0,0,1.0,0,1.837
+R00009,West,78,0,Some college,51300.0,0,0,0.2,0,1.534
+R00010,South,34,1,Bachelor's or higher,41400.0,1,0,2.9,0,1.088
+R00011,Midwest,25,0,Some college,97600.0,1,0,1.3,0,0.906
+R00012,South,71,1,Some college,91200.0,0,1,1.4,0,1.069
+R00013,South,57,0,High school,63900.0,1,1,2.2,0,1.508
+R00014,South,70,1,High school,75500.0,0,0,3.4,0,1.28
+R00015,Midwest,69,0,Less than high school,43100.0,1,0,0.5,0,1.686
+R00016,South,77,1,Some college,229400.0,1,1,0.9,1,1.473
+R00017,Midwest,38,0,High school,62600.0,1,0,4.2,0,1.063
+R00018,West,56,1,High school,47100.0,1,1,0.2,0,0.718
+R00019,South,78,0,High school,25700.0,0,0,3.2,0,1.198
+R00020,Northeast,74,1,High school,113400.0,0,1,0.1,0,0.831
+R00021,West,43,0,Bachelor's or higher,171900.0,1,1,1.2,0,1.185
+R00022,South,28,0,Some college,50200.0,1,0,2.0,0,0.927
+R00023,Northeast,29,1,High school,18200.0,1,1,1.8,1,1.284
+R00024,West,47,0,Less than high school,17900.0,0,1,1.6,0,0.491
+R00025,West,30,1,Bachelor's or higher,130700.0,1,0,2.2,0,0.376
+R00026,Midwest,27,1,Some college,53400.0,1,0,9.1,0,1.181
+R00027,West,62,0,High school,47400.0,0,1,0.9,0,1.664
+R00028,Midwest,30,0,High school,37500.0,0,0,1.1,0,0.678
+R00029,South,47,0,High school,41500.0,1,1,1.7,1,0.883
+R00030,Northeast,40,0,High school,0.0,0,0,5.9,1,1.262
+R00031,Midwest,58,1,High school,160800.0,1,1,2.8,0,0.832
+R00032,Midwest,78,0,Some college,38200.0,0,1,0.5,1,1.002
+R00033,West,36,0,Bachelor's or higher,117300.0,1,1,4.2,0,1.11
+R00034,Northeast,30,0,Bachelor's or higher,108300.0,1,0,4.2,0,1.325
+R00035,Midwest,59,0,Less than high school,,0,0,2.6,0,0.727
+R00036,South,71,1,High school,79600.0,1,0,0.7,0,1.212
+R00037,West,51,0,Bachelor's or higher,34000.0,1,0,2.6,1,1.2
+R00038,South,21,1,Bachelor's or higher,61700.0,1,0,3.2,0,0.884
+R00039,Northeast,33,0,High school,80000.0,0,0,0.6,0,1.941
+R00040,South,40,0,Bachelor's or higher,74400.0,1,1,3.1,0,1.058
+R00041,South,28,0,High school,28200.0,0,0,3.7,0,0.95
+R00042,Northeast,22,0,High school,35800.0,1,0,1.8,1,0.505
+R00043,Midwest,62,0,Some college,38300.0,0,1,0.4,0,0.656
+R00044,South,54,0,High school,55900.0,0,1,3.6,0,0.889
+R00045,Midwest,36,1,Bachelor's or higher,45600.0,1,0,6.1,0,0.936
+R00046,Midwest,75,0,High school,64300.0,1,0,1.5,0,0.844
+R00047,South,28,1,Some college,77000.0,1,0,1.8,0,0.961
+R00048,South,66,0,Some college,39200.0,1,1,6.1,1,0.704
+R00049,South,69,0,Less than high school,0.0,0,0,1.0,0,0.937
+R00050,West,42,0,High school,49200.0,0,1,4.0,0,1.358
+R00051,South,52,0,High school,110100.0,0,0,4.1,0,0.702
+R00052,South,51,1,Bachelor's or higher,87000.0,0,1,2.3,1,0.994
+R00053,Midwest,78,1,High school,83800.0,1,1,1.2,0,0.58
+R00054,Midwest,29,1,Some college,65300.0,1,0,4.7,0,1.331
+R00055,Northeast,46,0,High school,33200.0,1,1,1.3,0,1.104
+R00056,Northeast,58,1,Some college,63100.0,1,0,1.7,1,0.972
+R00057,South,35,0,Some college,30100.0,0,0,5.5,0,0.956
+R00058,South,24,1,High school,40100.0,0,1,0.4,0,0.841
+R00059,Midwest,28,1,High school,38700.0,0,0,0.4,0,1.145
+R00060,South,31,1,Bachelor's or higher,89100.0,1,1,0.5,0,1.02
+R00061,West,80,0,High school,49600.0,1,0,0.2,0,0.768
+R00062,West,48,1,Some college,261800.0,1,1,0.8,0,1.159
+R00063,Northeast,21,1,Some college,57900.0,1,0,3.9,1,0.809
+R00064,South,78,0,Some college,114200.0,1,1,1.3,0,1.284
+R00065,Northeast,19,1,High school,0.0,0,0,2.3,0,1.412
+R00066,South,23,0,High school,73400.0,1,0,1.6,0,0.963
+R00067,South,77,1,Bachelor's or higher,72500.0,0,1,1.9,0,0.707
+R00068,Midwest,67,0,Some college,64200.0,1,0,4.2,0,1.439
+R00069,South,18,0,Bachelor's or higher,45200.0,0,0,2.5,0,0.718
+R00070,South,69,1,Less than high school,57400.0,1,1,2.1,0,1.08
+R00071,South,34,1,Bachelor's or higher,103400.0,1,1,3.0,0,0.604
+R00072,West,62,1,Some college,98600.0,1,1,2.2,0,0.781
+R00073,Midwest,77,1,Bachelor's or higher,324800.0,1,0,3.4,0,0.871
+R00074,South,59,1,Some college,186200.0,1,0,1.2,0,0.623
+R00075,Midwest,23,1,Bachelor's or higher,0.0,0,0,3.5,0,0.675
+R00076,South,22,0,High school,48100.0,0,0,1.7,1,0.606
+R00077,Midwest,44,1,High school,0.0,0,1,2.2,0,1.184
+R00078,Midwest,39,0,High school,58600.0,0,1,2.2,0,0.705
+R00079,South,64,1,Some college,0.0,0,0,5.1,0,0.627
+R00080,Midwest,51,0,High school,35600.0,0,0,1.0,0,0.627
+R00081,West,54,0,Bachelor's or higher,51900.0,0,1,2.1,0,0.992
+R00082,Midwest,42,1,Less than high school,10000.0,0,0,1.5,0,0.86
+R00083,Midwest,19,0,Some college,42400.0,0,0,0.5,0,1.104
+R00084,Northeast,37,1,Some college,26100.0,0,0,0.6,0,1.173
+R00085,Northeast,39,0,High school,27900.0,0,1,0.1,0,1.173
+R00086,South,44,1,Some college,142100.0,0,0,0.5,0,1.251
+R00087,South,37,1,Bachelor's or higher,102400.0,1,0,3.0,1,1.032
+R00088,Midwest,79,0,Bachelor's or higher,167600.0,1,1,3.9,0,1.027
+R00089,Midwest,66,0,Some college,121700.0,1,1,1.3,0,1.104
+R00090,Northeast,23,0,Some college,24400.0,1,0,2.5,0,0.651
+R00091,Northeast,26,0,High school,29300.0,0,0,1.5,0,0.824
+R00092,South,28,1,Some college,29400.0,0,0,0.9,0,0.384
+R00093,Midwest,78,1,Bachelor's or higher,98900.0,1,0,4.1,0,1.385
+R00094,Midwest,60,1,Bachelor's or higher,206000.0,0,0,0.8,0,1.297
+R00095,South,70,0,Less than high school,40100.0,1,1,0.8,0,0.657
+R00096,South,36,0,High school,36100.0,0,0,2.8,0,1.02
+R00097,Midwest,26,0,High school,33000.0,0,0,0.7,0,1.18
+R00098,South,39,1,Some college,,0,1,0.6,0,1.039
+R00099,South,58,1,Some college,0.0,0,0,3.8,0,1.371
+R00100,Northeast,80,1,High school,75600.0,0,0,4.7,0,0.594
+R00101,West,39,1,Bachelor's or higher,40500.0,1,1,2.2,0,1.318
+R00102,South,60,1,Some college,60000.0,1,0,2.3,0,1.76
+R00103,Midwest,46,1,Some college,114100.0,1,1,3.8,0,2.129
+R00104,South,70,1,High school,169200.0,0,1,3.3,0,0.856
+R00105,Midwest,31,1,Bachelor's or higher,33500.0,1,0,1.8,1,0.688
+R00106,South,78,1,Some college,65900.0,0,0,1.7,0,1.697
+R00107,Northeast,59,1,Some college,40300.0,1,1,1.4,0,0.681
+R00108,Midwest,37,0,Less than high school,0.0,0,0,2.3,0,1.031
+R00109,South,65,1,High school,63200.0,0,0,3.2,0,1.035
+R00110,South,33,0,Bachelor's or higher,80000.0,1,1,2.4,1,1.071
+R00111,Northeast,18,0,Some college,19400.0,1,0,3.2,0,1.503
+R00112,South,37,0,Bachelor's or higher,204500.0,1,0,1.3,0,1.346
+R00113,South,25,1,Less than high school,17800.0,1,0,3.7,0,1.382
+R00114,West,44,1,Bachelor's or higher,,1,0,8.5,1,0.99
+R00115,Midwest,40,1,Bachelor's or higher,63100.0,1,1,2.3,0,0.839
+R00116,Midwest,75,0,Bachelor's or higher,71600.0,1,0,1.9,0,0.767
+R00117,Midwest,67,0,Some college,35000.0,1,1,2.7,0,1.177
+R00118,West,34,0,Less than high school,71900.0,1,0,4.9,0,0.764
+R00119,Midwest,63,0,High school,94400.0,1,1,2.5,1,0.969
+R00120,West,19,0,High school,0.0,0,0,2.4,1,1.52
+R00121,West,27,1,Bachelor's or higher,75600.0,1,0,3.2,0,0.982
+R00122,Northeast,45,0,Some college,125200.0,0,0,2.6,0,0.799
+R00123,South,59,1,High school,58200.0,0,1,0.5,0,1.202
+R00124,South,76,0,Some college,82400.0,0,0,1.0,0,0.907
+R00125,Midwest,29,1,High school,88300.0,1,1,1.1,0,1.582
+R00126,South,56,1,Bachelor's or higher,102600.0,1,0,3.7,0,0.698
+R00127,South,32,1,High school,110800.0,0,0,1.5,0,0.665
+R00128,South,44,0,High school,47800.0,1,1,0.2,0,0.87
+R00129,South,44,0,Less than high school,111100.0,0,0,1.6,0,1.437
+R00130,South,39,1,Less than high school,47900.0,1,1,2.8,1,2.187
+R00131,Midwest,45,0,Bachelor's or higher,19200.0,1,1,1.4,1,0.826
+R00132,Northeast,40,1,High school,30900.0,1,1,2.7,1,0.619
+R00133,South,30,0,Bachelor's or higher,56700.0,1,1,1.1,0,1.312
+R00134,Midwest,80,1,Some college,,0,0,1.9,0,0.796
+R00135,South,24,0,Some college,49300.0,1,0,3.4,0,0.709
+R00136,Midwest,20,1,Less than high school,54200.0,0,0,1.1,0,1.338
+R00137,Midwest,44,1,High school,41100.0,0,0,0.2,0,1.098
+R00138,South,47,1,Some college,67100.0,1,1,1.8,0,0.776
+R00139,Midwest,58,1,Bachelor's or higher,79500.0,1,1,0.9,1,1.746
+R00140,Midwest,33,0,High school,0.0,0,0,0.7,0,0.844
+R00141,Northeast,20,1,Less than high school,41900.0,1,0,1.5,0,0.89
+R00142,South,77,0,Some college,92100.0,0,1,1.3,0,1.781
+R00143,Midwest,22,0,Some college,32000.0,1,0,1.6,1,0.842
+R00144,South,50,0,Some college,76900.0,0,1,0.6,1,1.57
+R00145,South,66,1,Some college,58000.0,0,0,0.7,0,0.523
+R00146,West,33,1,Some college,0.0,0,0,1.5,1,0.804
+R00147,West,32,0,High school,114600.0,1,0,3.0,0,1.837
+R00148,South,51,0,Bachelor's or higher,61700.0,1,0,0.6,1,1.167
+R00149,West,56,0,High school,46900.0,0,0,3.2,0,1.086
+R00150,Midwest,47,1,Some college,22400.0,0,1,2.1,0,1.244
+R00151,West,25,0,High school,0.0,0,0,7.7,0,1.401
+R00152,South,50,1,High school,152600.0,1,1,5.3,0,1.291
+R00153,South,45,1,Bachelor's or higher,29100.0,1,1,1.3,0,0.515
+R00154,Northeast,55,1,High school,,1,1,0.7,0,0.829
+R00155,Northeast,40,0,High school,35800.0,0,1,2.7,0,2.004
+R00156,Midwest,39,1,Some college,75600.0,1,1,0.8,0,0.616
+R00157,South,46,1,High school,65400.0,0,1,2.0,0,1.258
+R00158,Northeast,27,0,High school,60700.0,0,0,7.2,0,1.535
+R00159,West,31,0,Less than high school,37400.0,0,1,1.9,1,0.856
+R00160,Northeast,26,1,Bachelor's or higher,21100.0,1,0,3.8,0,1.062
+R00161,Midwest,76,1,Some college,105800.0,0,0,3.3,0,1.515
+R00162,South,61,0,Some college,36100.0,0,1,0.6,1,0.913
+R00163,South,79,0,High school,47100.0,0,1,2.7,0,1.066
+R00164,West,60,1,Bachelor's or higher,,1,1,1.6,1,1.593
+R00165,West,20,1,Bachelor's or higher,0.0,0,0,1.6,1,1.23
+R00166,South,33,1,High school,43400.0,0,0,0.7,0,0.951
+R00167,Northeast,24,0,Bachelor's or higher,102300.0,1,1,2.1,1,1.327
+R00168,Midwest,80,1,Bachelor's or higher,82200.0,1,1,1.1,0,1.869
+R00169,Northeast,18,1,Some college,35700.0,0,0,1.6,0,0.964
+R00170,Northeast,20,1,Some college,18400.0,0,0,2.1,0,1.497
+R00171,Midwest,18,0,Less than high school,30200.0,1,0,1.1,0,1.294
+R00172,Northeast,73,1,High school,56200.0,1,1,2.8,0,0.902
+R00173,Midwest,68,1,Some college,120400.0,0,0,0.2,1,1.029
+R00174,Northeast,64,1,High school,49000.0,0,1,1.8,0,1.449
+R00175,South,68,1,High school,123100.0,1,1,2.3,0,0.723
+R00176,South,47,0,Some college,27000.0,0,0,8.0,0,1.543
+R00177,South,50,0,Some college,33000.0,0,1,1.4,0,1.525
+R00178,West,75,0,Some college,198800.0,1,0,3.0,0,1.009
+R00179,Northeast,21,1,Some college,47400.0,0,1,2.5,0,0.445
+R00180,Midwest,25,0,High school,0.0,0,0,0.5,0,0.658
+R00181,Midwest,63,0,High school,61300.0,1,1,5.5,0,0.844
+R00182,Midwest,22,1,High school,69900.0,1,0,3.8,0,1.211
+R00183,West,40,1,Some college,103800.0,1,0,2.4,0,1.749
+R00184,South,61,1,Less than high school,74200.0,0,1,2.3,0,1.072
+R00185,Northeast,21,0,Bachelor's or higher,103300.0,1,0,1.7,0,0.795
+R00186,Midwest,40,1,Some college,97600.0,0,1,1.5,0,0.684
+R00187,West,73,1,High school,0.0,0,0,1.8,0,0.967
+R00188,Northeast,47,1,Bachelor's or higher,147400.0,1,0,2.4,0,0.57
+R00189,Northeast,78,0,High school,79000.0,0,1,0.8,0,1.293
+R00190,West,71,1,Less than high school,65500.0,1,1,1.4,0,0.549
+R00191,West,36,0,Bachelor's or higher,53300.0,1,1,2.4,0,0.815
+R00192,West,42,1,Less than high school,38700.0,0,0,5.5,0,1.528
+R00193,Midwest,27,1,Bachelor's or higher,38600.0,0,0,4.5,1,1.448
+R00194,Midwest,60,1,Bachelor's or higher,0.0,0,0,0.6,0,1.119
+R00195,West,48,1,High school,23000.0,1,1,0.7,0,0.516
+R00196,South,58,0,High school,65700.0,0,0,2.2,0,1.546
+R00197,Northeast,54,1,Bachelor's or higher,43800.0,1,1,0.7,0,1.095
+R00198,South,35,1,High school,44800.0,0,1,1.4,0,2.162
+R00199,Midwest,64,1,High school,33300.0,1,0,4.3,1,1.525
+R00200,South,57,1,High school,52500.0,0,1,1.4,0,1.876
+R00201,Midwest,34,0,High school,19000.0,1,1,1.2,0,1.821
+R00202,South,28,1,Some college,26400.0,0,0,4.4,0,0.805
+R00203,Northeast,62,0,Some college,34700.0,1,1,1.0,0,0.743
+R00204,Midwest,69,0,Bachelor's or higher,130500.0,0,1,0.5,1,0.557
+R00205,South,25,1,Less than high school,65600.0,0,0,1.4,0,1.571
+R00206,West,26,0,High school,64800.0,0,1,2.3,0,1.236
+R00207,West,41,0,Bachelor's or higher,54700.0,1,1,3.0,0,0.584
+R00208,Midwest,49,0,Less than high school,46100.0,0,1,0.9,0,0.846
+R00209,South,46,1,High school,37100.0,1,1,1.7,0,0.771
+R00210,South,25,1,Bachelor's or higher,55300.0,1,0,4.7,0,0.558
+R00211,Midwest,35,1,Some college,55800.0,1,0,1.8,1,0.818
+R00212,Midwest,54,0,Bachelor's or higher,157300.0,1,1,3.8,1,0.796
+R00213,Northeast,63,0,Some college,28100.0,0,1,1.0,0,1.819
+R00214,South,41,0,Some college,86700.0,0,0,0.5,0,0.778
+R00215,Midwest,25,1,Some college,63400.0,1,0,2.4,0,0.757
+R00216,Midwest,77,1,Bachelor's or higher,84700.0,1,0,6.8,0,1.04
+R00217,South,24,0,Some college,43100.0,1,0,1.8,0,0.707
+R00218,Midwest,50,0,High school,64200.0,0,0,1.5,1,0.854
+R00219,West,40,1,Some college,88900.0,1,0,4.5,1,1.02
+R00220,Northeast,41,1,High school,52400.0,1,1,0.6,0,1.04
+R00221,Northeast,78,1,High school,68000.0,0,0,2.2,0,0.849
+R00222,West,41,1,High school,31300.0,0,0,2.8,0,0.967
+R00223,South,44,0,Less than high school,,1,0,4.4,0,1.005
+R00224,South,40,0,Some college,136600.0,1,1,4.1,0,1.736
+R00225,West,52,0,Some college,52800.0,1,0,5.2,0,0.685
+R00226,Midwest,21,1,Less than high school,0.0,0,0,4.0,0,0.68
+R00227,South,34,0,Some college,52100.0,1,0,2.7,0,0.962
+R00228,South,36,0,Bachelor's or higher,159700.0,1,1,4.6,0,0.765
+R00229,Midwest,67,1,High school,32000.0,0,0,0.7,0,0.807
+R00230,South,40,0,High school,24200.0,0,1,0.8,0,1.111
+R00231,Midwest,51,1,High school,34500.0,1,1,1.7,0,1.039
+R00232,South,57,1,Some college,26300.0,1,1,1.8,1,0.701
+R00233,South,44,0,High school,19800.0,0,0,3.8,0,0.766
+R00234,Midwest,32,0,Some college,60600.0,1,1,0.5,1,1.173
+R00235,South,52,0,Bachelor's or higher,115000.0,0,0,0.1,1,0.912
+R00236,Midwest,61,1,Bachelor's or higher,54100.0,1,0,6.4,0,0.861
+R00237,Midwest,65,1,Less than high school,54400.0,0,0,5.4,0,1.778
+R00238,South,69,0,Some college,50000.0,0,1,0.6,0,1.277
+R00239,South,22,0,Some college,66900.0,1,0,1.0,1,0.981
+R00240,Midwest,44,1,High school,51700.0,1,1,2.0,1,0.557
+R00241,Midwest,69,0,Some college,64100.0,1,0,2.7,0,1.182
+R00242,Midwest,69,0,High school,53300.0,0,0,0.7,0,1.257
+R00243,South,40,1,High school,0.0,0,0,2.5,0,1.726
+R00244,South,53,0,Less than high school,42100.0,1,1,0.7,1,0.793
+R00245,Northeast,19,0,High school,,1,0,2.3,0,2.764
+R00246,South,20,0,Bachelor's or higher,46000.0,1,0,7.7,0,0.489
+R00247,South,21,0,High school,79500.0,1,0,2.7,0,0.689
+R00248,Northeast,76,1,Bachelor's or higher,,1,0,0.5,0,1.223
+R00249,Midwest,69,1,Some college,150300.0,1,1,1.2,0,0.824
+R00250,West,52,1,High school,43300.0,1,1,3.2,0,0.541
+R00251,Northeast,20,1,Some college,36500.0,1,0,0.9,0,0.764
+R00252,Midwest,76,0,High school,123900.0,0,0,0.4,0,2.041
+R00253,South,35,0,Bachelor's or higher,30000.0,0,1,1.5,0,0.586
+R00254,Midwest,20,0,Less than high school,29200.0,1,0,5.5,0,0.796
+R00255,Northeast,62,0,High school,22000.0,0,1,0.9,0,0.697
+R00256,Northeast,39,0,High school,45800.0,1,1,6.7,0,1.206
+R00257,Midwest,65,1,Less than high school,83000.0,1,0,1.2,0,0.846
+R00258,South,29,1,Bachelor's or higher,41400.0,0,1,0.2,0,0.699
+R00259,Northeast,66,1,Bachelor's or higher,60600.0,0,0,0.8,0,0.828
+R00260,West,75,0,Some college,21000.0,1,0,1.9,0,1.861
+R00261,Midwest,49,1,Some college,133000.0,1,1,0.1,0,0.762
+R00262,West,27,1,High school,118200.0,1,0,2.1,0,1.22
+R00263,West,79,0,Some college,107800.0,1,0,1.4,0,1.059
+R00264,South,31,1,Some college,32000.0,0,0,2.7,0,0.847
+R00265,Northeast,68,1,Bachelor's or higher,52900.0,1,0,1.7,0,1.252
+R00266,Northeast,73,0,High school,104800.0,1,1,1.4,0,0.974
+R00267,Midwest,49,0,Some college,0.0,0,0,3.0,0,0.757
+R00268,South,59,0,Some college,176500.0,0,0,1.5,0,1.185
+R00269,Midwest,75,1,High school,26300.0,0,1,0.7,0,2.01
+R00270,Northeast,41,0,High school,173500.0,0,1,0.7,0,1.482
+R00271,Midwest,32,1,Bachelor's or higher,73200.0,0,0,0.7,0,0.58
+R00272,South,34,1,Bachelor's or higher,20000.0,1,1,5.0,0,1.102
+R00273,Midwest,56,0,Less than high school,25300.0,0,1,1.1,0,1.376
+R00274,South,78,0,High school,46100.0,0,1,0.4,1,0.735
+R00275,Midwest,64,1,High school,75300.0,0,0,1.7,0,0.899
+R00276,Midwest,73,0,High school,76300.0,1,0,4.3,0,0.92
+R00277,South,54,1,Bachelor's or higher,96700.0,0,1,0.4,0,0.513
+R00278,Midwest,72,1,High school,117300.0,1,0,0.9,0,1.476
+R00279,Midwest,67,0,High school,14900.0,1,1,0.7,0,1.657
+R00280,South,68,0,Bachelor's or higher,61100.0,0,0,2.0,0,1.646
+R00281,West,78,1,Less than high school,84600.0,0,0,2.1,0,0.706
+R00282,South,71,0,High school,62600.0,0,0,4.1,1,1.456
+R00283,West,28,1,High school,0.0,0,0,0.2,1,0.779
+R00284,West,79,0,Less than high school,67200.0,0,1,1.4,0,0.965
+R00285,West,39,1,High school,112900.0,1,1,4.4,0,0.856
+R00286,Northeast,35,1,Bachelor's or higher,51200.0,1,0,1.9,0,1.272
+R00287,West,52,0,Bachelor's or higher,70500.0,1,1,5.0,0,0.704
+R00288,South,75,1,Some college,77600.0,1,1,1.6,1,0.995
+R00289,West,34,0,Less than high school,46400.0,1,0,3.6,0,0.96
+R00290,South,58,0,High school,57500.0,0,0,2.6,0,0.523
+R00291,Midwest,72,0,Some college,,1,0,1.1,0,0.962
+R00292,Midwest,41,0,High school,33700.0,0,1,0.4,0,1.27
+R00293,West,36,1,High school,,0,0,1.3,0,1.392
+R00294,South,72,0,Less than high school,36700.0,0,0,4.9,0,0.863
+R00295,Northeast,56,0,Less than high school,62600.0,0,1,0.8,0,0.94
+R00296,South,37,1,Some college,85100.0,1,1,5.1,1,0.812
+R00297,South,41,1,Bachelor's or higher,0.0,0,0,4.2,0,2.366
+R00298,South,20,1,Some college,32000.0,1,0,0.5,0,1.423
+R00299,Midwest,64,0,Some college,64500.0,0,0,2.0,0,1.277
+R00300,Midwest,30,0,Bachelor's or higher,57600.0,1,1,1.9,0,0.769
+R00301,South,23,1,High school,60300.0,1,0,1.7,1,0.771
+R00302,South,42,1,Some college,15100.0,0,1,0.7,0,1.199
+R00303,Midwest,72,1,High school,26200.0,0,1,0.7,0,0.542
+R00304,Midwest,72,1,Some college,47500.0,0,0,0.5,0,0.997
+R00305,Midwest,50,0,Less than high school,67400.0,1,1,3.2,0,1.609
+R00306,Midwest,21,1,Bachelor's or higher,56500.0,0,0,2.4,0,1.011
+R00307,Midwest,24,1,Some college,56500.0,1,1,0.7,0,1.512
+R00308,West,71,0,Less than high school,22700.0,0,0,3.3,0,0.549
+R00309,South,49,0,Bachelor's or higher,108300.0,1,1,1.3,0,1.509
+R00310,West,64,1,Some college,108300.0,0,0,0.3,0,0.982
+R00311,Midwest,61,0,High school,80000.0,1,0,4.3,0,0.916
+R00312,South,59,0,Some college,64000.0,0,1,0.4,1,1.583
+R00313,South,34,0,High school,35900.0,0,0,1.4,1,1.201
+R00314,Midwest,47,1,High school,49700.0,0,1,0.2,0,1.37
+R00315,South,48,1,Bachelor's or higher,74500.0,0,0,2.6,0,0.672
+R00316,West,54,0,High school,110700.0,1,0,2.5,0,1.824
+R00317,South,57,0,Bachelor's or higher,176400.0,0,1,1.5,1,1.047
+R00318,Northeast,18,1,Bachelor's or higher,20400.0,1,0,7.5,1,0.533
+R00319,Midwest,67,1,Less than high school,93900.0,0,0,0.8,0,0.57
+R00320,Midwest,56,1,Some college,43000.0,1,1,1.7,0,0.72
+R00321,South,57,1,High school,37100.0,1,1,3.6,0,1.469
+R00322,Midwest,34,1,Some college,64600.0,0,0,1.5,0,1.031
+R00323,Midwest,34,1,Bachelor's or higher,112300.0,1,1,3.8,0,0.974
+R00324,South,77,1,Some college,31400.0,0,1,0.9,0,0.736
+R00325,South,18,1,High school,25700.0,0,0,1.8,0,0.638
+R00326,West,31,0,High school,25700.0,0,1,0.2,0,0.694
+R00327,Midwest,23,1,Bachelor's or higher,63100.0,1,1,0.5,0,0.77
+R00328,Midwest,74,1,Bachelor's or higher,65500.0,1,1,1.3,0,1.102
+R00329,South,31,0,Less than high school,22400.0,1,1,0.4,0,0.66
+R00330,West,55,0,High school,47800.0,0,0,0.5,0,0.963
+R00331,Northeast,80,0,High school,50700.0,1,0,3.9,0,0.785
+R00332,South,76,1,Less than high school,73900.0,0,1,1.1,0,0.866
+R00333,Northeast,59,1,Less than high school,84800.0,1,0,1.9,0,1.09
+R00334,Midwest,59,1,Some college,29500.0,0,1,0.8,0,0.845
+R00335,South,50,0,Some college,88500.0,1,1,2.9,0,1.303
+R00336,West,42,1,High school,137600.0,0,1,2.4,0,1.094
+R00337,South,24,0,Some college,20000.0,0,0,3.0,0,0.958
+R00338,Midwest,28,0,High school,27400.0,0,1,1.9,0,0.876
+R00339,South,67,1,Bachelor's or higher,24000.0,0,1,1.0,0,0.628
+R00340,Midwest,30,1,High school,55300.0,1,0,4.4,0,1.029
+R00341,Midwest,29,1,Less than high school,19600.0,0,0,2.2,0,0.918
+R00342,West,26,1,Less than high school,31800.0,1,0,2.7,0,1.275
+R00343,Midwest,22,1,Some college,35200.0,1,0,4.7,0,1.205
+R00344,Northeast,39,0,High school,144900.0,1,0,4.7,0,1.147
+R00345,Midwest,65,0,High school,64300.0,0,1,0.3,0,0.828
+R00346,South,50,1,Bachelor's or higher,166800.0,1,1,2.6,0,0.674
+R00347,West,31,1,Bachelor's or higher,78900.0,1,0,4.9,1,1.729
+R00348,South,54,0,Bachelor's or higher,63500.0,1,0,4.4,1,0.702
+R00349,South,55,0,Some college,105900.0,0,1,1.4,1,0.884
+R00350,West,32,0,High school,53500.0,0,1,0.4,0,1.96
+R00351,South,78,1,Bachelor's or higher,140100.0,1,1,2.4,0,0.625
+R00352,South,48,1,Bachelor's or higher,69000.0,0,0,3.5,1,0.401
+R00353,South,63,0,High school,38500.0,0,1,1.7,0,1.21
+R00354,South,57,0,Less than high school,111500.0,0,0,3.1,1,1.283
+R00355,South,30,1,Bachelor's or higher,28500.0,1,1,1.4,0,1.33
+R00356,South,24,0,Bachelor's or higher,122700.0,1,1,1.3,0,0.554
+R00357,South,63,0,Some college,63800.0,1,0,0.1,0,0.925
+R00358,Midwest,48,1,Less than high school,47600.0,1,0,3.8,0,0.806
+R00359,West,44,1,High school,50000.0,1,1,3.3,0,0.681
+R00360,South,50,0,Some college,105300.0,1,1,2.7,0,0.619
+R00361,Midwest,28,1,High school,37800.0,0,1,0.2,0,0.613
+R00362,Northeast,19,1,Some college,37400.0,1,0,1.4,0,1.054
+R00363,West,67,1,Bachelor's or higher,108700.0,1,1,0.9,0,1.002
+R00364,South,45,1,High school,55200.0,0,1,1.9,0,0.823
+R00365,Northeast,63,1,Some college,72700.0,1,1,4.5,1,1.415
+R00366,West,24,0,Some college,64800.0,1,0,0.2,0,1.065
+R00367,South,18,1,Less than high school,78000.0,0,0,3.0,1,0.997
+R00368,South,52,0,Less than high school,,0,0,1.7,0,0.915
+R00369,Midwest,20,1,Less than high school,55500.0,0,0,2.1,1,1.135
+R00370,Northeast,56,0,Bachelor's or higher,118600.0,1,0,1.4,0,0.519
+R00371,Northeast,23,1,Less than high school,38900.0,0,0,0.6,0,2.167
+R00372,South,20,0,High school,84900.0,1,0,2.0,0,1.043
+R00373,Midwest,26,1,Some college,110200.0,1,1,1.5,0,0.686
+R00374,South,64,1,Less than high school,90400.0,0,1,1.5,0,0.39
+R00375,Midwest,80,0,Some college,122900.0,1,1,0.5,0,0.734
+R00376,West,78,1,Less than high school,33500.0,0,0,0.9,0,0.78
+R00377,West,71,0,Less than high school,82600.0,0,1,1.9,0,1.442
+R00378,Midwest,51,0,High school,80400.0,0,0,3.0,1,0.946
+R00379,Midwest,78,1,High school,99000.0,0,1,0.9,0,1.569
+R00380,Northeast,45,1,High school,31000.0,0,0,2.0,0,0.966
+R00381,Midwest,60,1,High school,54500.0,1,0,5.3,0,0.865
+R00382,South,40,0,High school,119200.0,1,1,3.6,0,1.839
+R00383,West,25,0,Some college,42000.0,0,0,1.5,0,0.563
+R00384,Midwest,20,0,Bachelor's or higher,51400.0,1,1,0.8,0,0.856
+R00385,Midwest,41,1,High school,49100.0,1,1,1.8,0,0.637
+R00386,Midwest,56,0,High school,134300.0,0,1,0.6,0,0.718
+R00387,Midwest,35,0,Less than high school,19500.0,1,1,1.7,0,0.604
+R00388,Northeast,68,0,Less than high school,31800.0,1,0,1.0,0,0.745
+R00389,Northeast,67,0,High school,44700.0,1,1,3.0,1,1.158
+R00390,South,58,0,High school,38500.0,0,1,0.5,0,0.818
+R00391,Midwest,41,1,High school,42000.0,0,0,3.9,1,0.737
+R00392,Northeast,80,0,High school,35000.0,1,1,2.6,0,1.21
+R00393,South,30,1,Some college,66000.0,1,0,4.7,1,0.981
+R00394,West,29,0,High school,28000.0,0,1,2.7,0,1.517
+R00395,West,65,1,High school,45000.0,0,0,1.3,0,1.336
+R00396,Midwest,78,1,Some college,53000.0,1,1,2.1,0,1.203
+R00397,West,49,1,High school,119500.0,1,1,0.3,0,2.322
+R00398,South,41,0,High school,62800.0,0,0,3.6,0,1.49
+R00399,South,32,0,Less than high school,29100.0,0,1,2.5,0,0.43
+R00400,South,32,1,Less than high school,46500.0,0,0,2.6,0,1.524
+R00401,South,28,1,Bachelor's or higher,165100.0,1,0,1.6,0,1.112
+R00402,South,67,1,Some college,202100.0,0,1,1.3,0,0.846
+R00403,South,43,1,Some college,61500.0,1,1,1.6,1,1.247
+R00404,Midwest,30,0,Bachelor's or higher,57100.0,1,1,1.2,0,0.945
+R00405,Midwest,65,0,High school,78700.0,0,1,0.9,0,0.664
+R00406,Northeast,51,0,High school,162900.0,1,0,4.2,0,1.439
+R00407,Northeast,79,1,High school,42400.0,0,0,1.7,0,1.656
+R00408,Northeast,45,1,Some college,56000.0,1,0,0.9,0,0.862
+R00409,West,67,1,High school,48200.0,0,1,2.4,0,0.83
+R00410,South,24,1,Some college,65900.0,1,0,1.1,1,1.409
+R00411,South,32,0,High school,51800.0,0,1,2.8,0,1.624
+R00412,Northeast,62,1,Less than high school,49000.0,0,0,5.4,0,0.557
+R00413,Northeast,42,0,Bachelor's or higher,91700.0,1,1,2.0,1,1.035
+R00414,West,29,0,High school,,0,0,0.8,0,1.003
+R00415,South,51,1,Some college,75700.0,1,1,4.1,1,0.482
+R00416,South,67,1,High school,78700.0,0,0,2.1,0,1.265
+R00417,Midwest,61,1,High school,98900.0,0,1,3.8,0,0.593
+R00418,Northeast,34,1,Some college,68900.0,1,1,1.7,1,1.169
+R00419,Northeast,79,0,Some college,32300.0,0,0,3.7,1,1.009
+R00420,South,79,0,Less than high school,26600.0,1,0,4.1,0,0.913
+R00421,West,77,1,Less than high school,63000.0,0,0,1.8,0,1.206
+R00422,South,68,1,Bachelor's or higher,77100.0,1,1,2.3,0,0.879
+R00423,West,50,0,Some college,49400.0,0,0,0.8,0,0.743
+R00424,Midwest,72,0,Bachelor's or higher,93800.0,1,1,3.9,1,0.61
+R00425,Midwest,71,0,Bachelor's or higher,70300.0,0,1,1.6,0,0.731
+R00426,West,25,1,High school,33100.0,1,0,4.7,0,1.414
+R00427,Midwest,58,0,Some college,234600.0,1,1,1.2,0,2.101
+R00428,South,38,1,High school,52100.0,1,0,1.2,0,1.136
+R00429,Midwest,50,0,High school,17300.0,1,0,2.5,0,1.081
+R00430,Midwest,26,1,High school,64800.0,1,0,7.2,1,1.058
+R00431,South,27,1,Bachelor's or higher,80500.0,1,0,0.3,1,0.576
+R00432,South,21,1,Some college,27300.0,0,0,4.6,0,0.798
+R00433,Midwest,46,0,High school,39200.0,0,0,0.9,0,0.622
+R00434,West,27,0,Less than high school,19900.0,1,0,5.6,0,0.809
+R00435,Northeast,56,1,Some college,49800.0,1,1,3.2,1,0.897
+R00436,South,62,0,Less than high school,34100.0,1,1,0.8,0,0.783
+R00437,South,65,1,Some college,196300.0,1,1,1.3,0,0.837
+R00438,Northeast,31,0,Some college,30100.0,1,0,3.0,0,0.873
+R00439,South,58,1,High school,30200.0,1,1,0.7,0,0.782
+R00440,Midwest,52,1,High school,27500.0,0,0,1.0,0,0.423
+R00441,West,18,0,High school,234600.0,1,0,1.2,1,1.478
+R00442,Northeast,51,0,High school,59000.0,0,0,1.9,1,1.708
+R00443,West,73,1,Bachelor's or higher,,1,1,4.5,0,1.485
+R00444,South,62,1,Bachelor's or higher,68100.0,1,1,2.7,1,0.95
+R00445,West,33,0,High school,91300.0,1,0,0.9,0,1.565
+R00446,Northeast,31,0,Less than high school,43100.0,1,0,1.0,0,0.946
+R00447,South,51,1,Bachelor's or higher,,1,1,0.5,1,1.103
+R00448,South,59,1,Less than high school,34100.0,1,0,1.9,0,0.838
+R00449,Midwest,55,0,High school,54100.0,0,1,1.2,0,1.097
+R00450,Midwest,46,0,Some college,95200.0,1,1,1.5,0,0.68
+R00451,South,79,1,High school,62700.0,0,0,1.0,0,1.098
+R00452,South,75,0,Some college,44100.0,0,1,4.9,0,1.261
+R00453,Midwest,62,0,Some college,109400.0,1,1,1.8,1,0.929
+R00454,South,23,0,Bachelor's or higher,35500.0,1,0,10.1,1,0.78
+R00455,Midwest,43,0,High school,59300.0,1,1,3.8,0,0.612
+R00456,Midwest,19,1,High school,31700.0,0,0,0.1,0,0.957
+R00457,Midwest,41,0,Bachelor's or higher,62400.0,1,1,1.1,1,2.021
+R00458,Midwest,20,0,Less than high school,26200.0,0,0,0.9,0,1.066
+R00459,West,22,1,High school,77100.0,1,0,2.3,0,1.663
+R00460,Northeast,61,1,Less than high school,43400.0,0,0,0.2,0,0.907
+R00461,Midwest,38,1,High school,50400.0,1,0,1.7,0,0.976
+R00462,South,23,1,Less than high school,25400.0,0,0,1.3,0,0.793
+R00463,Midwest,34,0,High school,77600.0,0,0,1.8,0,1.126
+R00464,West,62,0,Bachelor's or higher,95200.0,1,1,1.7,0,1.296
+R00465,West,76,1,Some college,77400.0,1,0,1.5,0,0.926
+R00466,Midwest,21,1,High school,27900.0,1,0,6.1,0,0.868
+R00467,West,32,1,Some college,33800.0,1,0,2.2,0,0.741
+R00468,South,58,0,High school,128400.0,1,0,2.3,1,1.25
+R00469,Northeast,70,1,High school,112200.0,0,0,3.4,0,0.757
+R00470,South,77,1,Some college,32600.0,1,1,1.4,0,0.945
+R00471,South,79,1,Bachelor's or higher,326800.0,0,1,0.3,0,1.285
+R00472,Midwest,59,0,Some college,75200.0,1,1,0.9,1,1.052
+R00473,South,40,0,Less than high school,118000.0,0,1,1.2,0,0.901
+R00474,West,24,0,High school,153300.0,1,0,3.7,0,1.509
+R00475,Midwest,59,0,Less than high school,50800.0,1,1,3.0,0,1.191
+R00476,Midwest,51,1,Some college,203800.0,1,1,2.6,0,1.662
+R00477,West,27,0,High school,71400.0,0,1,1.5,1,0.91
+R00478,Midwest,21,0,High school,47300.0,0,0,1.9,0,0.729
+R00479,South,64,1,Less than high school,23300.0,0,0,0.1,0,0.792
+R00480,Midwest,60,1,Some college,108000.0,1,1,0.7,1,1.253
+R00481,West,56,1,Less than high school,30700.0,0,1,1.1,0,1.324
+R00482,South,44,0,Some college,74000.0,1,1,0.3,0,0.866
+R00483,South,39,1,Some college,63800.0,1,0,3.2,0,1.084
+R00484,Northeast,72,0,Bachelor's or higher,105100.0,1,1,0.4,1,1.111
+R00485,Midwest,67,0,Some college,77400.0,0,1,2.9,0,0.689
+R00486,Northeast,80,1,Less than high school,75400.0,0,0,1.5,1,0.831
+R00487,Northeast,70,1,Some college,,0,0,0.3,0,0.737
+R00488,Northeast,66,0,High school,23000.0,0,0,4.4,0,0.984
+R00489,Midwest,79,1,High school,64100.0,0,0,1.2,1,0.928
+R00490,South,49,1,High school,60500.0,0,0,4.4,0,0.688
+R00491,Northeast,68,1,Less than high school,40900.0,0,0,1.9,0,0.792
+R00492,West,79,1,Less than high school,97100.0,1,0,6.8,0,1.998
+R00493,West,58,1,Less than high school,53200.0,0,0,1.5,0,0.625
+R00494,South,43,0,Bachelor's or higher,53800.0,0,0,1.2,0,0.707
+R00495,Northeast,52,1,Bachelor's or higher,477200.0,1,1,0.8,0,0.677
+R00496,South,58,1,Less than high school,,1,1,2.2,0,1.069
+R00497,South,72,0,Less than high school,52500.0,0,0,1.8,0,0.971
+R00498,South,67,1,High school,49300.0,0,1,1.8,0,1.063
+R00499,South,42,1,Bachelor's or higher,112000.0,1,1,2.3,1,1.136
+R00500,South,51,0,Bachelor's or higher,82800.0,1,1,2.5,1,1.363
+R00501,Midwest,57,0,High school,69700.0,1,1,1.6,1,0.824
+R00502,South,71,1,Bachelor's or higher,183500.0,1,1,1.0,0,0.695
+R00503,Midwest,68,0,High school,68300.0,0,0,1.5,0,0.954
+R00504,South,80,0,Bachelor's or higher,101900.0,1,1,1.2,1,1.641
+R00505,Northeast,77,1,Bachelor's or higher,56100.0,0,1,1.2,1,1.288
+R00506,South,76,0,High school,37500.0,0,1,0.6,1,0.875
+R00507,South,25,0,Some college,,1,0,0.1,0,0.715
+R00508,South,37,1,Bachelor's or higher,117400.0,1,1,1.8,1,0.92
+R00509,West,74,0,High school,42400.0,1,1,1.5,1,0.864
+R00510,Midwest,71,1,High school,0.0,0,0,1.5,0,1.906
+R00511,South,20,1,High school,46700.0,0,0,4.7,0,0.793
+R00512,South,35,1,Some college,71000.0,1,1,2.8,0,0.667
+R00513,South,18,1,High school,40000.0,1,0,4.2,0,1.053
+R00514,South,54,1,Less than high school,37500.0,0,1,0.1,0,0.992
+R00515,South,26,0,High school,17100.0,1,0,2.3,0,1.419
+R00516,Midwest,44,1,High school,59500.0,0,1,1.0,0,0.882
+R00517,South,38,1,High school,40000.0,0,0,3.4,0,0.854
+R00518,South,50,1,High school,25600.0,0,0,2.9,0,1.344
+R00519,South,27,1,High school,34900.0,0,0,5.1,0,0.816
+R00520,Midwest,75,0,Less than high school,70800.0,0,0,2.5,0,1.103
+R00521,West,27,0,Some college,48400.0,1,0,6.7,0,1.593
+R00522,South,68,0,High school,43500.0,0,0,1.4,0,1.668
+R00523,Northeast,39,1,High school,57100.0,0,0,3.1,0,1.347
+R00524,South,47,0,High school,51200.0,0,0,4.5,0,0.676
+R00525,West,48,0,Bachelor's or higher,73900.0,0,1,1.8,0,2.628
+R00526,West,41,0,High school,40600.0,1,0,3.4,0,1.09
+R00527,West,28,0,Bachelor's or higher,30200.0,1,0,2.0,0,1.207
+R00528,South,73,1,High school,35300.0,1,1,3.2,0,0.894
+R00529,South,68,1,High school,120800.0,1,1,0.7,0,1.311
+R00530,South,27,0,High school,26000.0,1,0,4.0,0,0.699
+R00531,Midwest,59,1,Some college,158100.0,1,1,1.1,0,0.57
+R00532,South,73,0,Some college,58200.0,1,0,1.1,0,1.013
+R00533,South,64,1,Some college,72700.0,1,0,5.3,1,0.732
+R00534,Midwest,38,1,Bachelor's or higher,49200.0,0,1,0.6,1,1.526
+R00535,South,47,0,High school,,0,0,2.2,0,0.715
+R00536,South,67,0,Less than high school,90800.0,0,1,2.4,0,0.975
+R00537,West,76,1,High school,185200.0,0,0,1.6,0,0.584
+R00538,South,56,1,High school,80200.0,0,1,0.3,1,0.369
+R00539,South,20,0,Some college,65900.0,1,0,8.2,0,0.958
+R00540,Midwest,48,0,Less than high school,40600.0,1,1,2.0,0,0.723
+R00541,West,51,0,Less than high school,41900.0,0,1,2.0,0,0.758
+R00542,West,48,0,High school,119300.0,1,1,0.4,1,0.936
+R00543,South,51,1,Some college,63300.0,1,1,0.5,0,0.872
+R00544,Northeast,51,0,Some college,68000.0,1,1,0.9,0,1.384
+R00545,Midwest,47,1,High school,75000.0,0,1,0.6,0,1.097
+R00546,Midwest,63,0,Bachelor's or higher,37000.0,1,1,1.3,1,1.058
+R00547,South,48,0,Bachelor's or higher,72100.0,0,1,1.7,1,0.63
+R00548,West,60,0,High school,36500.0,0,0,2.2,0,0.439
+R00549,Northeast,39,1,Some college,284000.0,1,1,1.5,0,1.267
+R00550,West,72,0,High school,50400.0,1,0,4.5,0,1.046
+R00551,South,30,0,High school,36900.0,1,0,0.6,0,0.66
+R00552,West,57,0,High school,71300.0,0,1,2.1,0,0.918
+R00553,West,20,1,High school,52400.0,0,0,2.2,0,0.514
+R00554,West,56,1,Less than high school,53400.0,0,1,4.7,0,1.66
+R00555,West,33,0,High school,45100.0,0,1,2.3,0,0.691
+R00556,South,60,1,High school,42800.0,0,0,1.8,0,1.774
+R00557,South,59,1,High school,0.0,0,0,1.1,0,1.37
+R00558,West,31,1,High school,87200.0,0,0,2.2,0,0.795
+R00559,Midwest,18,0,Bachelor's or higher,85800.0,1,0,3.2,1,0.541
+R00560,West,48,1,Some college,54200.0,1,1,2.0,1,0.865
+R00561,Midwest,52,1,Some college,108800.0,1,1,3.5,0,1.022
+R00562,Northeast,40,1,Some college,59900.0,0,1,2.7,0,1.509
+R00563,Midwest,75,1,Bachelor's or higher,86000.0,1,1,0.8,1,1.16
+R00564,South,72,1,Bachelor's or higher,78100.0,0,1,0.7,1,0.887
+R00565,South,67,0,Bachelor's or higher,85100.0,1,1,1.6,0,0.574
+R00566,Midwest,62,1,Less than high school,64300.0,0,0,1.7,0,0.677
+R00567,Midwest,31,1,Bachelor's or higher,173600.0,1,1,1.2,0,1.294
+R00568,West,51,1,High school,51400.0,0,1,0.6,1,1.26
+R00569,South,72,0,Less than high school,114000.0,1,1,6.8,1,0.923
+R00570,Northeast,18,1,Bachelor's or higher,153900.0,1,0,4.4,0,0.673
+R00571,South,43,1,High school,35200.0,0,1,1.6,1,1.252
+R00572,Northeast,67,1,High school,31700.0,1,0,0.9,0,1.109
+R00573,South,40,0,High school,11500.0,0,1,2.5,0,1.202
+R00574,South,62,0,Bachelor's or higher,161600.0,1,1,1.6,1,1.045
+R00575,South,70,1,Bachelor's or higher,112200.0,0,0,2.7,0,0.834
+R00576,South,39,1,Bachelor's or higher,78100.0,1,1,2.3,0,1.963
+R00577,Northeast,60,1,Some college,98500.0,0,0,0.2,0,0.642
+R00578,Midwest,43,0,Some college,31800.0,0,1,1.7,0,0.86
+R00579,Northeast,70,0,Bachelor's or higher,92800.0,1,1,1.0,0,0.96
+R00580,Midwest,36,0,Bachelor's or higher,0.0,0,0,5.6,0,1.004
+R00581,South,42,1,High school,21800.0,0,1,0.6,0,0.786
+R00582,Midwest,24,0,High school,80200.0,1,0,1.2,0,1.013
+R00583,Northeast,42,1,High school,27000.0,1,0,2.2,0,0.591
+R00584,South,36,0,Bachelor's or higher,60900.0,1,0,2.5,0,0.52
+R00585,South,70,1,Some college,0.0,0,0,4.3,0,1.273
+R00586,Midwest,45,0,Less than high school,21900.0,0,1,0.3,0,0.7
+R00587,West,36,0,High school,0.0,0,0,3.1,0,1.094
+R00588,West,33,1,High school,56200.0,0,1,1.4,0,0.708
+R00589,West,44,0,Bachelor's or higher,98300.0,1,1,3.0,0,1.093
+R00590,Midwest,23,1,High school,50700.0,0,0,3.7,0,0.855
+R00591,Northeast,74,0,Bachelor's or higher,175500.0,1,1,0.7,0,1.035
+R00592,Midwest,51,1,Bachelor's or higher,43600.0,1,1,1.7,0,1.274
+R00593,South,30,1,Less than high school,14000.0,0,0,4.3,0,1.591
+R00594,Midwest,18,1,Less than high school,10000.0,1,0,2.6,0,1.041
+R00595,Midwest,48,0,Less than high school,49900.0,0,1,0.8,0,1.798
+R00596,Northeast,76,0,Bachelor's or higher,133000.0,1,1,2.5,1,1.743
+R00597,South,56,1,High school,63600.0,0,0,0.6,0,0.768
+R00598,South,27,1,Some college,20800.0,0,0,4.2,1,0.9
+R00599,Northeast,77,0,High school,61500.0,0,1,1.4,0,2.028
+R00600,Northeast,66,1,Some college,138200.0,1,1,3.1,0,0.636
+R00601,West,29,1,High school,71900.0,1,0,2.9,1,1.085
+R00602,South,28,0,Bachelor's or higher,166000.0,1,1,1.1,0,0.535
+R00603,Midwest,71,0,Some college,138000.0,1,1,0.7,1,0.856
+R00604,South,22,1,High school,32100.0,0,0,0.2,0,1.274
+R00605,Northeast,70,0,Bachelor's or higher,146300.0,1,1,1.6,0,1.385
+R00606,Midwest,48,1,Some college,80500.0,1,1,1.1,0,1.174
+R00607,South,53,1,Some college,74600.0,1,0,4.3,0,1.392
+R00608,Northeast,59,0,Some college,67600.0,1,1,0.6,1,1.635
+R00609,South,22,1,High school,14100.0,0,0,3.9,0,0.92
+R00610,Midwest,42,0,Some college,101500.0,1,1,1.6,0,0.478
+R00611,South,44,1,Some college,114900.0,1,1,0.5,0,1.087
+R00612,South,42,1,High school,43600.0,0,0,4.5,0,0.878
+R00613,South,18,1,Less than high school,21400.0,0,0,5.1,1,0.533
+R00614,Northeast,42,1,Bachelor's or higher,68200.0,0,1,0.4,0,2.209
+R00615,Midwest,25,1,Some college,63800.0,1,0,1.4,0,2.631
+R00616,South,24,1,High school,27700.0,0,0,1.0,0,1.07
+R00617,West,27,1,Bachelor's or higher,53000.0,0,0,1.0,0,1.48
+R00618,South,36,0,Some college,165600.0,1,0,2.0,0,0.721
+R00619,Midwest,65,1,High school,194300.0,1,0,1.8,0,0.761
+R00620,West,61,0,Bachelor's or higher,55800.0,0,0,1.4,0,1.232
+R00621,South,33,1,Some college,231100.0,0,1,0.3,0,1.063
+R00622,South,65,1,Bachelor's or higher,82800.0,0,1,0.2,0,0.516
+R00623,Midwest,68,1,Bachelor's or higher,108800.0,1,0,1.1,0,0.719
+R00624,Midwest,42,0,Bachelor's or higher,25400.0,1,1,1.5,0,0.57
+R00625,Midwest,59,0,High school,,1,1,1.8,0,0.692
+R00626,Northeast,59,0,Some college,39900.0,1,1,2.6,1,0.421
+R00627,Midwest,26,0,High school,36000.0,0,1,2.0,0,1.494
+R00628,Midwest,31,0,High school,26000.0,1,0,1.9,0,0.853
+R00629,South,38,0,High school,47200.0,0,1,0.9,0,0.551
+R00630,West,68,1,High school,88500.0,1,0,1.9,0,0.81
+R00631,Northeast,42,0,Less than high school,0.0,0,1,0.8,0,1.859
+R00632,Midwest,23,0,Some college,48400.0,0,0,4.7,0,0.61
+R00633,West,22,1,Some college,37700.0,0,0,4.4,0,0.595
+R00634,South,52,1,Less than high school,0.0,0,0,3.4,0,1.486
+R00635,West,44,1,Some college,62800.0,1,1,2.8,1,1.126
+R00636,South,70,0,High school,81200.0,1,1,2.3,0,1.524
+R00637,Northeast,18,1,High school,43300.0,1,0,2.2,0,1.19
+R00638,South,52,0,Bachelor's or higher,214500.0,1,0,1.5,0,0.739
+R00639,South,80,1,Some college,95700.0,1,0,2.4,0,1.233
+R00640,South,34,0,Bachelor's or higher,,1,0,4.8,0,1.406
+R00641,West,69,1,Bachelor's or higher,660900.0,1,1,1.3,0,0.536
+R00642,Midwest,48,1,High school,74500.0,1,0,4.9,0,0.749
+R00643,Northeast,29,1,Bachelor's or higher,0.0,0,0,1.4,1,1.104
+R00644,South,43,0,Bachelor's or higher,0.0,0,0,3.8,0,1.122
+R00645,Midwest,37,0,High school,25900.0,0,0,2.2,0,1.008
+R00646,South,67,0,High school,104000.0,0,0,2.9,0,1.034
+R00647,West,75,1,Some college,135500.0,1,0,3.0,0,0.647
+R00648,Northeast,57,1,Bachelor's or higher,32600.0,1,0,2.4,0,0.459
+R00649,West,80,1,Bachelor's or higher,94300.0,1,0,1.8,0,1.188
+R00650,Midwest,78,0,High school,114100.0,0,0,0.7,0,0.702
+R00651,Northeast,59,1,High school,64900.0,1,1,5.1,0,0.714
+R00652,South,75,0,Bachelor's or higher,50500.0,0,0,2.0,0,0.529
+R00653,West,43,1,Bachelor's or higher,74000.0,1,1,3.9,0,0.481
+R00654,Midwest,64,1,Some college,73100.0,1,1,2.3,0,0.829
+R00655,Midwest,56,1,Some college,95000.0,1,0,1.3,0,0.943
+R00656,South,47,1,Some college,89600.0,1,1,1.3,0,0.794
+R00657,West,65,0,Some college,79000.0,1,1,0.2,0,0.741
+R00658,South,76,1,Bachelor's or higher,146200.0,1,0,2.2,0,1.888
+R00659,Northeast,18,1,Some college,40200.0,1,0,3.6,0,0.608
+R00660,Midwest,33,0,Some college,65200.0,1,1,1.5,0,0.896
+R00661,Northeast,24,0,Some college,46100.0,1,0,3.2,0,0.706
+R00662,West,26,0,Some college,53400.0,0,1,2.6,0,0.761
+R00663,West,58,1,Some college,128700.0,1,1,2.6,0,0.866
+R00664,Midwest,79,1,Bachelor's or higher,160100.0,0,1,2.5,0,0.864
+R00665,West,54,1,Less than high school,39500.0,0,1,3.7,0,1.364
+R00666,Midwest,24,0,High school,49300.0,0,0,2.0,0,0.846
+R00667,West,45,1,Some college,234900.0,1,1,2.2,0,0.618
+R00668,West,62,0,Some college,70900.0,0,1,3.7,0,1.218
+R00669,Northeast,60,0,High school,44700.0,0,1,1.3,0,1.253
+R00670,West,53,1,High school,56200.0,1,0,0.8,0,1.049
+R00671,West,35,0,Bachelor's or higher,89000.0,1,0,4.4,0,0.522
+R00672,South,72,0,Bachelor's or higher,113600.0,1,1,3.9,0,0.854
+R00673,Midwest,44,0,Bachelor's or higher,126300.0,1,0,2.4,0,0.684
+R00674,South,33,0,Some college,166900.0,1,0,2.5,0,1.01
+R00675,Midwest,63,1,Less than high school,35600.0,0,1,1.0,0,1.305
+R00676,West,36,0,High school,41800.0,0,0,0.4,0,1.275
+R00677,Midwest,67,1,Bachelor's or higher,,1,1,0.4,0,1.512
+R00678,Midwest,72,0,High school,48400.0,1,0,0.3,0,1.099
+R00679,South,18,1,Some college,22900.0,0,0,2.3,0,1.205
+R00680,Northeast,23,0,Bachelor's or higher,138100.0,1,1,0.5,0,1.238
+R00681,Northeast,33,1,High school,78200.0,0,0,1.5,0,0.66
+R00682,Midwest,28,1,High school,17600.0,0,0,1.1,0,0.93
+R00683,South,77,1,High school,53400.0,0,1,1.0,0,0.661
+R00684,Northeast,37,0,Bachelor's or higher,85300.0,1,1,2.6,0,0.882
+R00685,West,27,0,Less than high school,39300.0,0,0,1.4,0,1.422
+R00686,West,72,1,Bachelor's or higher,68100.0,1,1,2.3,0,1.352
+R00687,West,62,1,Less than high school,88900.0,1,1,3.7,0,0.934
+R00688,Midwest,20,0,Less than high school,72700.0,1,0,1.2,0,0.827
+R00689,Midwest,32,1,Some college,34700.0,0,0,0.2,1,0.904
+R00690,Northeast,61,1,Some college,0.0,0,0,1.5,0,0.98
+R00691,Midwest,78,1,Bachelor's or higher,78700.0,0,0,2.4,0,0.694
+R00692,Northeast,19,0,Bachelor's or higher,0.0,0,0,3.9,1,1.077
+R00693,West,70,0,Bachelor's or higher,86700.0,1,1,2.9,1,0.926
+R00694,Midwest,49,1,Some college,60900.0,1,1,2.6,0,0.972
+R00695,Midwest,23,0,Bachelor's or higher,67800.0,0,0,5.1,1,1.486
+R00696,South,45,1,Some college,22300.0,1,1,0.9,1,1.593
+R00697,West,59,1,High school,142500.0,0,0,2.9,0,1.218
+R00698,South,75,1,Bachelor's or higher,115200.0,1,1,0.3,0,1.003
+R00699,South,30,0,Some college,236000.0,1,0,2.3,0,0.421
+R00700,Midwest,36,1,Some college,60100.0,1,1,5.2,1,0.539
+R00701,South,56,0,Some college,100600.0,0,1,2.2,0,0.929
+R00702,Northeast,69,0,Bachelor's or higher,415100.0,1,1,0.3,0,1.963
+R00703,West,49,1,Some college,62300.0,0,1,2.6,0,0.85
+R00704,West,58,1,Bachelor's or higher,65500.0,1,0,2.9,0,0.887
+R00705,South,27,0,Bachelor's or higher,33100.0,0,0,1.3,0,1.462
+R00706,Midwest,68,0,Bachelor's or higher,113000.0,1,1,1.5,0,0.934
+R00707,South,43,0,Some college,105200.0,1,1,2.3,0,0.622
+R00708,Midwest,43,1,Bachelor's or higher,130100.0,1,1,4.1,0,1.576
+R00709,West,56,0,High school,73800.0,1,1,1.8,0,0.874
+R00710,Midwest,39,0,Bachelor's or higher,77900.0,1,0,3.8,0,0.606
+R00711,South,47,0,High school,14600.0,0,1,1.4,1,1.317
+R00712,Northeast,41,0,High school,46400.0,0,0,1.2,0,0.778
+R00713,Midwest,54,1,Bachelor's or higher,75300.0,0,1,1.7,0,0.713
+R00714,West,37,0,Less than high school,24600.0,1,1,3.0,0,0.555
+R00715,West,73,0,Some college,135400.0,1,0,7.5,1,0.849
+R00716,South,29,1,High school,93400.0,1,0,4.1,0,0.785
+R00717,Northeast,39,0,Some college,73900.0,1,1,3.6,0,1.651
+R00718,Northeast,54,0,Some college,17000.0,1,0,6.3,0,1.165
+R00719,South,77,1,High school,88400.0,0,1,1.8,0,0.514
+R00720,West,50,0,High school,25900.0,1,1,1.9,0,1.443
+R00721,South,67,1,High school,,1,1,1.8,1,0.852
+R00722,Midwest,56,0,High school,101800.0,0,1,2.0,0,0.558
+R00723,West,79,1,Some college,81900.0,0,1,1.3,0,0.828
+R00724,South,33,0,Less than high school,12100.0,0,0,4.1,1,0.86
+R00725,Midwest,44,0,Less than high school,44500.0,0,0,2.7,0,1.313
+R00726,Midwest,58,1,Bachelor's or higher,0.0,0,1,0.8,0,1.368
+R00727,West,21,1,Some college,53300.0,0,0,3.9,0,0.994
+R00728,South,19,0,Less than high school,20100.0,1,0,1.1,0,0.847
+R00729,South,69,1,High school,85500.0,1,1,2.8,0,0.643
+R00730,West,39,1,Some college,152000.0,1,0,2.4,0,0.798
+R00731,Northeast,80,0,Bachelor's or higher,86300.0,0,1,0.9,1,1.122
+R00732,Midwest,22,1,High school,21200.0,1,0,1.2,0,0.589
+R00733,South,28,0,High school,156500.0,1,0,6.0,0,1.268
+R00734,West,80,0,Some college,94100.0,1,1,0.9,1,1.062
+R00735,Midwest,39,1,Bachelor's or higher,66200.0,1,1,2.6,1,0.991
+R00736,South,33,0,Less than high school,36200.0,0,0,0.5,0,0.734
+R00737,Midwest,58,0,High school,43200.0,0,1,1.4,0,0.964
+R00738,Midwest,53,1,High school,38100.0,0,1,2.7,0,1.627
+R00739,South,35,0,Less than high school,94600.0,1,1,0.8,0,0.901
+R00740,South,42,1,Some college,34400.0,0,1,1.9,0,0.809
+R00741,South,18,1,Bachelor's or higher,25300.0,1,0,2.4,0,0.804
+R00742,West,21,0,High school,42200.0,0,0,0.8,0,0.733
+R00743,Northeast,20,1,High school,0.0,0,0,0.5,1,0.872
+R00744,West,53,0,High school,39200.0,1,1,0.6,0,1.31
+R00745,West,54,0,Some college,174500.0,1,1,2.2,1,0.984
+R00746,Midwest,67,0,Some college,171600.0,0,1,0.2,0,2.196
+R00747,Northeast,69,0,High school,0.0,0,0,1.0,0,0.771
+R00748,South,26,0,Some college,72900.0,1,0,4.0,1,1.008
+R00749,South,41,1,Bachelor's or higher,140300.0,1,0,1.1,1,1.531
+R00750,South,36,0,High school,25300.0,0,1,0.8,1,0.973
+R00751,Midwest,18,0,Some college,92400.0,0,0,2.6,0,1.589
+R00752,Midwest,69,0,Some college,44100.0,0,1,0.7,0,0.654
+R00753,Northeast,51,0,Bachelor's or higher,155200.0,1,1,1.9,1,0.826
+R00754,Midwest,18,0,High school,21300.0,0,0,2.6,0,1.082
+R00755,Midwest,32,1,Some college,33900.0,0,0,0.4,0,0.444
+R00756,Midwest,73,0,Some college,25000.0,0,0,1.8,1,1.285
+R00757,Northeast,37,0,Bachelor's or higher,55600.0,1,1,1.6,1,0.629
+R00758,West,40,1,Bachelor's or higher,107000.0,1,1,1.1,0,1.224
+R00759,Midwest,57,1,Some college,69100.0,0,1,1.2,0,0.969
+R00760,South,47,1,High school,73200.0,1,1,0.6,1,1.142
+R00761,Northeast,78,1,Less than high school,60300.0,0,0,2.4,0,1.203
+R00762,South,35,1,Bachelor's or higher,178600.0,1,1,0.4,0,0.767
+R00763,Northeast,28,0,Some college,46700.0,0,0,3.0,0,0.707
+R00764,Midwest,72,1,High school,83400.0,0,0,5.7,0,0.794
+R00765,West,24,1,Some college,71700.0,1,0,1.0,0,0.832
+R00766,Midwest,45,1,High school,107800.0,1,1,0.6,0,1.322
+R00767,Midwest,63,0,Bachelor's or higher,0.0,0,0,3.0,0,2.026
+R00768,South,32,1,High school,,0,0,13.8,0,0.854
+R00769,South,53,1,Bachelor's or higher,79000.0,1,1,0.9,1,1.182
+R00770,Midwest,74,1,Some college,120400.0,0,0,2.1,0,0.854
+R00771,South,41,1,Some college,28900.0,0,0,1.8,0,0.842
+R00772,West,46,0,High school,30500.0,0,0,3.4,0,0.808
+R00773,West,24,1,Some college,28600.0,1,1,1.2,0,1.173
+R00774,South,62,0,Bachelor's or higher,32100.0,0,0,4.2,0,1.378
+R00775,West,34,1,Some college,24500.0,1,1,1.6,0,1.058
+R00776,West,67,1,High school,33000.0,0,1,1.1,0,1.293
+R00777,West,54,0,Some college,104000.0,0,1,2.1,0,0.865
+R00778,South,72,0,High school,0.0,0,0,0.9,0,2.18
+R00779,West,32,0,Bachelor's or higher,48000.0,1,1,1.5,0,1.215
+R00780,West,79,0,Bachelor's or higher,120700.0,1,1,6.6,1,0.9
+R00781,West,21,1,High school,32600.0,1,0,2.0,0,1.293
+R00782,West,57,0,Bachelor's or higher,16100.0,0,0,1.2,0,0.609
+R00783,South,59,0,Some college,44800.0,1,1,1.4,0,0.752
+R00784,Midwest,76,1,Less than high school,40000.0,0,1,0.8,0,0.789
+R00785,Northeast,79,0,Some college,155600.0,1,1,3.5,0,0.967
+R00786,Midwest,55,1,Bachelor's or higher,33600.0,1,1,0.9,0,0.802
+R00787,South,22,1,High school,36400.0,0,0,2.9,0,1.536
+R00788,South,74,0,Some college,162200.0,1,1,1.1,1,1.403
+R00789,South,60,1,Bachelor's or higher,170700.0,1,1,1.1,0,1.091
+R00790,Midwest,64,1,Less than high school,79900.0,0,1,1.0,0,0.831
+R00791,Midwest,32,0,Bachelor's or higher,79400.0,1,1,2.2,0,0.822
+R00792,Northeast,23,0,High school,18300.0,1,0,1.8,0,0.825
+R00793,Midwest,77,0,High school,96500.0,0,1,1.1,1,0.835
+R00794,South,38,0,Less than high school,52500.0,0,0,4.0,0,0.749
+R00795,South,60,0,Bachelor's or higher,30100.0,0,1,1.0,0,1.541
+R00796,Midwest,47,0,Some college,55200.0,0,1,1.4,0,0.959
+R00797,Midwest,70,1,Some college,152800.0,1,1,1.3,1,1.094
+R00798,West,35,0,Some college,73000.0,0,0,4.3,1,1.539
+R00799,Northeast,61,1,Some college,103600.0,0,0,4.0,0,0.708
+R00800,West,35,0,High school,19100.0,1,0,2.0,0,0.701
+R00801,Midwest,55,0,High school,91700.0,0,1,0.8,0,0.975
+R00802,West,78,1,Some college,121000.0,0,1,1.1,0,0.631
+R00803,South,57,1,Less than high school,108100.0,0,1,0.6,0,0.664
+R00804,South,41,1,High school,37100.0,0,0,4.0,0,1.598
+R00805,South,23,1,High school,134600.0,1,0,4.6,0,1.274
+R00806,South,75,1,High school,55400.0,0,0,1.9,0,0.829
+R00807,Midwest,71,1,High school,74500.0,0,1,0.8,0,0.747
+R00808,South,50,0,Bachelor's or higher,66900.0,1,0,1.9,0,1.049
+R00809,West,42,0,Some college,73500.0,1,0,0.8,0,1.424
+R00810,South,75,0,Less than high school,,1,0,4.2,1,0.678
+R00811,Northeast,63,0,High school,0.0,0,0,3.3,0,0.904
+R00812,Midwest,64,0,Bachelor's or higher,115000.0,1,1,5.5,1,0.956
+R00813,Midwest,53,1,Bachelor's or higher,127600.0,1,1,3.1,1,0.703
+R00814,South,71,0,High school,86200.0,0,0,1.0,0,1.066
+R00815,South,64,0,Bachelor's or higher,37400.0,1,1,1.7,0,1.734
+R00816,South,48,0,Bachelor's or higher,67200.0,0,1,1.5,1,1.287
+R00817,South,34,1,High school,131700.0,0,0,0.8,0,0.939
+R00818,South,29,0,High school,45000.0,0,0,2.6,0,0.819
+R00819,South,27,0,Bachelor's or higher,99200.0,1,0,2.9,0,1.272
+R00820,Midwest,20,1,Some college,44100.0,0,0,3.2,0,1.746
+R00821,South,60,0,Less than high school,85400.0,1,0,8.0,0,0.701
+R00822,West,32,0,Bachelor's or higher,0.0,0,0,1.1,0,0.785
+R00823,Midwest,73,0,High school,0.0,0,0,3.4,0,1.054
+R00824,Midwest,72,1,High school,37500.0,0,0,1.2,1,2.014
+R00825,Midwest,53,1,High school,60500.0,0,1,1.5,0,0.554
+R00826,Midwest,62,1,High school,82800.0,1,1,5.9,0,0.873
+R00827,South,61,1,Bachelor's or higher,117600.0,1,1,0.8,0,1.193
+R00828,Midwest,66,0,High school,119900.0,1,0,3.7,0,1.404
+R00829,West,75,0,Less than high school,84500.0,1,0,3.9,0,1.432
+R00830,Midwest,20,0,High school,21000.0,1,0,2.3,0,1.21
+R00831,South,77,1,High school,129500.0,0,0,0.4,0,0.97
+R00832,South,56,0,High school,47900.0,0,1,1.8,0,1.587
+R00833,South,53,1,Less than high school,36800.0,0,0,1.5,0,0.795
+R00834,Northeast,72,0,Bachelor's or higher,99500.0,1,0,2.3,0,0.877
+R00835,South,78,1,High school,54100.0,0,0,1.7,0,0.917
+R00836,West,27,1,High school,,0,0,4.2,0,0.499
+R00837,Midwest,32,1,High school,42000.0,1,0,4.5,0,0.481
+R00838,South,40,0,Some college,59700.0,1,1,3.0,0,1.459
+R00839,Northeast,53,1,Bachelor's or higher,,1,1,4.2,1,0.864
+R00840,South,34,0,Bachelor's or higher,66000.0,1,1,2.2,0,0.807
+R00841,Northeast,65,1,Bachelor's or higher,173200.0,1,1,1.7,1,1.978
+R00842,South,19,1,Some college,169400.0,1,0,1.7,0,0.662
+R00843,West,61,1,Less than high school,18900.0,0,0,5.2,0,0.891
+R00844,South,26,1,Some college,35600.0,0,0,2.4,0,1.43
+R00845,Northeast,47,0,High school,105100.0,1,0,2.4,1,0.761
+R00846,West,21,0,Less than high school,0.0,0,0,4.2,0,1.217
+R00847,Midwest,23,1,Less than high school,,1,0,1.3,0,1.737
+R00848,West,47,0,Bachelor's or higher,55000.0,0,0,2.3,1,1.132
+R00849,South,24,1,High school,52600.0,1,0,0.9,0,1.384
+R00850,West,19,1,Some college,65800.0,0,0,4.5,0,0.764
+R00851,Midwest,62,0,Some college,118400.0,1,0,3.5,1,0.785
+R00852,South,30,1,Some college,70200.0,1,0,1.6,0,1.379
+R00853,South,57,1,Bachelor's or higher,,0,1,1.6,0,1.642
+R00854,South,29,0,High school,0.0,0,1,1.5,0,1.267
+R00855,South,79,0,Less than high school,46300.0,0,0,3.5,0,1.073
+R00856,Midwest,35,1,Bachelor's or higher,149900.0,1,1,1.4,1,1.428
+R00857,Midwest,20,1,High school,82200.0,1,0,1.5,0,0.8
+R00858,West,25,1,Some college,83200.0,1,0,3.8,0,0.905
+R00859,South,64,0,Some college,41600.0,1,0,3.8,0,1.562
+R00860,West,62,0,High school,24200.0,0,1,2.9,0,1.104
+R00861,West,24,0,Some college,48000.0,1,1,2.1,1,0.769
+R00862,Midwest,18,0,High school,23200.0,0,1,1.2,0,0.669
+R00863,Northeast,20,0,Less than high school,31600.0,0,0,1.4,0,1.34
+R00864,Midwest,48,0,Bachelor's or higher,36700.0,0,1,1.0,0,0.871
+R00865,Midwest,19,0,Bachelor's or higher,44100.0,1,0,2.9,0,1.417
+R00866,West,26,0,High school,43000.0,1,0,1.4,0,1.549
+R00867,Northeast,68,0,High school,162600.0,1,0,1.2,0,1.149
+R00868,South,20,0,High school,0.0,0,0,0.9,0,0.466
+R00869,Midwest,21,1,Some college,56900.0,1,0,13.0,0,1.684
+R00870,Northeast,63,0,High school,64600.0,0,0,0.8,0,0.832
+R00871,Northeast,68,1,Less than high school,59500.0,0,0,0.8,0,0.886
+R00872,South,39,0,Some college,0.0,0,0,3.2,1,0.934
+R00873,Midwest,80,1,Some college,87200.0,1,0,1.7,0,1.043
+R00874,Midwest,37,1,Bachelor's or higher,31400.0,1,0,3.9,0,1.956
+R00875,South,77,1,High school,60100.0,0,1,0.7,0,0.752
+R00876,West,30,1,Some college,129100.0,1,0,3.4,0,0.593
+R00877,South,37,0,Less than high school,45800.0,0,1,1.4,0,1.133
+R00878,West,51,0,Some college,106700.0,1,1,0.8,0,0.999
+R00879,West,72,1,Bachelor's or higher,59100.0,1,0,4.0,0,0.953
+R00880,South,43,0,Less than high school,83900.0,0,0,3.0,0,0.964
+R00881,Midwest,67,0,High school,100800.0,0,1,0.2,0,0.892
+R00882,Northeast,55,0,Some college,217100.0,1,0,1.9,0,1.386
+R00883,South,45,1,High school,86300.0,1,0,3.4,0,1.067
+R00884,South,76,1,High school,62000.0,0,0,0.2,0,1.451
+R00885,Midwest,19,0,Bachelor's or higher,37100.0,1,0,0.5,0,1.221
+R00886,Midwest,60,0,Some college,51500.0,1,1,3.0,0,0.695
+R00887,West,30,1,Some college,18100.0,0,0,1.3,0,1.071
+R00888,South,47,0,Bachelor's or higher,151600.0,1,1,2.5,1,0.678
+R00889,Northeast,76,0,High school,58300.0,0,0,4.5,0,1.011
+R00890,South,47,1,Some college,39000.0,0,1,0.2,1,1.239
+R00891,West,76,1,High school,35200.0,0,0,1.2,0,0.647
+R00892,West,33,1,High school,39000.0,1,0,4.0,0,1.125
+R00893,Midwest,61,1,Bachelor's or higher,79900.0,0,1,0.7,0,1.126
+R00894,Northeast,57,1,Bachelor's or higher,100200.0,1,1,5.1,1,1.299
+R00895,South,26,1,Some college,48600.0,1,0,1.2,0,1.513
+R00896,South,26,1,Bachelor's or higher,24600.0,0,0,0.1,0,1.345
+R00897,West,38,0,High school,21700.0,0,0,5.9,0,1.348
+R00898,Midwest,46,1,High school,24500.0,0,0,2.7,1,1.317
+R00899,South,52,0,Some college,153700.0,0,0,5.7,0,0.829
+R00900,Midwest,71,0,Some college,54000.0,1,1,4.0,1,1.459
+R00901,Midwest,61,1,Bachelor's or higher,63200.0,0,0,1.6,0,0.536
+R00902,Midwest,47,0,Bachelor's or higher,111100.0,1,1,5.5,0,0.732
+R00903,South,61,0,High school,51700.0,0,1,2.3,0,0.859
+R00904,South,31,1,Some college,93700.0,0,1,1.7,0,2.096
+R00905,South,70,1,Bachelor's or higher,50000.0,0,1,1.3,0,0.878
+R00906,South,66,0,High school,49800.0,1,1,1.1,0,0.949
+R00907,Midwest,71,1,High school,31600.0,0,0,4.8,0,1.274
+R00908,Midwest,55,1,Less than high school,58800.0,0,1,0.2,1,1.212
+R00909,South,24,1,Some college,42900.0,0,0,0.2,0,0.581
+R00910,South,30,0,Some college,84200.0,0,0,0.7,1,0.892
+R00911,South,33,1,High school,36100.0,1,1,0.8,0,1.042
+R00912,South,46,1,Some college,75600.0,0,0,4.4,0,0.966
+R00913,South,69,1,High school,59000.0,1,0,2.6,0,1.454
+R00914,West,50,0,Some college,64500.0,1,1,2.1,1,1.141
+R00915,Midwest,47,1,Less than high school,54700.0,0,0,4.7,0,1.22
+R00916,Midwest,53,0,Some college,0.0,0,1,0.7,1,1.249
+R00917,South,22,0,Some college,60100.0,0,0,3.4,0,1.022
+R00918,Midwest,79,0,Some college,69100.0,1,1,1.8,1,1.159
+R00919,South,76,1,Some college,101200.0,1,1,1.4,0,0.77
+R00920,South,72,0,Less than high school,52300.0,0,1,2.2,0,1.103
+R00921,South,66,1,Bachelor's or higher,,1,0,3.0,0,1.061
+R00922,South,60,1,Bachelor's or higher,50100.0,1,1,1.8,0,1.218
+R00923,South,31,0,Some college,54300.0,1,1,0.6,1,0.808
+R00924,Northeast,64,0,Some college,45600.0,1,1,2.2,0,1.405
+R00925,West,53,1,High school,55700.0,0,1,2.0,0,1.096
+R00926,South,61,1,High school,57700.0,0,1,2.7,0,0.618
+R00927,Northeast,80,0,Bachelor's or higher,0.0,0,0,1.3,0,0.963
+R00928,South,35,1,High school,21300.0,0,0,7.8,0,0.843
+R00929,Northeast,56,1,High school,0.0,0,0,2.4,1,0.778
+R00930,South,21,1,Bachelor's or higher,140000.0,1,0,1.6,0,1.538
+R00931,South,78,1,High school,49100.0,1,0,1.5,0,1.645
+R00932,South,47,0,Less than high school,0.0,0,0,2.6,0,0.702
+R00933,Northeast,22,1,Some college,72900.0,1,0,0.9,0,1.209
+R00934,Midwest,18,1,High school,19700.0,1,0,4.2,0,0.848
+R00935,West,77,0,High school,42400.0,0,0,6.6,0,0.959
+R00936,Northeast,24,0,High school,44700.0,1,0,0.4,0,1.315
+R00937,West,41,1,Bachelor's or higher,31900.0,1,1,1.8,0,0.907
+R00938,West,55,0,High school,44400.0,0,0,1.4,1,0.907
+R00939,Midwest,39,0,High school,47600.0,0,0,3.5,0,1.434
+R00940,Midwest,62,0,High school,34300.0,0,0,0.4,0,1.089
+R00941,South,63,1,Some college,94800.0,0,1,0.7,0,1.352
+R00942,Northeast,52,0,Some college,32500.0,0,1,1.7,1,1.563
+R00943,Midwest,65,0,Less than high school,40500.0,0,1,1.7,0,0.751
+R00944,South,58,0,High school,62200.0,0,0,0.9,0,0.756
+R00945,Northeast,19,0,Bachelor's or higher,41600.0,1,0,1.7,0,0.593
+R00946,South,45,1,Some college,47300.0,1,1,2.4,0,1.294
+R00947,Northeast,37,0,Some college,49500.0,1,1,1.8,0,1.163
+R00948,Midwest,29,1,Bachelor's or higher,191200.0,1,1,1.9,1,0.745
+R00949,West,20,1,High school,57200.0,0,0,0.9,1,0.565
+R00950,Midwest,28,0,Bachelor's or higher,40800.0,1,0,2.8,0,0.859
+R00951,Northeast,37,0,Less than high school,21100.0,0,0,0.6,0,1.289
+R00952,South,36,0,High school,43900.0,0,0,2.7,0,0.905
+R00953,Midwest,71,1,Some college,78400.0,0,1,0.5,0,0.755
+R00954,Midwest,58,0,Bachelor's or higher,64500.0,1,1,1.9,0,1.509
+R00955,South,18,0,Bachelor's or higher,0.0,0,0,7.8,0,0.674
+R00956,Northeast,70,0,High school,107500.0,1,1,1.7,0,1.175
+R00957,South,61,0,Bachelor's or higher,72100.0,1,1,2.9,1,1.589
+R00958,Northeast,55,0,Some college,81800.0,1,0,0.3,0,1.285
+R00959,West,72,0,High school,132200.0,1,0,7.7,0,1.508
+R00960,South,34,0,Bachelor's or higher,,1,1,0.2,0,1.461
+R00961,Midwest,43,1,Bachelor's or higher,87300.0,0,1,0.7,0,0.786
+R00962,West,33,0,High school,86100.0,0,1,0.9,0,0.661
+R00963,South,75,1,High school,152800.0,1,1,2.0,1,0.688
+R00964,South,67,0,Some college,117800.0,0,0,1.9,0,1.213
+R00965,Northeast,36,1,High school,55900.0,1,0,4.2,0,0.845
+R00966,South,64,1,Less than high school,39600.0,0,0,1.8,0,1.787
+R00967,Northeast,30,1,High school,28100.0,0,1,2.1,0,1.238
+R00968,Midwest,56,0,High school,59700.0,0,0,5.0,1,0.684
+R00969,West,39,0,High school,115600.0,0,1,2.6,0,1.421
+R00970,South,66,0,High school,90300.0,1,0,1.8,0,0.563
+R00971,West,75,1,Some college,99300.0,0,1,0.5,0,1.356
+R00972,South,40,0,High school,25600.0,0,0,3.6,0,1.166
+R00973,South,24,0,High school,28500.0,1,0,2.9,1,0.908
+R00974,Northeast,70,1,Bachelor's or higher,59900.0,1,0,1.2,0,1.0
+R00975,Midwest,74,1,Bachelor's or higher,114700.0,1,1,0.4,0,0.671
+R00976,West,52,1,High school,0.0,0,0,1.0,0,1.225
+R00977,West,77,0,High school,22900.0,0,0,1.8,0,1.304
+R00978,South,71,1,High school,15200.0,0,1,0.3,0,1.246
+R00979,South,33,1,Some college,68800.0,0,0,2.6,0,1.168
+R00980,West,55,1,High school,94600.0,1,0,0.9,0,1.238
+R00981,Midwest,60,1,Bachelor's or higher,115000.0,1,1,0.6,1,1.085
+R00982,West,33,0,High school,33200.0,1,0,2.9,1,1.474
+R00983,South,33,1,Bachelor's or higher,104200.0,1,1,0.5,0,0.608
+R00984,Midwest,54,0,Some college,124100.0,1,0,0.6,1,0.74
+R00985,Northeast,68,1,High school,,0,0,2.6,0,1.419
+R00986,South,80,0,High school,47200.0,0,0,5.9,0,1.039
+R00987,West,56,1,Some college,,0,1,2.1,0,0.914
+R00988,Midwest,39,0,Bachelor's or higher,,1,0,7.1,0,0.718
+R00989,Northeast,50,1,Bachelor's or higher,63400.0,1,1,3.1,1,0.825
+R00990,Northeast,66,0,High school,86400.0,1,0,4.7,0,0.613
+R00991,West,21,0,Bachelor's or higher,29200.0,0,0,1.3,0,0.905
+R00992,Northeast,25,0,Some college,65500.0,1,1,2.8,0,0.829
+R00993,South,47,0,High school,,0,1,0.4,0,0.948
+R00994,West,66,0,High school,75900.0,0,1,1.0,0,0.759
+R00995,South,44,0,High school,77400.0,1,1,0.2,0,1.209
+R00996,Midwest,50,1,High school,106300.0,1,0,3.1,0,0.746
+R00997,South,49,0,High school,,0,1,1.6,0,0.835
+R00998,Midwest,80,0,Bachelor's or higher,134900.0,1,0,2.3,0,0.742
+R00999,South,44,0,High school,43500.0,0,0,1.3,0,1.586
+R01000,Midwest,24,1,Less than high school,36500.0,0,0,3.0,0,0.903
+R01001,West,40,0,Some college,35700.0,1,0,5.7,1,1.845
+R01002,Northeast,36,1,Some college,16000.0,0,0,1.2,1,1.016
+R01003,West,67,1,Some college,75100.0,0,1,3.0,0,1.065
+R01004,Midwest,39,0,Some college,31200.0,0,1,0.3,1,1.065
+R01005,Midwest,29,1,High school,38300.0,0,0,3.0,0,1.799
+R01006,Midwest,80,0,High school,31900.0,1,0,5.3,0,1.272
+R01007,South,53,1,Some college,229500.0,1,1,1.6,0,0.759
+R01008,Midwest,39,1,Some college,54100.0,1,0,4.4,0,1.281
+R01009,South,23,0,High school,34200.0,1,0,4.3,1,1.488
+R01010,South,20,1,Some college,45200.0,0,0,2.2,0,1.106
+R01011,South,55,1,Bachelor's or higher,60400.0,1,1,7.1,0,0.965
+R01012,Midwest,21,0,High school,35000.0,1,0,2.1,0,0.993
+R01013,Midwest,35,0,Some college,61100.0,1,1,0.3,1,1.731
+R01014,South,37,0,High school,121100.0,0,1,0.6,0,2.139
+R01015,South,44,0,Some college,65700.0,1,0,2.1,0,0.588
+R01016,Northeast,52,1,High school,81900.0,1,1,2.1,0,0.955
+R01017,South,32,1,Some college,88600.0,1,0,1.5,0,1.563
+R01018,South,35,1,Some college,75300.0,1,0,1.9,0,1.142
+R01019,Midwest,33,1,Some college,111700.0,1,1,1.7,0,1.687
+R01020,Midwest,21,1,Some college,37200.0,1,0,0.6,0,1.249
+R01021,West,79,1,Some college,109500.0,1,1,3.3,1,1.048
+R01022,South,18,1,Bachelor's or higher,125300.0,1,0,3.4,0,1.915
+R01023,Midwest,80,0,High school,150500.0,0,1,1.5,0,0.731
+R01024,Midwest,61,0,High school,35000.0,1,1,2.6,0,1.361
+R01025,Midwest,64,1,Some college,122800.0,1,1,0.9,1,0.479
+R01026,Midwest,28,1,Bachelor's or higher,37900.0,0,0,2.6,1,0.498
+R01027,West,23,1,High school,18900.0,0,0,1.5,0,0.82
+R01028,Northeast,40,1,Less than high school,23000.0,0,0,3.8,0,0.75
+R01029,Midwest,74,0,Less than high school,144400.0,0,0,4.6,0,0.829
+R01030,South,78,1,Some college,53200.0,1,1,1.0,0,0.845
+R01031,Midwest,69,0,High school,143800.0,1,0,3.2,0,0.803
+R01032,South,67,1,High school,41200.0,1,1,0.8,0,2.254
+R01033,South,34,0,Some college,107500.0,1,0,1.4,0,1.128
+R01034,South,75,0,High school,78300.0,1,0,1.6,0,0.625
+R01035,South,68,1,High school,60600.0,1,1,4.7,1,0.664
+R01036,South,53,0,Some college,143200.0,1,0,1.6,0,0.759
+R01037,Northeast,55,1,Some college,18000.0,0,0,1.8,0,0.747
+R01038,West,51,1,Some college,46200.0,1,1,1.9,1,0.965
+R01039,Midwest,39,0,Bachelor's or higher,63000.0,0,1,1.4,0,0.932
+R01040,South,67,0,High school,118700.0,0,1,2.4,0,0.689
+R01041,South,37,0,Bachelor's or higher,67100.0,0,1,0.2,0,0.769
+R01042,South,72,0,Bachelor's or higher,133000.0,1,0,2.8,0,0.756
+R01043,Midwest,40,0,High school,35900.0,1,0,1.4,0,1.226
+R01044,South,71,1,High school,59100.0,0,0,0.2,0,1.132
+R01045,South,26,1,Some college,36600.0,0,0,1.3,0,0.82
+R01046,South,51,1,Less than high school,49900.0,0,1,2.4,0,1.147
+R01047,Northeast,43,1,Bachelor's or higher,120600.0,1,1,0.8,1,2.062
+R01048,South,52,0,Bachelor's or higher,56600.0,0,1,3.5,0,0.505
+R01049,West,26,1,Some college,108700.0,1,1,5.1,1,0.553
+R01050,South,40,1,High school,31200.0,0,0,3.7,0,1.094
+R01051,Northeast,63,1,High school,61000.0,1,1,2.1,0,0.607
+R01052,South,24,0,Bachelor's or higher,13600.0,0,0,1.2,0,1.796
+R01053,Northeast,72,1,Less than high school,73800.0,1,0,4.1,0,0.935
+R01054,South,25,1,Some college,92500.0,1,1,2.2,1,1.336
+R01055,South,19,1,High school,47300.0,0,0,0.9,1,1.071
+R01056,South,56,1,High school,82800.0,1,1,8.6,0,0.589
+R01057,West,44,1,High school,19200.0,1,1,0.2,0,1.576
+R01058,South,22,0,Some college,24800.0,1,0,3.6,0,0.679
+R01059,Midwest,72,1,Bachelor's or higher,96100.0,1,1,2.1,1,0.791
+R01060,Midwest,42,0,High school,49000.0,0,1,0.4,0,0.589
+R01061,Midwest,50,1,High school,29100.0,1,1,0.5,0,0.687
+R01062,West,51,0,Some college,102200.0,0,0,3.4,0,0.565
+R01063,Northeast,20,1,High school,46100.0,1,0,5.5,0,1.383
+R01064,South,36,0,Some college,42200.0,1,0,1.8,0,1.483
+R01065,Midwest,26,0,Bachelor's or higher,116300.0,1,1,0.3,1,0.949
+R01066,Northeast,62,0,Bachelor's or higher,131700.0,1,1,0.6,1,0.753
+R01067,South,39,1,Some college,89200.0,1,1,1.2,0,1.403
+R01068,South,57,1,High school,72000.0,0,1,3.8,0,0.878
+R01069,Midwest,49,1,Bachelor's or higher,194800.0,1,1,1.6,0,0.892
+R01070,West,34,0,Some college,78900.0,1,0,4.6,0,1.098
+R01071,Midwest,19,1,Some college,60800.0,0,0,3.4,0,1.247
+R01072,South,25,0,High school,40000.0,0,0,3.8,0,1.165
+R01073,Northeast,34,1,Some college,53400.0,0,1,2.6,0,1.539
+R01074,South,32,1,Some college,40000.0,1,0,1.7,1,1.029
+R01075,South,76,1,High school,66500.0,0,0,3.7,0,0.917
+R01076,Midwest,41,0,High school,108500.0,1,0,1.4,0,0.887
+R01077,South,51,0,Bachelor's or higher,83700.0,1,1,0.7,0,0.723
+R01078,South,46,0,High school,62100.0,0,1,0.6,0,1.286
+R01079,South,24,1,Some college,92500.0,1,0,2.7,1,0.684
+R01080,Midwest,21,1,Less than high school,40500.0,1,0,1.9,0,0.644
+R01081,West,74,0,High school,154400.0,0,0,0.9,0,0.756
+R01082,Midwest,45,0,High school,32100.0,0,0,2.3,0,1.347
+R01083,South,67,1,Less than high school,29000.0,0,0,1.7,0,1.039
+R01084,Northeast,18,1,Bachelor's or higher,0.0,0,0,4.1,0,0.682
+R01085,South,68,0,High school,56600.0,1,0,4.4,0,0.847
+R01086,South,51,1,Some college,49900.0,1,1,3.6,0,1.741
+R01087,South,45,0,Bachelor's or higher,63500.0,1,1,2.1,0,1.382
+R01088,South,61,0,Some college,66100.0,0,0,1.6,0,0.795
+R01089,South,24,1,High school,15800.0,0,0,4.9,0,1.339
+R01090,Northeast,22,1,High school,49300.0,1,0,13.8,0,1.259
+R01091,South,66,0,High school,95300.0,1,1,2.4,0,1.312
+R01092,South,59,0,Some college,61100.0,1,1,1.1,0,1.22
+R01093,West,79,1,High school,48100.0,1,0,2.4,0,0.975
+R01094,South,35,0,High school,49400.0,1,1,2.1,1,0.625
+R01095,Northeast,66,0,High school,46000.0,1,0,3.9,0,0.636
+R01096,Midwest,76,1,Bachelor's or higher,129200.0,0,1,2.4,1,0.821
+R01097,South,32,1,Bachelor's or higher,90600.0,1,0,3.4,0,0.563
+R01098,Midwest,69,0,High school,38300.0,0,1,0.7,0,0.757
+R01099,West,67,1,High school,0.0,0,0,1.5,1,1.64
+R01100,South,51,1,Some college,65400.0,1,0,5.8,0,0.977
+R01101,Midwest,70,1,High school,31200.0,0,0,0.7,0,0.393
+R01102,South,32,0,Some college,36100.0,0,0,3.7,0,0.652
+R01103,Northeast,24,1,Less than high school,57100.0,0,0,2.7,0,1.661
+R01104,West,78,1,High school,129900.0,1,0,0.7,0,2.24
+R01105,South,40,0,Some college,46500.0,1,1,2.2,1,2.07
+R01106,South,52,1,Some college,138800.0,1,1,0.3,0,1.092
+R01107,South,62,1,Bachelor's or higher,36800.0,1,1,1.2,0,0.773
+R01108,Midwest,66,1,Bachelor's or higher,74500.0,1,1,0.6,0,0.561
+R01109,South,37,0,Bachelor's or higher,211900.0,0,1,1.1,0,0.853
+R01110,Northeast,74,0,Some college,0.0,0,0,4.1,0,1.111
+R01111,West,78,1,High school,38800.0,1,1,1.3,0,1.12
+R01112,South,64,1,Bachelor's or higher,47300.0,1,1,5.2,0,1.574
+R01113,Midwest,62,0,Less than high school,28500.0,1,1,0.2,0,1.611
+R01114,South,42,0,Some college,60500.0,1,1,1.7,0,0.662
+R01115,Midwest,30,0,Bachelor's or higher,129100.0,0,1,1.4,0,1.824
+R01116,Northeast,65,0,Some college,59600.0,1,1,1.8,0,1.442
+R01117,Midwest,30,0,High school,28300.0,1,0,1.1,0,0.778
+R01118,Northeast,26,1,Some college,0.0,0,0,1.5,0,1.355
+R01119,Northeast,29,1,Some college,78100.0,1,0,7.5,0,0.948
+R01120,South,25,0,Some college,59100.0,1,0,3.5,0,1.603
+R01121,Northeast,44,0,Some college,73300.0,0,1,3.9,0,0.888
+R01122,Midwest,56,1,Some college,33400.0,1,1,0.9,1,1.517
+R01123,Northeast,54,0,Less than high school,28300.0,0,1,2.0,0,0.823
+R01124,West,65,1,High school,102000.0,1,1,0.8,0,1.097
+R01125,Northeast,63,0,Less than high school,61900.0,1,0,1.1,0,1.422
+R01126,West,52,0,High school,38200.0,1,0,2.5,0,1.549
+R01127,Midwest,59,0,Some college,0.0,0,0,1.1,0,1.519
+R01128,Midwest,18,0,Bachelor's or higher,22300.0,0,0,3.2,1,1.26
+R01129,Northeast,37,0,Some college,68100.0,1,1,4.1,0,1.276
+R01130,West,65,1,Some college,76800.0,0,1,0.1,0,0.723
+R01131,South,22,1,High school,40100.0,1,0,1.9,0,0.781
+R01132,Midwest,58,0,High school,24500.0,1,1,1.5,0,0.488
+R01133,Northeast,58,0,Some college,73700.0,1,1,2.5,0,0.602
+R01134,South,38,1,Some college,236300.0,1,0,1.0,0,1.003
+R01135,Midwest,61,0,Some college,63200.0,1,1,1.3,1,1.992
+R01136,Midwest,79,1,Bachelor's or higher,165700.0,1,0,3.5,0,1.238
+R01137,West,26,0,Bachelor's or higher,25000.0,1,0,0.7,1,1.564
+R01138,South,78,0,Less than high school,57200.0,0,0,3.2,0,0.873
+R01139,South,32,1,Some college,89900.0,0,0,0.7,0,1.746
+R01140,South,38,0,Bachelor's or higher,210700.0,1,1,0.4,0,1.168
+R01141,South,27,1,Some college,43200.0,0,0,2.7,1,1.165
+R01142,Midwest,30,0,Bachelor's or higher,65700.0,0,0,4.1,0,0.883
+R01143,Midwest,30,1,High school,103000.0,1,0,0.3,0,1.413
+R01144,Northeast,77,1,Some college,108100.0,1,1,2.5,1,2.11
+R01145,Northeast,59,0,High school,85200.0,0,0,1.0,0,1.364
+R01146,Northeast,31,0,Less than high school,169100.0,0,0,4.5,0,1.22
+R01147,South,52,1,Some college,54600.0,0,0,3.8,0,1.669
+R01148,Midwest,29,1,Bachelor's or higher,58700.0,1,0,14.8,0,1.134
+R01149,Midwest,31,0,High school,,1,0,5.3,0,1.041
+R01150,Midwest,36,0,High school,35200.0,0,0,0.4,0,0.85
+R01151,Northeast,70,0,Bachelor's or higher,133800.0,1,1,1.5,0,0.7
+R01152,Midwest,67,1,Bachelor's or higher,268100.0,1,1,2.3,0,1.184
+R01153,West,29,0,High school,26200.0,0,0,3.7,0,0.657
+R01154,Midwest,52,0,Some college,109500.0,1,1,0.2,1,1.769
+R01155,Midwest,77,0,High school,69800.0,0,1,4.0,0,1.019
+R01156,South,48,1,High school,91900.0,0,0,3.2,0,0.776
+R01157,Midwest,25,1,Some college,28700.0,1,0,2.8,0,0.676
+R01158,Northeast,55,0,Some college,140100.0,1,1,1.9,1,1.204
+R01159,Northeast,54,1,Bachelor's or higher,44300.0,1,0,2.1,0,1.759
+R01160,Northeast,43,0,Bachelor's or higher,,1,1,2.2,1,1.996
+R01161,South,68,1,Less than high school,0.0,0,0,3.2,0,1.116
+R01162,West,59,0,High school,145300.0,1,1,1.0,0,1.512
+R01163,Northeast,35,1,Bachelor's or higher,139300.0,1,0,1.5,0,1.416
+R01164,Midwest,59,1,High school,54500.0,0,1,3.4,0,1.13
+R01165,Northeast,19,1,Some college,39400.0,1,0,1.2,1,0.556
+R01166,South,59,1,High school,67800.0,0,0,3.0,0,0.939
+R01167,Northeast,37,1,Some college,62500.0,1,0,2.8,0,0.771
+R01168,Midwest,21,0,Some college,30700.0,0,0,3.1,0,1.104
+R01169,South,49,1,Less than high school,27600.0,1,1,0.9,0,0.823
+R01170,Northeast,30,1,Some college,93200.0,1,0,4.1,0,0.957
+R01171,West,35,1,Some college,62900.0,1,0,1.0,0,0.581
+R01172,Midwest,47,1,Some college,108200.0,1,1,2.0,0,0.55
+R01173,South,39,1,Some college,47700.0,1,0,3.4,0,1.381
+R01174,South,62,0,Some college,68500.0,1,0,2.3,1,1.295
+R01175,Midwest,75,1,Bachelor's or higher,224400.0,1,1,6.1,1,1.027
+R01176,South,50,0,Less than high school,206400.0,1,0,1.0,0,0.645
+R01177,Midwest,69,0,High school,70300.0,1,1,0.5,0,1.006
+R01178,Northeast,64,0,Bachelor's or higher,55600.0,1,1,1.5,1,0.716
+R01179,Midwest,75,1,High school,129300.0,1,0,7.2,0,1.004
+R01180,West,79,0,Less than high school,83600.0,0,0,7.4,0,0.849
+R01181,South,71,1,High school,38900.0,0,1,1.8,0,0.651
+R01182,Midwest,48,1,High school,41200.0,0,1,2.0,0,0.851
+R01183,Northeast,31,1,Bachelor's or higher,0.0,0,0,1.8,0,0.601
+R01184,South,48,1,High school,27000.0,1,1,3.8,0,1.191
+R01185,Northeast,74,1,High school,120800.0,0,0,1.4,0,0.8
+R01186,Midwest,45,0,Bachelor's or higher,106500.0,1,1,1.9,0,1.309
+R01187,West,57,1,Some college,83500.0,1,0,4.3,0,1.381
+R01188,South,27,0,Bachelor's or higher,54200.0,1,1,2.7,1,0.818
+R01189,South,33,0,Some college,72300.0,1,1,3.0,0,1.084
+R01190,South,24,0,Some college,52400.0,0,0,2.1,0,1.056
+R01191,Midwest,57,0,Some college,70600.0,0,1,1.5,0,1.136
+R01192,Northeast,53,1,High school,56600.0,1,1,1.8,0,1.817
+R01193,South,57,0,High school,107200.0,1,1,0.4,0,0.916
+R01194,West,50,0,High school,42100.0,0,0,1.0,1,0.913
+R01195,South,32,1,Some college,87900.0,1,0,2.4,0,2.488
+R01196,Midwest,54,0,Some college,75000.0,0,0,5.1,0,1.148
+R01197,Midwest,31,0,Some college,24900.0,0,0,2.3,0,0.986
+R01198,West,22,1,Some college,102300.0,0,0,4.1,1,1.296
+R01199,Midwest,70,0,High school,30100.0,0,0,1.4,0,0.87
+R01200,South,47,0,Some college,44500.0,1,1,1.0,0,1.476
+R01201,South,71,0,Some college,48100.0,1,0,4.7,0,1.959
+R01202,West,33,1,High school,38800.0,0,1,2.0,0,1.297
+R01203,South,79,1,Less than high school,32400.0,0,0,8.0,0,0.674
+R01204,South,22,0,Some college,98900.0,1,0,2.5,0,0.799
+R01205,West,67,1,Bachelor's or higher,135300.0,1,1,6.2,0,0.955
+R01206,Midwest,20,0,Bachelor's or higher,116600.0,1,0,2.8,1,0.851
+R01207,Northeast,64,1,Some college,79500.0,1,1,0.7,1,0.829
+R01208,Midwest,59,1,Some college,73400.0,1,1,0.3,1,1.51
+R01209,West,52,1,High school,102200.0,0,0,2.9,0,0.798
+R01210,South,62,1,High school,69900.0,0,0,0.3,0,1.034
+R01211,South,69,1,Bachelor's or higher,139300.0,1,1,1.5,0,1.65
+R01212,Northeast,46,1,Bachelor's or higher,69400.0,1,1,4.2,0,0.917
+R01213,West,57,0,High school,64400.0,1,1,1.4,0,1.804
+R01214,South,35,1,Some college,111600.0,1,0,1.7,0,0.653
+R01215,South,42,0,Less than high school,41400.0,1,0,2.4,0,0.723
+R01216,South,24,0,High school,30000.0,0,0,1.8,0,1.493
+R01217,Northeast,72,1,Bachelor's or higher,36700.0,1,1,4.7,1,0.755
+R01218,Midwest,32,1,High school,52400.0,1,1,2.5,0,0.781
+R01219,Midwest,21,1,Some college,39700.0,0,0,2.0,0,1.049
+R01220,South,69,0,Bachelor's or higher,,1,1,1.4,0,1.501
+R01221,Northeast,28,0,Some college,83600.0,0,0,0.3,0,0.595
+R01222,West,79,1,Some college,122300.0,1,1,3.6,0,1.094
+R01223,Midwest,80,1,Bachelor's or higher,84600.0,1,1,1.1,1,0.856
+R01224,Midwest,18,1,Some college,24900.0,0,0,3.6,0,0.994
+R01225,South,21,0,High school,71100.0,0,0,1.7,0,0.733
+R01226,South,75,1,Some college,47700.0,1,0,7.6,0,0.958
+R01227,South,26,0,Bachelor's or higher,20000.0,1,0,1.1,0,1.496
+R01228,West,23,1,Some college,44800.0,1,0,2.2,0,1.197
+R01229,West,50,1,High school,38200.0,1,1,5.0,0,0.929
+R01230,South,69,0,Less than high school,26400.0,0,0,2.3,0,2.169
+R01231,Northeast,24,0,High school,92600.0,0,0,1.5,0,1.037
+R01232,South,68,1,Some college,,0,1,3.5,0,1.91
+R01233,Midwest,77,0,High school,109400.0,1,1,0.2,1,1.021
+R01234,South,30,0,High school,44800.0,0,0,3.6,0,1.038
+R01235,South,63,0,Less than high school,72800.0,0,0,0.6,0,1.03
+R01236,Midwest,52,1,Bachelor's or higher,97500.0,1,0,1.3,0,0.907
+R01237,Northeast,68,0,Some college,59400.0,0,0,6.9,0,1.236
+R01238,West,31,0,Bachelor's or higher,43300.0,1,0,1.9,1,1.207
+R01239,West,62,1,Some college,147000.0,1,1,0.5,1,1.61
+R01240,West,62,0,Less than high school,53500.0,0,0,1.7,0,1.009
+R01241,Midwest,78,1,Some college,167900.0,1,1,0.2,1,0.73
+R01242,Northeast,35,1,Some college,42700.0,1,1,0.1,0,0.701
+R01243,Midwest,54,0,Less than high school,60500.0,0,0,0.6,0,1.143
+R01244,Midwest,31,1,Some college,50800.0,1,0,3.4,1,0.866
+R01245,Midwest,71,0,Bachelor's or higher,69000.0,1,1,3.0,0,0.862
+R01246,West,79,0,High school,77000.0,0,0,1.8,0,0.983
+R01247,Midwest,52,0,High school,34300.0,0,0,0.9,0,0.661
+R01248,South,66,0,High school,33400.0,0,1,0.5,0,0.768
+R01249,Midwest,73,1,Bachelor's or higher,59600.0,1,0,1.2,0,1.306
+R01250,South,71,0,High school,34400.0,0,1,1.4,0,1.037
+R01251,South,73,0,High school,112800.0,0,1,1.8,0,1.308
+R01252,Midwest,61,1,High school,45900.0,0,1,1.4,0,1.994
+R01253,Northeast,21,1,Bachelor's or higher,51300.0,0,0,0.8,0,2.741
+R01254,Midwest,41,0,High school,79800.0,1,1,1.6,0,1.352
+R01255,Northeast,66,1,Some college,99000.0,1,1,3.5,0,1.419
+R01256,West,20,0,Less than high school,27900.0,0,0,0.7,0,0.814
+R01257,South,68,1,Some college,0.0,0,0,1.8,0,0.976
+R01258,Midwest,74,0,High school,92100.0,0,1,0.8,0,2.009
+R01259,West,57,0,Bachelor's or higher,73900.0,0,1,0.6,0,1.448
+R01260,Midwest,73,0,Some college,49200.0,1,1,0.3,0,0.854
+R01261,South,36,1,Some college,46900.0,0,1,2.1,0,0.926
+R01262,South,61,0,High school,98700.0,1,0,1.6,1,0.93
+R01263,West,55,1,Bachelor's or higher,305100.0,1,1,2.7,0,0.531
+R01264,West,78,0,High school,58600.0,1,1,0.7,0,0.675
+R01265,Midwest,56,1,Less than high school,0.0,0,1,1.8,0,0.737
+R01266,South,58,1,Bachelor's or higher,106000.0,1,0,2.7,1,1.885
+R01267,West,63,1,Bachelor's or higher,154900.0,1,0,0.4,0,1.015
+R01268,Midwest,75,1,Less than high school,78700.0,0,0,4.8,0,0.612
+R01269,South,51,0,Some college,128900.0,1,0,5.6,0,1.464
+R01270,Midwest,75,1,High school,92500.0,0,1,1.6,0,0.886
+R01271,Midwest,58,1,High school,56100.0,1,0,5.5,0,0.431
+R01272,South,49,1,Bachelor's or higher,121000.0,1,1,4.4,1,1.157
+R01273,Midwest,79,0,Some college,49600.0,1,1,0.8,0,0.955
+R01274,Northeast,18,1,High school,19000.0,0,0,2.1,0,0.971
+R01275,Midwest,25,0,High school,32900.0,0,1,1.4,0,1.071
+R01276,South,71,1,High school,23900.0,0,1,1.5,0,1.049
+R01277,Midwest,39,0,High school,38900.0,1,0,5.6,0,0.675
+R01278,Northeast,36,1,Some college,22500.0,1,1,0.8,0,0.8
+R01279,South,38,1,High school,66200.0,1,1,0.2,0,1.031
+R01280,West,41,0,Bachelor's or higher,256500.0,1,0,5.2,0,1.191
+R01281,Northeast,74,1,Some college,72100.0,1,1,3.5,1,1.157
+R01282,Northeast,56,1,High school,89900.0,1,1,0.5,0,0.933
+R01283,Midwest,20,0,Bachelor's or higher,,1,0,1.2,0,1.462
+R01284,Midwest,33,1,Less than high school,28700.0,1,1,1.4,0,1.469
+R01285,South,19,0,Some college,121400.0,1,0,0.5,0,0.49
+R01286,South,41,0,High school,104400.0,0,0,3.1,0,0.675
+R01287,South,80,0,Some college,96300.0,1,0,4.3,0,1.496
+R01288,Midwest,72,1,Some college,80400.0,1,1,2.2,1,0.649
+R01289,Midwest,46,0,Less than high school,44800.0,1,1,2.9,0,1.737
+R01290,South,48,0,Bachelor's or higher,58800.0,0,1,1.3,0,1.614
+R01291,South,28,0,Less than high school,51700.0,0,0,1.8,0,1.295
+R01292,Midwest,33,1,Some college,,0,0,1.8,0,1.12
+R01293,West,34,1,High school,54200.0,0,0,4.7,0,0.645
+R01294,South,61,1,Bachelor's or higher,158200.0,1,1,0.9,1,1.152
+R01295,South,40,0,High school,28600.0,0,0,1.1,0,0.815
+R01296,West,35,1,High school,42900.0,1,1,1.0,0,0.799
+R01297,Midwest,43,0,Bachelor's or higher,0.0,0,0,0.4,0,0.952
+R01298,South,23,1,Bachelor's or higher,54200.0,1,0,2.9,0,0.888
+R01299,South,18,1,High school,10700.0,0,0,1.1,0,0.966
+R01300,West,73,1,Bachelor's or higher,44300.0,1,0,1.7,0,0.774
+R01301,South,47,1,Bachelor's or higher,28800.0,1,1,3.1,0,0.948
+R01302,West,32,1,Some college,27100.0,1,0,9.2,0,3.836
+R01303,South,50,1,Less than high school,80900.0,1,1,1.3,1,0.754
+R01304,West,59,1,Some college,56200.0,1,1,1.8,0,1.23
+R01305,South,59,0,Some college,28200.0,0,0,1.4,0,0.953
+R01306,Midwest,36,1,High school,48800.0,0,0,2.2,1,0.449
+R01307,South,33,0,High school,42200.0,1,1,1.1,0,0.817
+R01308,Midwest,43,1,Some college,115700.0,1,0,4.2,0,0.983
+R01309,South,37,0,Bachelor's or higher,34900.0,1,1,2.2,0,2.238
+R01310,South,74,1,Some college,62400.0,1,0,5.5,0,1.504
+R01311,Midwest,50,1,High school,48600.0,0,1,1.6,0,0.942
+R01312,South,75,1,High school,149700.0,1,0,1.5,0,0.684
+R01313,South,60,0,High school,191100.0,1,1,0.9,1,1.586
+R01314,Midwest,34,0,High school,74000.0,0,1,0.6,0,0.954
+R01315,Northeast,47,1,Less than high school,,0,0,2.9,0,0.688
+R01316,South,59,0,Bachelor's or higher,60900.0,0,1,1.8,0,1.383
+R01317,Northeast,52,1,Bachelor's or higher,58600.0,1,1,1.1,0,1.548
+R01318,South,36,0,Some college,60200.0,1,0,1.0,0,0.842
+R01319,South,21,0,Bachelor's or higher,77200.0,1,1,1.5,0,0.659
+R01320,South,48,1,Bachelor's or higher,125800.0,1,1,4.2,0,0.778
+R01321,Midwest,71,1,High school,133800.0,1,1,1.8,0,0.915
+R01322,Midwest,63,1,Some college,155800.0,1,1,1.1,1,0.556
+R01323,Midwest,74,1,High school,66200.0,0,1,0.8,0,0.555
+R01324,South,51,1,Less than high school,52900.0,0,0,4.5,0,1.35
+R01325,Northeast,24,1,High school,41700.0,0,0,1.9,0,1.453
+R01326,West,48,1,High school,88100.0,0,0,7.0,1,0.678
+R01327,Northeast,47,1,Some college,58800.0,1,0,2.8,0,1.532
+R01328,South,57,0,High school,58600.0,1,1,2.3,0,1.889
+R01329,West,52,1,Bachelor's or higher,101600.0,1,1,7.2,0,0.437
+R01330,Midwest,51,0,High school,40600.0,0,1,0.5,0,0.951
+R01331,Midwest,48,1,Bachelor's or higher,49800.0,1,1,2.6,0,0.476
+R01332,West,59,1,Some college,139700.0,0,1,1.8,0,0.502
+R01333,Northeast,75,1,Some college,,1,1,4.7,0,1.145
+R01334,South,61,1,Some college,91500.0,1,0,4.7,0,0.708
+R01335,Northeast,67,0,Less than high school,63200.0,0,0,0.3,0,1.53
+R01336,Midwest,46,1,High school,72500.0,0,0,0.4,1,1.192
+R01337,South,36,1,Less than high school,27200.0,0,0,2.2,0,1.205
+R01338,Midwest,49,0,Some college,53700.0,0,0,0.6,0,1.218
+R01339,South,60,0,High school,80800.0,1,0,2.1,0,1.038
+R01340,Northeast,78,0,Less than high school,85700.0,1,0,1.1,0,1.161
+R01341,Northeast,43,0,Some college,83200.0,0,1,1.9,0,1.001
+R01342,South,51,0,Less than high school,39700.0,0,1,0.3,0,0.869
+R01343,Midwest,39,0,High school,27000.0,0,0,2.9,0,0.795
+R01344,Midwest,75,0,High school,36200.0,0,1,3.8,0,1.259
+R01345,Midwest,54,1,High school,53000.0,0,1,1.5,0,0.502
+R01346,Northeast,40,0,High school,51100.0,0,1,1.5,0,1.986
+R01347,South,80,0,Some college,50700.0,0,0,0.6,0,1.116
+R01348,Midwest,61,1,High school,77800.0,1,1,0.9,1,0.971
+R01349,West,56,1,High school,146500.0,1,0,2.9,0,0.738
+R01350,Northeast,35,1,High school,173900.0,1,1,2.6,0,0.939
+R01351,Northeast,79,0,High school,50900.0,0,1,2.1,0,0.875
+R01352,South,35,0,High school,19900.0,0,1,0.6,0,0.996
+R01353,South,55,0,High school,42300.0,1,1,2.1,0,0.937
+R01354,South,19,0,Some college,29300.0,1,0,7.6,0,1.597
+R01355,Midwest,58,1,Bachelor's or higher,193600.0,1,1,1.1,0,0.791
+R01356,West,35,1,Some college,33900.0,0,1,0.3,0,1.092
+R01357,South,24,1,Some college,56400.0,0,0,0.4,0,1.004
+R01358,South,38,0,High school,74900.0,0,0,1.5,0,1.998
+R01359,South,25,1,Bachelor's or higher,46300.0,1,0,5.4,0,0.796
+R01360,South,54,0,High school,46700.0,1,1,1.3,1,0.873
+R01361,South,38,1,Some college,62900.0,0,1,2.5,0,0.68
+R01362,South,67,0,Some college,117600.0,1,1,2.4,1,0.619
+R01363,West,61,1,High school,33100.0,0,1,1.3,0,0.863
+R01364,Midwest,69,0,Bachelor's or higher,99800.0,1,1,1.1,1,0.704
+R01365,South,41,1,Some college,51400.0,0,0,2.6,1,1.367
+R01366,South,64,0,High school,55500.0,1,0,4.7,0,2.011
+R01367,Northeast,27,0,Bachelor's or higher,53000.0,1,1,3.4,0,1.243
+R01368,Midwest,79,1,Some college,109200.0,1,1,1.3,1,0.656
+R01369,South,66,0,High school,170600.0,1,1,2.1,0,0.821
+R01370,Midwest,47,1,Some college,86500.0,1,1,0.8,0,1.042
+R01371,Midwest,36,0,Some college,66500.0,1,1,1.9,0,0.934
+R01372,West,48,0,High school,91700.0,1,1,2.3,0,0.793
+R01373,Midwest,78,1,Bachelor's or higher,125800.0,1,0,3.5,0,1.117
+R01374,South,21,1,Bachelor's or higher,102800.0,0,0,2.6,0,1.77
+R01375,Midwest,51,1,Less than high school,94500.0,1,1,1.0,1,1.273
+R01376,South,45,0,Less than high school,65700.0,0,1,0.5,0,1.507
+R01377,Midwest,62,1,Some college,0.0,0,0,2.1,1,0.518
+R01378,Midwest,54,1,Some college,103700.0,0,1,0.9,0,1.359
+R01379,Northeast,70,0,Bachelor's or higher,24200.0,1,0,7.5,1,0.406
+R01380,West,54,1,Some college,98800.0,0,0,1.2,0,0.665
+R01381,South,61,1,Bachelor's or higher,103100.0,1,1,1.3,0,1.961
+R01382,Northeast,21,1,Less than high school,41400.0,0,0,4.1,0,1.066
+R01383,South,46,0,High school,64100.0,0,1,3.6,0,1.183
+R01384,Northeast,69,1,High school,45500.0,1,1,0.2,0,1.179
+R01385,Midwest,66,0,Less than high school,32600.0,0,1,4.1,0,0.568
+R01386,Midwest,76,0,High school,39200.0,0,0,0.7,0,1.269
+R01387,South,68,1,Some college,78900.0,1,1,0.7,0,0.425
+R01388,South,72,1,Less than high school,39100.0,1,1,1.3,0,0.67
+R01389,Midwest,52,0,Some college,87700.0,1,1,1.4,1,1.618
+R01390,Midwest,66,1,High school,98400.0,1,1,1.2,0,0.946
+R01391,Midwest,60,0,High school,69500.0,1,1,2.2,0,0.971
+R01392,Midwest,76,0,High school,83900.0,0,0,0.6,0,0.511
+R01393,South,47,0,Some college,32700.0,1,0,6.6,0,0.533
+R01394,West,33,1,Some college,104100.0,1,1,1.2,0,1.194
+R01395,South,33,0,Some college,34800.0,0,1,0.3,0,0.739
+R01396,Midwest,19,0,High school,14000.0,1,0,0.8,0,0.79
+R01397,Midwest,27,1,Less than high school,55000.0,1,0,3.6,1,1.676
+R01398,West,49,0,High school,39300.0,1,1,4.3,0,1.213
+R01399,South,59,0,Some college,100700.0,0,1,2.8,0,1.332
+R01400,South,55,0,High school,76000.0,0,1,3.2,0,0.807
+R01401,Northeast,28,0,Some college,48000.0,0,1,3.6,0,1.419
+R01402,Northeast,35,0,Less than high school,36900.0,1,0,4.6,0,0.964
+R01403,Northeast,51,0,Bachelor's or higher,39500.0,1,1,0.6,0,1.086
+R01404,Midwest,61,0,Some college,76900.0,0,1,0.6,0,1.205
+R01405,Northeast,64,0,Some college,108800.0,1,1,1.9,1,1.241
+R01406,West,44,1,Some college,67500.0,0,0,0.7,0,0.928
+R01407,Northeast,41,0,High school,77300.0,0,1,1.1,0,1.189
+R01408,South,26,1,Some college,73800.0,1,1,0.9,0,0.999
+R01409,Northeast,53,1,High school,42500.0,0,1,1.4,0,0.864
+R01410,Midwest,40,0,Bachelor's or higher,54400.0,0,1,3.6,0,1.309
+R01411,Midwest,68,1,Bachelor's or higher,147300.0,1,1,1.8,0,0.946
+R01412,South,50,0,Some college,39000.0,0,0,1.9,1,0.949
+R01413,South,53,1,High school,0.0,0,0,1.6,0,0.741
+R01414,West,70,0,Some college,87400.0,1,1,1.8,1,1.019
+R01415,South,37,0,Some college,0.0,0,0,1.9,0,0.902
+R01416,South,69,0,Some college,126900.0,1,1,1.5,0,0.999
+R01417,West,21,0,High school,37200.0,0,0,1.3,0,1.352
+R01418,West,72,0,Bachelor's or higher,133900.0,1,0,7.5,0,1.343
+R01419,Midwest,47,1,Some college,39400.0,1,1,2.7,0,0.786
+R01420,Midwest,78,1,Bachelor's or higher,37900.0,0,1,2.3,1,1.067
+R01421,West,38,0,Bachelor's or higher,46400.0,1,0,3.8,0,2.377
+R01422,South,20,1,High school,,0,0,3.6,0,1.033
+R01423,Midwest,59,0,Bachelor's or higher,0.0,0,1,2.4,1,0.683
+R01424,West,20,1,High school,89000.0,1,0,3.1,1,1.713
+R01425,Northeast,52,1,Less than high school,54500.0,1,1,1.4,0,1.299
+R01426,South,66,0,Less than high school,58600.0,0,0,0.6,0,0.756
+R01427,Midwest,70,0,High school,96900.0,0,1,0.5,0,0.62
+R01428,South,51,1,Bachelor's or higher,49600.0,1,1,1.3,0,1.087
+R01429,Northeast,31,1,Some college,73900.0,1,1,3.1,1,0.81
+R01430,Midwest,67,1,High school,239300.0,1,0,1.9,0,1.111
+R01431,Midwest,23,0,Bachelor's or higher,38300.0,1,0,1.6,0,0.585
+R01432,Northeast,58,1,Bachelor's or higher,50500.0,1,1,3.4,1,0.663
+R01433,West,52,1,High school,48000.0,1,1,1.3,1,1.136
+R01434,South,69,1,Less than high school,46300.0,0,0,1.9,0,0.659
+R01435,South,23,0,Some college,102000.0,1,1,1.8,0,0.672
+R01436,West,80,0,Bachelor's or higher,75600.0,0,0,1.2,1,0.601
+R01437,West,54,0,Some college,,1,1,3.4,0,1.292
+R01438,South,66,1,Some college,42200.0,1,0,4.5,0,1.301
+R01439,South,37,1,High school,0.0,0,0,0.8,0,1.152
+R01440,West,24,1,High school,106500.0,0,0,2.2,0,1.519
+R01441,South,53,1,High school,37900.0,0,0,0.9,0,1.646
+R01442,South,34,0,High school,48900.0,1,0,0.7,0,1.091
+R01443,West,33,1,Bachelor's or higher,78800.0,1,0,2.1,0,0.772
+R01444,Northeast,58,0,Bachelor's or higher,106300.0,1,1,0.9,1,0.743
+R01445,West,41,1,High school,76000.0,0,0,1.2,0,1.275
+R01446,Midwest,30,1,Bachelor's or higher,99400.0,0,1,2.1,1,0.744
+R01447,South,58,0,Less than high school,38100.0,0,1,1.3,0,1.45
+R01448,South,22,0,Bachelor's or higher,67900.0,1,0,3.6,0,0.891
+R01449,Northeast,42,0,Some college,0.0,0,0,1.1,0,1.211
+R01450,West,26,1,High school,40100.0,0,0,0.6,0,0.873
+R01451,South,38,1,High school,49800.0,1,0,3.7,0,0.915
+R01452,Midwest,77,1,Less than high school,70900.0,0,0,1.9,0,1.396
+R01453,Northeast,43,1,High school,38300.0,0,1,0.3,0,0.852
+R01454,West,43,1,Less than high school,26600.0,0,1,2.2,0,1.123
+R01455,West,22,1,High school,34300.0,0,0,4.2,0,0.977
+R01456,Midwest,49,1,Some college,31000.0,1,1,1.9,0,0.946
+R01457,South,26,1,Some college,101700.0,1,0,2.3,0,0.96
+R01458,South,40,0,High school,27200.0,0,1,0.4,0,0.717
+R01459,South,66,0,Bachelor's or higher,59100.0,1,1,1.3,1,0.89
+R01460,West,26,0,Some college,68500.0,0,1,0.8,0,0.517
+R01461,Midwest,47,0,High school,58500.0,1,1,1.6,1,1.208
+R01462,South,70,1,Less than high school,73300.0,0,1,5.3,0,0.805
+R01463,Midwest,21,0,Less than high school,52300.0,1,0,5.9,0,0.826
+R01464,Midwest,78,1,Some college,60400.0,1,1,0.6,0,0.512
+R01465,South,53,1,High school,31500.0,0,1,0.1,0,0.817
+R01466,West,76,0,High school,0.0,0,0,4.0,0,1.659
+R01467,South,22,1,Bachelor's or higher,74100.0,1,0,3.1,0,0.744
+R01468,West,79,0,Some college,37900.0,0,1,0.7,0,0.921
+R01469,Northeast,31,1,Less than high school,31800.0,1,0,0.6,0,0.968
+R01470,Northeast,59,0,High school,90700.0,1,0,5.1,0,1.013
+R01471,Northeast,80,0,High school,139600.0,1,1,0.9,1,0.997
+R01472,West,39,0,High school,37100.0,0,1,0.8,0,1.122
+R01473,Northeast,71,1,High school,65100.0,0,0,0.9,0,0.961
+R01474,South,65,0,Less than high school,,0,1,0.8,0,0.984
+R01475,South,21,0,Bachelor's or higher,42800.0,1,0,10.3,0,0.901
+R01476,Northeast,62,1,High school,37600.0,1,0,3.8,0,1.233
+R01477,South,33,1,Some college,56300.0,1,0,0.7,0,0.658
+R01478,Midwest,55,1,Less than high school,68100.0,0,0,2.7,0,0.93
+R01479,South,63,1,Bachelor's or higher,116100.0,1,1,0.7,0,0.67
+R01480,South,45,0,High school,191100.0,1,0,3.5,0,1.411
+R01481,Midwest,31,1,High school,77000.0,1,1,1.1,0,1.138
+R01482,Midwest,48,0,Less than high school,,1,0,2.1,0,0.718
+R01483,Midwest,72,1,Less than high school,91900.0,0,1,0.5,1,0.779
+R01484,Midwest,48,0,High school,88200.0,1,0,1.4,0,1.632
+R01485,Midwest,31,1,Some college,73000.0,1,1,0.7,1,1.336
+R01486,South,53,1,High school,80500.0,0,1,0.5,0,1.166
+R01487,South,36,1,Less than high school,39500.0,0,1,1.9,0,1.349
+R01488,West,59,1,Bachelor's or higher,106400.0,1,1,1.6,0,1.339
+R01489,South,24,1,High school,193100.0,1,0,4.0,0,0.836
+R01490,South,56,0,Some college,73300.0,0,0,0.7,1,0.92
+R01491,South,20,1,High school,36400.0,1,0,1.7,0,0.713
+R01492,Midwest,74,0,Some college,80900.0,0,0,1.9,0,1.58
+R01493,South,70,0,High school,36500.0,0,0,5.5,0,1.205
+R01494,South,44,1,Some college,204900.0,1,1,1.0,0,1.38
+R01495,West,56,0,Bachelor's or higher,80100.0,1,0,1.0,0,1.613
+R01496,South,45,1,Bachelor's or higher,61900.0,1,1,1.5,0,0.637
+R01497,Midwest,65,1,High school,72400.0,0,0,2.6,0,1.051
+R01498,Northeast,53,1,Less than high school,12300.0,0,0,0.9,0,0.489
+R01499,Midwest,42,0,Less than high school,41600.0,0,0,6.1,0,1.029
+R01500,Northeast,41,0,Some college,204800.0,1,1,2.9,0,2.103
+R01501,South,56,1,Less than high school,39800.0,0,0,2.4,0,0.938
+R01502,South,69,0,High school,63900.0,0,1,5.5,0,1.2
+R01503,Northeast,60,0,Some college,75900.0,1,0,4.9,0,0.851
+R01504,Northeast,25,0,Some college,91300.0,0,0,0.2,0,0.911
+R01505,West,36,1,High school,109600.0,1,1,0.3,0,0.901
+R01506,South,77,0,High school,23900.0,0,1,0.7,0,1.272
+R01507,West,54,0,High school,258200.0,0,1,1.1,0,0.721
+R01508,Midwest,58,0,Some college,73800.0,0,1,0.0,0,0.829
+R01509,Midwest,53,1,Some college,0.0,0,1,0.8,1,0.639
+R01510,Midwest,45,0,Bachelor's or higher,59300.0,1,0,3.4,1,1.316
+R01511,South,62,1,Less than high school,69300.0,1,0,1.5,0,1.081
+R01512,Midwest,26,1,Some college,26800.0,1,0,2.9,0,0.772
+R01513,Northeast,59,0,Less than high school,54500.0,1,1,1.1,0,1.261
+R01514,Northeast,73,0,Some college,106300.0,0,0,3.8,0,0.465
+R01515,Midwest,69,0,High school,22300.0,1,1,1.0,0,0.87
+R01516,Midwest,22,1,Less than high school,26600.0,1,0,2.4,0,1.148
+R01517,Midwest,33,1,High school,28800.0,1,1,2.4,1,1.335
+R01518,South,54,1,Less than high school,64100.0,1,0,0.7,0,0.88
+R01519,South,58,0,Bachelor's or higher,98400.0,1,1,3.5,0,0.833
+R01520,Midwest,24,0,Less than high school,57600.0,0,0,1.0,1,0.82
+R01521,West,28,0,Bachelor's or higher,47900.0,1,1,0.6,0,1.063
+R01522,West,19,0,Some college,18000.0,1,0,5.8,1,0.869
+R01523,Midwest,67,1,High school,66200.0,0,1,0.8,0,1.803
+R01524,Midwest,43,0,Bachelor's or higher,0.0,0,0,3.2,0,0.981
+R01525,South,76,0,High school,45300.0,1,0,5.4,0,0.953
+R01526,South,68,1,Less than high school,64200.0,0,1,1.7,0,1.576
+R01527,Midwest,73,0,Some college,82300.0,1,0,0.9,0,1.073
+R01528,South,73,0,Less than high school,43500.0,0,1,3.1,0,0.868
+R01529,South,29,1,Bachelor's or higher,32600.0,1,0,2.2,0,0.743
+R01530,Midwest,62,1,High school,75200.0,1,1,4.1,0,0.559
+R01531,South,42,1,High school,30900.0,0,0,1.7,1,1.241
+R01532,Midwest,52,0,High school,51800.0,0,1,0.9,1,0.834
+R01533,Northeast,65,1,Some college,93400.0,1,0,1.0,0,0.814
+R01534,South,57,0,Bachelor's or higher,157900.0,1,0,5.2,0,2.046
+R01535,Midwest,42,1,High school,66400.0,1,1,0.8,0,1.081
+R01536,West,66,1,Some college,101800.0,1,1,2.6,0,1.288
+R01537,Northeast,39,0,Bachelor's or higher,0.0,0,0,0.8,0,0.969
+R01538,South,80,0,High school,73900.0,1,0,1.0,0,0.961
+R01539,South,29,0,Some college,41000.0,0,0,2.4,0,1.253
+R01540,Northeast,50,0,Bachelor's or higher,155100.0,1,1,2.9,1,1.095
+R01541,West,24,1,High school,32100.0,0,0,4.7,0,0.584
+R01542,Midwest,33,0,Some college,33600.0,1,0,2.8,0,0.767
+R01543,South,24,1,Bachelor's or higher,24500.0,0,0,0.3,0,0.865
+R01544,West,19,0,Bachelor's or higher,59000.0,0,0,1.8,0,1.576
+R01545,South,56,0,High school,64800.0,0,1,1.8,0,1.673
+R01546,Northeast,54,1,Bachelor's or higher,83300.0,1,1,0.3,1,0.727
+R01547,South,45,1,Bachelor's or higher,128100.0,1,1,1.9,1,1.117
+R01548,South,80,1,Some college,47500.0,0,0,0.8,0,0.487
+R01549,Northeast,25,1,Some college,51600.0,0,0,1.9,0,1.581
+R01550,South,76,0,Some college,43200.0,1,0,1.1,1,1.11
+R01551,Midwest,66,0,High school,46900.0,0,0,1.9,0,0.949
+R01552,Northeast,62,1,High school,120900.0,0,1,1.9,0,1.651
+R01553,South,36,0,High school,0.0,0,0,2.1,0,0.845
+R01554,South,37,0,Bachelor's or higher,86500.0,0,0,1.0,0,1.56
+R01555,South,69,0,High school,29600.0,0,1,2.6,0,1.995
+R01556,Midwest,30,0,Some college,86100.0,1,0,0.8,0,1.199
+R01557,Northeast,32,1,High school,39100.0,0,0,1.5,0,1.189
+R01558,Northeast,45,1,Some college,55800.0,0,1,2.2,0,0.532
+R01559,South,25,1,High school,50000.0,1,0,4.4,0,0.695
+R01560,Midwest,35,0,High school,20300.0,1,0,0.7,0,1.792
+R01561,South,77,1,Some college,325200.0,1,1,0.8,0,0.79
+R01562,Midwest,27,1,Bachelor's or higher,0.0,0,0,7.9,0,0.531
+R01563,South,58,1,Less than high school,69900.0,1,0,5.2,0,0.738
+R01564,West,32,0,High school,85600.0,1,0,3.9,0,0.823
+R01565,South,53,1,High school,,0,1,0.9,0,1.022
+R01566,South,24,1,High school,62600.0,0,0,1.0,1,0.703
+R01567,South,53,1,Some college,58200.0,1,1,0.7,0,0.833
+R01568,Northeast,54,1,High school,22900.0,0,0,3.2,0,2.246
+R01569,Midwest,33,0,Less than high school,36700.0,1,0,1.2,0,1.796
+R01570,Midwest,49,0,Bachelor's or higher,185700.0,1,1,3.8,1,1.361
+R01571,South,60,0,High school,56200.0,0,0,3.0,0,1.535
+R01572,West,77,0,Less than high school,51000.0,1,0,1.5,0,1.281
+R01573,Midwest,61,1,Bachelor's or higher,251900.0,1,1,6.0,0,0.637
+R01574,Midwest,52,0,Less than high school,53500.0,1,0,2.5,0,1.423
+R01575,Northeast,25,1,Less than high school,73300.0,1,0,4.4,0,1.467
+R01576,Midwest,42,1,High school,50200.0,0,1,1.1,1,1.311
+R01577,West,20,0,High school,24900.0,0,0,1.8,0,0.923
+R01578,South,46,1,Bachelor's or higher,52400.0,1,0,0.9,0,1.063
+R01579,Midwest,51,0,Some college,93600.0,1,1,1.1,0,1.43
+R01580,Northeast,39,0,Some college,94900.0,0,1,2.4,1,1.3
+R01581,South,19,0,High school,153900.0,0,0,0.4,0,1.184
+R01582,South,38,1,Less than high school,116600.0,0,1,1.3,0,0.764
+R01583,Midwest,67,1,Some college,41700.0,0,1,0.6,0,0.759
+R01584,Midwest,57,1,Bachelor's or higher,123200.0,1,1,1.6,0,1.551
+R01585,Midwest,37,0,Bachelor's or higher,78200.0,1,0,5.9,0,0.634
+R01586,South,70,0,Some college,93600.0,1,1,0.1,0,0.829
+R01587,Midwest,65,0,Bachelor's or higher,45800.0,1,1,0.2,0,1.252
+R01588,Northeast,70,0,Bachelor's or higher,90000.0,1,1,2.4,1,1.258
+R01589,Midwest,47,1,High school,29400.0,0,0,1.6,0,1.08
+R01590,Midwest,38,0,Some college,,0,0,3.2,0,0.755
+R01591,Midwest,19,1,High school,24300.0,0,0,1.4,0,2.024
+R01592,South,46,1,Bachelor's or higher,48500.0,1,1,1.9,0,1.006
+R01593,Midwest,58,1,High school,36900.0,0,0,6.0,0,1.076
+R01594,Northeast,47,1,Less than high school,80500.0,1,1,1.9,0,0.772
+R01595,Midwest,63,1,Bachelor's or higher,138500.0,1,1,0.6,0,0.921
+R01596,Midwest,51,0,High school,,1,1,0.2,0,0.489
+R01597,South,32,0,Bachelor's or higher,181200.0,1,0,4.0,0,0.863
+R01598,South,28,1,Some college,71300.0,1,0,1.1,0,0.502
+R01599,Midwest,49,0,Bachelor's or higher,161200.0,1,1,0.7,0,1.114
+R01600,Northeast,34,1,Bachelor's or higher,60200.0,1,1,1.6,1,1.139
+R01601,Northeast,21,1,Some college,45700.0,1,0,3.0,0,0.725
+R01602,South,41,0,High school,104000.0,1,1,1.7,1,0.911
+R01603,Northeast,79,1,High school,56500.0,0,0,0.7,0,1.139
+R01604,South,41,1,Bachelor's or higher,105100.0,1,1,1.8,1,1.714
+R01605,South,61,1,Bachelor's or higher,28900.0,0,1,2.0,0,0.829
+R01606,West,37,0,High school,22000.0,0,1,1.0,0,1.298
+R01607,South,71,1,High school,41800.0,1,1,0.8,0,0.635
+R01608,South,38,0,High school,68700.0,0,0,0.7,0,1.381
+R01609,South,35,0,Some college,28600.0,1,0,5.1,1,0.439
+R01610,South,41,1,Less than high school,15200.0,0,0,0.6,0,1.129
+R01611,Midwest,50,1,Bachelor's or higher,137600.0,1,1,4.1,0,1.257
+R01612,South,47,0,High school,69100.0,1,1,1.0,0,0.671
+R01613,West,24,1,High school,37900.0,0,0,1.1,1,0.632
+R01614,Northeast,69,0,Some college,68500.0,1,1,0.9,0,1.321
+R01615,South,64,1,High school,,0,1,0.8,0,1.128
+R01616,Midwest,30,1,Less than high school,26700.0,0,0,0.6,0,1.404
+R01617,Midwest,63,1,High school,59100.0,0,0,1.1,0,0.936
+R01618,South,29,1,Some college,38400.0,1,0,1.9,0,1.462
+R01619,Midwest,37,0,Bachelor's or higher,126400.0,1,1,0.4,0,1.05
+R01620,South,36,1,Less than high school,76100.0,0,0,0.9,0,0.911
+R01621,South,24,0,Some college,64100.0,0,0,0.7,1,0.914
+R01622,Midwest,46,1,High school,45800.0,0,1,1.6,0,0.937
+R01623,Midwest,26,1,Some college,55500.0,1,0,2.6,0,1.095
+R01624,Midwest,29,1,Some college,43800.0,0,0,2.5,0,0.72
+R01625,South,56,0,Less than high school,32900.0,0,1,1.7,0,0.788
+R01626,West,78,1,Some college,182800.0,1,0,9.5,0,1.001
+R01627,West,26,0,High school,14900.0,0,0,1.2,0,1.088
+R01628,South,45,1,Some college,62300.0,0,1,1.1,0,0.904
+R01629,Midwest,58,1,High school,58900.0,1,0,1.1,0,0.94
+R01630,South,32,0,High school,100200.0,1,0,2.7,0,0.892
+R01631,West,31,1,Some college,42700.0,1,1,1.8,0,1.12
+R01632,Northeast,22,0,High school,22600.0,0,0,3.6,0,0.469
+R01633,South,65,0,High school,132600.0,1,1,0.3,1,0.667
+R01634,Northeast,53,0,Some college,39200.0,0,1,0.4,0,1.263
+R01635,South,78,0,High school,85400.0,1,1,3.1,0,0.433
+R01636,West,38,1,High school,81900.0,1,1,6.5,0,1.155
+R01637,South,60,1,Some college,125600.0,1,0,0.5,0,1.005
+R01638,West,18,1,High school,84500.0,1,0,5.8,0,2.163
+R01639,Midwest,36,0,Some college,34500.0,0,1,1.2,0,1.138
+R01640,Midwest,60,0,High school,71500.0,1,1,3.5,0,1.041
+R01641,Midwest,69,0,Less than high school,121800.0,0,1,0.3,0,0.887
+R01642,Midwest,75,0,High school,0.0,0,0,1.9,0,1.247
+R01643,Northeast,33,1,Less than high school,53500.0,0,0,3.0,0,0.967
+R01644,South,51,0,High school,21700.0,1,1,1.9,0,0.573
+R01645,South,27,1,Bachelor's or higher,73900.0,0,0,0.8,0,1.336
+R01646,South,67,1,Some college,99100.0,0,0,2.9,0,0.637
+R01647,South,19,0,High school,33700.0,1,0,2.1,0,1.213
+R01648,Midwest,70,0,Some college,85400.0,1,1,2.4,0,1.207
+R01649,Northeast,20,1,Some college,208000.0,1,1,7.2,0,0.608
+R01650,Northeast,43,0,High school,36700.0,1,1,1.3,0,0.864
+R01651,West,57,1,Some college,62200.0,1,0,0.5,0,0.553
+R01652,South,76,1,High school,73100.0,0,1,2.3,0,0.656
+R01653,Northeast,72,1,High school,63200.0,1,1,1.0,0,0.926
+R01654,Midwest,28,0,Some college,75400.0,0,0,3.0,0,1.279
+R01655,South,73,0,Less than high school,18300.0,1,1,2.7,0,1.045
+R01656,South,46,0,Some college,28100.0,1,0,0.8,0,2.276
+R01657,South,19,1,Some college,44200.0,1,0,1.5,1,0.565
+R01658,Northeast,46,0,Bachelor's or higher,78800.0,1,1,3.2,1,0.557
+R01659,Northeast,80,0,High school,41800.0,0,0,1.6,0,1.017
+R01660,Midwest,21,1,Some college,78500.0,1,0,1.7,0,0.945
+R01661,Midwest,61,0,Some college,94000.0,0,0,2.9,0,1.571
+R01662,South,28,0,Bachelor's or higher,39400.0,1,1,4.4,1,0.997
+R01663,South,44,1,Some college,29300.0,0,1,0.5,0,1.171
+R01664,West,41,0,Some college,80600.0,0,0,3.4,0,0.965
+R01665,West,30,0,Some college,51600.0,0,1,2.0,0,0.614
+R01666,Midwest,51,0,Some college,93300.0,0,1,2.4,1,0.72
+R01667,Midwest,53,1,Some college,81300.0,1,0,7.5,1,1.136
+R01668,Midwest,35,1,Some college,37400.0,1,0,2.3,0,0.72
+R01669,West,60,1,High school,34600.0,0,1,1.2,1,1.207
+R01670,Midwest,26,0,High school,39400.0,0,0,3.6,0,0.928
+R01671,West,21,1,High school,,1,0,1.3,0,0.709
+R01672,Northeast,72,0,High school,,1,0,5.2,0,1.195
+R01673,South,41,0,High school,51400.0,0,0,1.9,0,0.651
+R01674,West,71,1,Less than high school,152900.0,1,0,0.2,0,0.757
+R01675,Midwest,68,0,Some college,86000.0,1,1,0.9,1,0.978
+R01676,Midwest,78,1,High school,148700.0,1,1,0.7,1,1.232
+R01677,Northeast,41,1,Some college,64200.0,0,0,1.2,0,0.994
+R01678,Midwest,54,1,High school,36800.0,0,1,1.5,0,1.127
+R01679,Midwest,23,0,Less than high school,55700.0,0,0,1.0,1,0.692
+R01680,Midwest,38,0,High school,41400.0,0,1,0.3,0,1.017
+R01681,Northeast,44,1,High school,59900.0,1,1,0.8,0,0.934
+R01682,West,77,1,High school,38800.0,1,1,3.1,0,1.311
+R01683,South,40,1,High school,17400.0,0,0,2.8,0,1.008
+R01684,South,51,0,High school,25300.0,0,1,2.4,0,1.498
+R01685,Northeast,68,0,High school,101100.0,1,0,2.3,0,1.231
+R01686,Northeast,66,0,High school,27900.0,0,1,1.0,0,1.626
+R01687,Midwest,37,0,Some college,21900.0,0,0,5.5,0,1.316
+R01688,West,64,0,Bachelor's or higher,76200.0,1,0,7.7,0,2.326
+R01689,West,27,1,Some college,53300.0,0,0,0.8,0,0.917
+R01690,Midwest,64,0,Some college,98600.0,1,0,0.9,1,0.73
+R01691,South,40,1,Bachelor's or higher,47500.0,1,0,2.2,1,0.913
+R01692,West,58,0,High school,150100.0,1,0,3.6,0,0.522
+R01693,South,55,1,Some college,75400.0,1,0,2.2,1,0.758
+R01694,South,25,1,High school,28100.0,0,1,1.8,0,1.452
+R01695,South,61,0,Bachelor's or higher,87800.0,0,0,3.2,0,1.008
+R01696,West,48,1,Some college,48800.0,0,1,2.5,0,1.057
+R01697,Midwest,30,0,Some college,70100.0,1,0,2.2,1,0.886
+R01698,Northeast,55,1,High school,90800.0,1,1,1.0,0,1.062
+R01699,South,35,0,Less than high school,39500.0,1,0,5.5,0,0.701
+R01700,South,59,0,Some college,64500.0,0,0,2.4,0,1.049
+R01701,South,72,0,Less than high school,57600.0,0,0,7.6,0,0.962
+R01702,Midwest,23,0,Some college,67000.0,1,0,7.3,0,0.902
+R01703,Northeast,77,0,High school,41400.0,1,1,1.3,0,1.884
+R01704,Northeast,61,1,High school,103100.0,1,0,2.8,0,1.064
+R01705,South,27,0,High school,120600.0,0,0,1.6,0,1.08
+R01706,South,52,0,Some college,75700.0,1,0,3.4,0,0.797
+R01707,Midwest,74,1,Bachelor's or higher,123900.0,1,1,1.9,0,1.031
+R01708,Northeast,27,1,Bachelor's or higher,75700.0,1,1,1.8,1,0.913
+R01709,South,22,0,High school,25100.0,1,0,3.7,1,0.695
+R01710,South,80,0,Some college,43800.0,1,0,2.6,1,1.13
+R01711,Northeast,35,0,Some college,36600.0,0,1,0.2,0,1.258
+R01712,Northeast,42,0,Some college,50000.0,0,0,4.9,0,2.394
+R01713,South,76,0,High school,30900.0,0,0,1.7,0,0.675
+R01714,Midwest,75,0,Some college,78700.0,1,0,1.0,0,1.259
+R01715,South,66,0,Some college,32100.0,0,1,1.5,1,1.477
+R01716,Midwest,35,1,High school,40900.0,0,0,2.6,0,0.686
+R01717,South,39,0,High school,28300.0,0,0,0.3,1,1.498
+R01718,South,63,1,Bachelor's or higher,84200.0,0,1,0.6,0,2.167
+R01719,Northeast,37,0,Less than high school,19300.0,0,0,1.3,1,0.786
+R01720,Northeast,79,1,Bachelor's or higher,132800.0,1,0,3.4,1,0.943
+R01721,West,69,0,Some college,,1,1,0.4,1,0.932
+R01722,Midwest,48,0,High school,35000.0,0,0,0.5,1,0.496
+R01723,South,26,0,High school,68600.0,0,0,1.1,0,1.321
+R01724,South,64,0,Less than high school,77200.0,1,1,2.9,0,0.862
+R01725,South,46,0,High school,28000.0,0,0,1.0,0,0.848
+R01726,West,27,0,Some college,47400.0,1,1,1.8,0,1.826
+R01727,South,35,0,Some college,0.0,0,0,1.0,0,1.444
+R01728,Northeast,53,0,High school,100500.0,1,0,3.0,0,2.033
+R01729,Northeast,46,1,High school,138000.0,1,0,3.1,0,0.722
+R01730,South,78,1,High school,61400.0,0,0,0.7,0,1.207
+R01731,Northeast,19,0,Some college,78700.0,1,0,2.0,0,1.059
+R01732,West,28,0,Bachelor's or higher,61800.0,1,1,0.6,0,0.953
+R01733,West,62,1,Less than high school,67600.0,1,0,8.6,1,1.087
+R01734,South,64,0,High school,50400.0,0,0,2.3,1,0.787
+R01735,Northeast,56,1,Bachelor's or higher,95000.0,1,1,0.3,1,0.773
+R01736,South,60,1,Bachelor's or higher,115000.0,1,1,3.4,0,1.693
+R01737,West,34,1,High school,42400.0,0,1,1.0,0,2.725
+R01738,Northeast,74,1,Less than high school,33700.0,0,1,2.0,0,0.898
+R01739,Midwest,73,0,High school,43700.0,0,1,1.5,0,0.696
+R01740,South,55,1,Less than high school,185700.0,0,1,1.1,0,0.952
+R01741,Midwest,43,0,High school,45200.0,0,1,0.7,0,1.031
+R01742,South,40,1,Less than high school,82800.0,1,0,3.4,0,0.709
+R01743,West,54,1,Less than high school,25500.0,0,0,0.8,0,0.828
+R01744,West,74,0,Some college,109600.0,1,1,2.0,0,1.097
+R01745,South,32,1,High school,80200.0,1,0,3.4,0,1.92
+R01746,West,28,1,Less than high school,33100.0,0,1,1.1,0,1.462
+R01747,Midwest,45,0,Bachelor's or higher,44000.0,1,1,0.9,0,1.238
+R01748,South,62,0,High school,163800.0,0,0,1.6,0,1.356
+R01749,South,66,1,Less than high school,54200.0,0,0,1.3,0,1.329
+R01750,South,63,0,High school,23400.0,0,0,1.5,0,1.172
+R01751,West,37,1,High school,,0,1,1.5,0,0.903
+R01752,Northeast,20,0,High school,26400.0,0,0,2.5,1,1.144
+R01753,West,44,0,Some college,42700.0,1,0,3.5,0,0.924
+R01754,Midwest,55,0,Some college,67900.0,1,1,1.8,0,0.869
+R01755,Northeast,61,0,Some college,126700.0,1,1,2.1,1,1.415
+R01756,West,39,1,Less than high school,33600.0,0,1,0.2,0,0.774
+R01757,South,35,1,Less than high school,36300.0,1,0,3.9,0,1.058
+R01758,Midwest,21,0,Bachelor's or higher,27400.0,1,0,4.2,0,0.893
+R01759,Midwest,24,0,Some college,53400.0,1,0,3.7,0,0.567
+R01760,South,61,0,Some college,115400.0,1,1,1.7,0,1.881
+R01761,South,69,0,Bachelor's or higher,155600.0,0,1,0.7,1,1.102
+R01762,Midwest,44,0,High school,45100.0,0,1,2.7,0,0.823
+R01763,West,66,0,Bachelor's or higher,230100.0,0,1,0.5,0,0.642
+R01764,Midwest,34,0,Some college,40000.0,0,0,3.2,0,1.783
+R01765,Midwest,42,0,High school,,0,0,1.2,0,1.342
+R01766,Northeast,69,1,Some college,89200.0,1,0,1.6,0,0.808
+R01767,South,32,1,High school,114200.0,0,0,0.6,0,1.491
+R01768,West,62,0,Less than high school,27700.0,0,1,2.6,1,0.559
+R01769,Midwest,30,1,Bachelor's or higher,30100.0,1,0,0.7,0,0.99
+R01770,Midwest,80,0,Some college,127000.0,1,0,2.7,0,0.856
+R01771,Northeast,65,1,Bachelor's or higher,169500.0,1,1,5.0,0,0.973
+R01772,West,79,0,High school,32500.0,0,0,0.6,0,0.769
+R01773,Northeast,36,0,Less than high school,67800.0,0,0,0.7,0,1.401
+R01774,Midwest,47,0,Less than high school,59400.0,0,1,1.7,0,1.487
+R01775,West,67,0,Less than high school,88400.0,1,1,1.6,0,0.905
+R01776,South,78,0,High school,29700.0,1,0,1.8,1,0.69
+R01777,Midwest,36,1,High school,22800.0,0,0,1.0,0,1.193
+R01778,South,35,1,Some college,82400.0,1,0,2.4,0,1.753
+R01779,Northeast,56,1,High school,38300.0,0,0,2.1,0,1.402
+R01780,South,45,1,Bachelor's or higher,59500.0,0,1,3.0,0,1.168
+R01781,Northeast,79,0,High school,96900.0,1,1,2.8,0,1.678
+R01782,West,39,1,Less than high school,48700.0,0,0,3.7,0,0.915
+R01783,West,45,0,Some college,38900.0,0,0,1.1,0,1.461
+R01784,South,76,0,High school,128400.0,1,1,2.7,1,0.796
+R01785,Midwest,34,0,High school,19000.0,0,1,0.9,0,0.535
+R01786,South,29,1,High school,27700.0,0,0,7.3,0,0.669
+R01787,South,38,1,Less than high school,0.0,0,0,2.1,0,0.707
+R01788,Midwest,46,0,High school,205500.0,1,0,8.4,0,0.869
+R01789,Midwest,25,1,Bachelor's or higher,67400.0,0,0,1.5,0,1.093
+R01790,Northeast,40,1,High school,37500.0,0,1,3.0,0,0.763
+R01791,Midwest,52,1,High school,34400.0,0,0,0.4,0,1.499
+R01792,Northeast,25,0,Less than high school,23000.0,0,0,2.3,0,0.779
+R01793,South,28,0,Some college,43700.0,0,0,1.8,0,1.09
+R01794,Midwest,38,0,High school,,0,1,3.0,1,0.747
+R01795,West,76,0,High school,105400.0,1,0,1.8,0,1.07
+R01796,South,65,0,Some college,105000.0,1,1,0.6,0,0.993
+R01797,South,74,0,High school,0.0,0,0,0.8,0,0.681
+R01798,Midwest,78,1,High school,58300.0,1,1,0.4,1,0.67
+R01799,West,58,0,Some college,42200.0,0,1,1.4,0,1.147
+R01800,West,51,0,High school,65700.0,0,0,2.3,0,0.611
+R01801,South,78,0,Less than high school,64000.0,1,1,4.2,0,0.508
+R01802,West,36,0,High school,171400.0,1,0,1.4,0,1.294
+R01803,Midwest,68,1,High school,35700.0,0,0,1.4,0,0.807
+R01804,South,18,0,Some college,94200.0,1,0,4.4,0,1.52
+R01805,South,59,0,High school,55100.0,1,0,1.7,0,0.521
+R01806,Northeast,57,1,Some college,113300.0,1,1,1.2,1,0.423
+R01807,Northeast,59,1,High school,62800.0,0,1,0.4,1,1.153
+R01808,Northeast,73,0,Some college,190600.0,1,1,0.7,0,1.038
+R01809,South,43,1,Some college,51900.0,0,0,0.2,0,0.585
+R01810,South,39,0,Some college,50700.0,1,1,3.2,0,0.658
+R01811,Midwest,76,1,High school,40700.0,1,1,1.9,0,0.687
+R01812,Northeast,72,1,Some college,105400.0,1,1,1.6,0,1.647
+R01813,West,37,0,High school,51600.0,0,1,3.1,0,1.006
+R01814,Midwest,53,0,Bachelor's or higher,134800.0,0,1,0.5,1,2.246
+R01815,South,40,0,Less than high school,80200.0,0,1,0.9,0,1.698
+R01816,Midwest,71,0,Some college,49400.0,0,1,0.5,1,1.574
+R01817,Northeast,61,1,Some college,95400.0,0,1,2.9,0,1.148
+R01818,South,26,1,Some college,28500.0,1,0,1.8,0,0.722
+R01819,South,60,0,Some college,64900.0,1,1,0.4,0,1.012
+R01820,West,36,1,Some college,76900.0,1,0,2.0,0,0.688
+R01821,Midwest,39,1,Some college,,0,0,5.4,0,1.329
+R01822,Northeast,29,1,High school,28000.0,1,1,1.6,1,1.029
+R01823,Midwest,20,0,High school,29900.0,1,0,3.5,0,2.829
+R01824,Midwest,28,0,Bachelor's or higher,39500.0,1,1,3.2,0,0.657
+R01825,Northeast,38,0,High school,64100.0,1,1,0.7,0,0.816
+R01826,West,30,0,High school,70500.0,1,0,2.1,0,0.794
+R01827,West,53,1,Less than high school,93500.0,1,1,0.1,0,0.796
+R01828,South,20,1,Some college,101700.0,1,0,3.5,0,0.953
+R01829,Northeast,72,1,Less than high school,31300.0,1,0,5.8,0,1.35
+R01830,West,57,1,High school,36700.0,1,1,2.0,1,0.981
+R01831,Northeast,18,1,High school,29200.0,1,0,0.6,0,0.988
+R01832,Northeast,58,1,Some college,69200.0,0,0,1.0,1,1.379
+R01833,South,33,0,High school,49800.0,0,0,0.3,0,0.957
+R01834,Northeast,46,1,Less than high school,50100.0,1,1,1.3,0,0.874
+R01835,Midwest,63,0,Some college,76100.0,1,1,2.3,0,1.046
+R01836,South,35,0,Some college,63200.0,1,0,2.5,0,1.292
+R01837,Midwest,39,0,Bachelor's or higher,31700.0,0,1,1.2,0,0.894
+R01838,Midwest,63,0,Some college,91500.0,1,1,0.8,0,0.541
+R01839,South,62,0,High school,63400.0,1,1,3.1,0,0.824
+R01840,Midwest,69,1,Some college,0.0,0,0,5.2,0,1.188
+R01841,Midwest,76,1,High school,185500.0,1,0,5.7,0,0.935
+R01842,South,65,1,Bachelor's or higher,96900.0,1,1,0.7,0,1.094
+R01843,Northeast,52,0,High school,43400.0,1,1,3.4,0,0.74
+R01844,Northeast,51,1,Some college,88500.0,0,1,0.2,1,1.766
+R01845,Midwest,75,0,High school,61400.0,0,0,0.1,1,0.745
+R01846,South,41,1,High school,24300.0,0,1,0.5,0,1.391
+R01847,Midwest,42,0,Some college,56300.0,0,0,1.5,1,1.398
+R01848,Northeast,57,0,Bachelor's or higher,159300.0,1,1,2.4,1,0.627
+R01849,Midwest,55,1,High school,141300.0,1,1,2.3,1,0.68
+R01850,Northeast,36,1,Some college,44900.0,0,1,3.5,0,0.565
+R01851,Northeast,45,0,Bachelor's or higher,152000.0,1,1,1.2,0,0.83
+R01852,Midwest,75,1,Less than high school,18000.0,0,0,3.0,0,0.605
+R01853,Midwest,31,1,High school,23500.0,0,0,4.9,0,1.272
+R01854,Midwest,44,1,Less than high school,,1,0,11.4,0,0.803
+R01855,Midwest,62,0,High school,92500.0,0,1,1.7,1,1.309
+R01856,Northeast,35,1,Some college,120800.0,1,1,5.3,1,0.933
+R01857,Northeast,72,1,High school,,0,1,0.5,0,1.541
+R01858,Midwest,56,1,Some college,121300.0,1,0,4.2,0,0.694
+R01859,Midwest,34,0,Less than high school,46300.0,0,1,1.4,1,0.781
+R01860,Northeast,32,1,High school,29600.0,0,1,0.8,0,1.386
+R01861,Midwest,72,1,Some college,60200.0,1,0,2.4,0,0.711
+R01862,South,61,0,Some college,69200.0,1,1,4.2,0,1.043
+R01863,Midwest,60,1,Some college,36000.0,0,1,3.4,0,0.811
+R01864,Midwest,62,1,Some college,90300.0,0,0,1.3,1,0.838
+R01865,Northeast,80,0,High school,52300.0,0,0,3.2,0,0.637
+R01866,Northeast,35,0,Bachelor's or higher,126000.0,1,1,1.1,1,1.094
+R01867,South,70,0,Bachelor's or higher,147300.0,1,1,1.4,0,0.808
+R01868,Northeast,69,0,High school,88000.0,1,1,2.3,0,0.747
+R01869,Northeast,79,0,High school,60700.0,1,0,1.2,0,0.615
+R01870,South,25,0,Bachelor's or higher,80700.0,1,0,1.9,0,1.0
+R01871,South,49,0,High school,69100.0,1,1,2.6,0,1.459
+R01872,Northeast,54,0,Some college,51100.0,0,1,0.7,0,1.217
+R01873,West,66,1,Bachelor's or higher,167800.0,0,0,4.3,1,1.405
+R01874,South,44,1,Bachelor's or higher,107300.0,1,0,1.0,0,0.639
+R01875,South,80,1,Some college,59800.0,1,1,0.3,0,1.369
+R01876,South,18,0,Some college,28900.0,1,0,4.1,0,0.883
+R01877,South,18,0,Some college,106200.0,1,0,4.1,0,1.374
+R01878,South,79,0,Bachelor's or higher,80800.0,1,1,7.5,1,1.155
+R01879,Northeast,41,0,High school,25700.0,1,0,1.9,0,1.262
+R01880,West,39,1,High school,42400.0,0,1,2.9,1,1.546
+R01881,West,60,1,Bachelor's or higher,54400.0,0,1,0.6,0,0.686
+R01882,Midwest,51,0,Bachelor's or higher,0.0,0,0,2.2,0,0.811
+R01883,South,18,1,Some college,36800.0,1,0,4.0,0,0.668
+R01884,Northeast,68,1,Some college,46000.0,1,0,1.3,0,0.796
+R01885,Midwest,50,1,High school,90200.0,1,0,0.9,0,0.793
+R01886,Midwest,76,1,Less than high school,235000.0,1,1,1.8,0,1.528
+R01887,Midwest,31,1,Some college,80900.0,0,0,4.6,0,1.007
+R01888,West,42,0,Less than high school,48300.0,1,1,0.8,0,0.982
+R01889,South,42,0,Some college,106800.0,1,0,2.9,0,0.911
+R01890,South,45,0,Some college,0.0,0,0,2.0,0,1.163
+R01891,Midwest,30,0,High school,29100.0,0,1,2.1,0,1.279
+R01892,South,78,1,High school,198100.0,1,1,1.6,0,0.691
+R01893,Midwest,24,1,Bachelor's or higher,267500.0,0,0,1.0,1,0.456
+R01894,South,60,1,High school,185800.0,1,1,1.4,0,1.216
+R01895,South,38,0,Bachelor's or higher,135000.0,1,1,1.3,1,0.834
+R01896,South,71,0,Some college,79800.0,1,0,5.0,1,0.838
+R01897,Northeast,73,0,High school,47500.0,0,0,5.9,0,1.964
+R01898,West,74,1,Some college,137600.0,1,1,2.2,1,0.946
+R01899,Midwest,28,0,High school,19800.0,1,0,0.8,0,0.763
+R01900,South,70,1,Some college,57900.0,0,1,1.4,0,0.717
+R01901,West,36,0,High school,0.0,0,0,2.1,0,0.897
+R01902,Northeast,30,0,Bachelor's or higher,0.0,0,0,1.3,1,0.68
+R01903,Midwest,40,1,Bachelor's or higher,127100.0,1,0,9.5,1,1.485
+R01904,South,27,0,High school,31100.0,0,1,0.2,0,0.854
+R01905,South,69,0,Less than high school,11200.0,0,0,2.1,0,1.34
+R01906,South,37,0,Some college,84700.0,1,1,2.4,0,1.594
+R01907,Northeast,49,0,High school,49800.0,1,0,0.9,1,1.022
+R01908,Northeast,39,0,Some college,57300.0,1,0,1.0,0,1.139
+R01909,Northeast,31,1,Bachelor's or higher,0.0,0,0,0.8,0,0.746
+R01910,Northeast,20,1,High school,,0,0,5.3,0,1.514
+R01911,Midwest,62,0,Some college,18300.0,1,1,2.5,0,1.402
+R01912,Midwest,77,0,Bachelor's or higher,48300.0,1,1,2.9,1,0.945
+R01913,South,28,1,Some college,91100.0,1,0,7.0,0,0.848
+R01914,West,70,1,Some college,137700.0,0,1,1.0,1,1.329
+R01915,West,75,1,Some college,49200.0,1,0,1.0,0,0.821
+R01916,West,48,0,High school,136600.0,1,0,6.6,1,0.814
+R01917,West,23,0,High school,31800.0,1,0,1.4,0,0.872
+R01918,Northeast,71,1,Less than high school,77900.0,0,0,4.4,0,0.75
+R01919,South,54,0,Less than high school,61800.0,0,1,1.1,0,1.071
+R01920,South,45,1,Less than high school,42800.0,1,1,1.0,0,0.763
+R01921,Midwest,64,0,High school,52300.0,0,1,1.6,0,1.889
+R01922,South,33,1,High school,156100.0,1,0,1.7,0,0.909
+R01923,Midwest,65,0,High school,111900.0,0,1,1.8,0,0.711
+R01924,Midwest,79,1,Some college,61100.0,1,0,2.5,1,1.432
+R01925,South,19,0,High school,35200.0,0,0,2.5,0,1.431
+R01926,South,59,0,High school,29500.0,1,1,1.6,0,1.771
+R01927,Midwest,43,1,High school,,1,0,1.6,0,0.809
+R01928,South,59,0,Less than high school,102400.0,0,1,0.9,0,1.212
+R01929,South,67,1,Bachelor's or higher,124600.0,0,0,2.9,0,1.932
+R01930,South,41,0,Less than high school,83300.0,1,0,2.4,0,1.109
+R01931,Northeast,18,0,High school,0.0,0,0,0.7,0,0.608
+R01932,Northeast,44,0,High school,39900.0,0,0,1.6,0,1.01
+R01933,South,57,0,Some college,170200.0,1,1,0.9,1,0.936
+R01934,West,78,0,Some college,54300.0,0,0,4.3,0,1.451
+R01935,Midwest,66,0,High school,24300.0,0,0,3.2,0,1.027
+R01936,Northeast,58,1,Bachelor's or higher,138400.0,1,1,1.4,0,0.607
+R01937,South,22,0,High school,16000.0,0,0,2.8,1,1.148
+R01938,South,70,0,High school,78400.0,1,0,4.6,0,0.948
+R01939,Northeast,27,1,High school,43300.0,0,0,9.1,0,1.13
+R01940,Midwest,48,1,Some college,52300.0,0,1,0.1,0,1.349
+R01941,West,77,0,Less than high school,65000.0,1,1,4.2,0,0.627
+R01942,South,76,1,Some college,55900.0,1,1,1.4,0,1.332
+R01943,West,67,0,High school,51200.0,1,1,1.5,0,0.71
+R01944,South,63,0,High school,49300.0,1,1,1.1,1,0.834
+R01945,West,75,1,Less than high school,67900.0,1,0,2.0,0,0.704
+R01946,Northeast,61,1,Some college,32900.0,0,0,0.8,0,1.19
+R01947,South,31,0,Some college,33800.0,0,0,2.5,0,1.201
+R01948,South,66,1,High school,56600.0,0,1,2.0,0,0.576
+R01949,Northeast,69,1,High school,21300.0,0,1,1.8,0,1.306
+R01950,West,27,1,Some college,60200.0,0,0,2.1,0,1.625
+R01951,Northeast,42,0,High school,34400.0,0,0,2.1,0,0.98
+R01952,West,68,0,High school,72400.0,1,0,5.8,0,0.997
+R01953,Northeast,32,0,Less than high school,61100.0,1,1,1.4,0,1.121
+R01954,South,52,1,High school,92400.0,1,0,4.9,0,0.852
+R01955,South,80,0,Some college,58900.0,1,0,3.4,0,0.744
+R01956,Midwest,71,0,Some college,153800.0,0,1,0.3,0,1.28
+R01957,Midwest,41,1,High school,49500.0,1,1,3.2,0,1.139
+R01958,South,43,0,High school,60400.0,0,0,1.2,0,0.789
+R01959,West,33,1,High school,45300.0,1,0,3.6,0,0.667
+R01960,South,76,0,Some college,31300.0,0,0,1.0,0,1.286
+R01961,Midwest,70,1,Some college,33000.0,0,0,0.4,0,1.461
+R01962,South,52,1,High school,61800.0,0,1,1.3,0,2.767
+R01963,West,39,0,High school,64600.0,1,0,2.7,0,0.505
+R01964,South,56,1,High school,84200.0,0,0,1.3,0,1.156
+R01965,Northeast,22,0,Bachelor's or higher,55400.0,1,0,3.0,0,1.061
+R01966,Northeast,30,1,High school,,0,0,0.8,1,1.712
+R01967,West,54,1,High school,22400.0,0,0,1.7,0,1.224
+R01968,South,40,0,Some college,68900.0,1,1,2.7,1,1.071
+R01969,South,45,0,High school,87000.0,0,1,2.5,0,1.034
+R01970,Midwest,64,0,High school,35400.0,1,1,2.6,0,1.194
+R01971,Northeast,39,0,Some college,0.0,0,0,2.8,0,0.588
+R01972,West,70,0,Some college,65900.0,0,1,1.2,0,0.751
+R01973,South,39,1,High school,49900.0,0,1,0.9,0,1.339
+R01974,South,20,0,High school,33100.0,0,0,1.0,0,1.139
+R01975,Midwest,78,0,High school,0.0,0,0,4.3,0,0.701
+R01976,Northeast,18,0,High school,52700.0,0,0,3.2,1,1.657
+R01977,South,59,0,High school,126900.0,0,1,2.5,0,2.078
+R01978,Northeast,39,1,Less than high school,111500.0,0,0,4.1,0,0.596
+R01979,Northeast,75,0,Some college,121300.0,0,0,3.4,0,0.894
+R01980,West,66,0,Less than high school,53000.0,0,0,4.2,0,1.05
+R01981,Midwest,34,1,Some college,90400.0,0,1,1.3,0,0.522
+R01982,West,23,1,Some college,44600.0,1,1,2.8,0,1.252
+R01983,Northeast,59,1,Some college,124600.0,1,0,4.0,0,0.781
+R01984,Midwest,40,1,Some college,84000.0,1,0,6.7,0,0.622
+R01985,South,74,1,High school,90100.0,0,1,1.8,0,0.848
+R01986,South,70,1,High school,49800.0,1,0,2.2,1,0.888
+R01987,West,51,1,High school,,0,1,4.0,0,0.975
+R01988,Northeast,59,0,Bachelor's or higher,149400.0,1,1,1.6,1,1.261
+R01989,Midwest,40,1,Bachelor's or higher,37400.0,0,1,0.8,0,0.983
+R01990,South,47,1,High school,24800.0,0,1,0.8,0,1.078
+R01991,Northeast,25,1,High school,42800.0,1,0,1.8,0,0.898
+R01992,South,21,0,Some college,67500.0,1,0,0.9,0,1.164
+R01993,Midwest,69,1,High school,35100.0,0,1,0.4,0,0.79
+R01994,South,79,0,Bachelor's or higher,135100.0,1,1,1.7,0,0.953
+R01995,West,64,1,High school,81500.0,1,0,4.7,1,1.276
+R01996,Midwest,75,1,Bachelor's or higher,121800.0,1,1,1.0,0,1.333
+R01997,South,67,1,Some college,66700.0,1,1,1.5,1,1.889
+R01998,West,77,1,High school,,0,0,2.0,0,2.155
+R01999,South,22,0,High school,73400.0,0,0,0.9,1,1.018
+R02000,West,24,0,High school,26100.0,0,0,1.7,0,0.693
+R02001,Northeast,66,1,High school,103100.0,1,1,2.4,1,0.98
+R02002,South,48,0,Less than high school,46200.0,0,1,1.8,0,1.126
+R02003,South,26,1,High school,25400.0,0,1,3.6,0,1.829
+R02004,West,59,0,High school,127900.0,1,0,2.2,0,0.761
+R02005,Northeast,33,0,Less than high school,45500.0,1,0,6.4,0,0.864
+R02006,South,75,1,High school,94500.0,0,1,1.7,0,0.87
+R02007,West,76,1,Bachelor's or higher,83400.0,1,0,0.3,1,0.824
+R02008,South,77,0,High school,26100.0,0,0,0.9,0,1.344
+R02009,Midwest,18,1,Bachelor's or higher,0.0,0,0,1.3,0,0.926
+R02010,South,74,1,High school,33400.0,0,1,1.2,0,0.971
+R02011,Midwest,74,1,Bachelor's or higher,149000.0,1,1,4.2,1,0.771
+R02012,West,80,0,Bachelor's or higher,225700.0,1,0,2.6,0,1.037
+R02013,South,72,0,Bachelor's or higher,74400.0,1,0,5.3,0,0.94
+R02014,West,57,0,Some college,101100.0,1,0,1.8,1,1.683
+R02015,Midwest,52,0,High school,82500.0,0,0,3.2,0,0.6
+R02016,South,25,1,High school,87000.0,1,0,2.2,0,0.625
+R02017,South,43,0,Bachelor's or higher,82200.0,1,0,2.3,0,1.387
+R02018,West,67,0,Bachelor's or higher,100900.0,1,0,3.3,1,0.942
+R02019,Midwest,65,0,High school,150800.0,1,0,1.4,0,1.097
+R02020,Midwest,19,1,Bachelor's or higher,78100.0,1,0,3.9,0,0.804
+R02021,Northeast,64,1,Bachelor's or higher,65200.0,1,1,3.6,1,1.261
+R02022,Midwest,57,1,Bachelor's or higher,68600.0,1,1,4.5,0,0.686
+R02023,Northeast,48,0,Bachelor's or higher,144800.0,1,1,0.8,0,1.203
+R02024,West,71,0,Some college,99700.0,1,1,2.0,0,1.082
+R02025,Midwest,56,0,Some college,24300.0,1,1,0.9,0,2.093
+R02026,South,56,1,High school,124800.0,0,0,0.2,0,0.749
+R02027,Northeast,72,0,Some college,74700.0,0,1,1.5,0,1.738
+R02028,South,50,0,Some college,104100.0,1,1,2.2,0,1.395
+R02029,West,28,1,Bachelor's or higher,122100.0,1,0,0.1,0,0.761
+R02030,West,53,0,Some college,52400.0,0,1,2.3,0,0.796
+R02031,Midwest,74,1,Less than high school,84800.0,0,0,1.9,0,1.648
+R02032,Midwest,20,1,Bachelor's or higher,76500.0,1,0,4.5,0,2.475
+R02033,Northeast,18,0,High school,31800.0,1,0,3.5,0,1.904
+R02034,South,74,0,Bachelor's or higher,262600.0,1,1,0.8,0,0.714
+R02035,Northeast,74,0,Bachelor's or higher,97400.0,1,0,2.7,1,1.301
+R02036,Midwest,47,0,Some college,105600.0,0,1,2.6,0,0.789
+R02037,Midwest,21,1,Some college,29700.0,1,0,6.0,0,1.139
+R02038,Midwest,28,1,Some college,79100.0,1,0,6.1,0,0.917
+R02039,South,22,0,High school,25200.0,1,0,0.4,0,0.81
+R02040,West,63,1,Bachelor's or higher,45700.0,0,1,2.0,0,1.085
+R02041,West,76,0,Some college,55300.0,1,0,4.0,0,0.972
+R02042,South,77,1,Less than high school,64700.0,1,1,1.3,1,2.1
+R02043,West,46,1,Less than high school,54400.0,0,1,1.2,0,1.53
+R02044,West,35,1,Some college,94700.0,0,1,0.5,0,0.57
+R02045,Northeast,50,0,Less than high school,80500.0,0,1,0.6,0,1.369
+R02046,South,33,1,High school,53600.0,0,0,0.7,0,0.616
+R02047,South,62,0,Some college,55900.0,0,1,1.8,0,0.887
+R02048,South,37,0,High school,8800.0,0,0,0.4,0,1.459
+R02049,Northeast,18,0,Bachelor's or higher,275800.0,1,0,0.8,0,0.783
+R02050,Midwest,49,1,Bachelor's or higher,125200.0,1,0,0.8,0,1.375
+R02051,Northeast,40,0,Less than high school,39900.0,1,0,5.9,0,0.979
+R02052,Midwest,21,1,Some college,20900.0,0,0,1.5,0,0.726
+R02053,Midwest,46,1,High school,197700.0,1,1,0.3,0,0.57
+R02054,South,55,0,Bachelor's or higher,80000.0,1,1,3.5,1,1.43
+R02055,South,24,1,Less than high school,37100.0,1,0,5.6,0,1.201
+R02056,Midwest,45,1,Some college,55500.0,0,1,2.7,0,0.947
+R02057,South,34,0,High school,,0,1,0.3,0,0.707
+R02058,Midwest,66,1,Some college,90600.0,1,0,4.1,1,1.056
+R02059,Northeast,56,0,High school,222300.0,1,1,0.5,0,2.012
+R02060,Midwest,74,1,High school,63100.0,1,0,3.5,0,1.007
+R02061,South,20,1,Bachelor's or higher,46800.0,1,0,14.8,0,0.424
+R02062,South,71,0,High school,55200.0,0,0,1.3,1,0.702
+R02063,Midwest,70,1,High school,55400.0,0,1,0.5,0,1.017
+R02064,West,49,0,Bachelor's or higher,135800.0,1,1,3.8,0,0.502
+R02065,Northeast,42,1,Some college,,0,0,0.5,0,0.945
+R02066,West,20,0,Some college,129500.0,1,0,4.9,0,1.144
+R02067,Midwest,39,1,Some college,71800.0,1,1,1.3,1,1.602
+R02068,Northeast,19,0,Some college,91200.0,1,0,4.3,1,1.392
+R02069,South,80,0,Some college,112000.0,0,0,2.4,0,0.67
+R02070,South,47,0,High school,50000.0,0,1,1.6,0,0.96
+R02071,South,74,0,High school,77900.0,1,1,1.3,0,0.574
+R02072,Northeast,27,0,High school,25200.0,0,0,0.8,0,0.649
+R02073,South,69,1,Bachelor's or higher,155100.0,1,1,2.7,0,0.938
+R02074,South,79,1,Less than high school,38600.0,0,1,2.2,0,0.685
+R02075,West,40,0,Bachelor's or higher,0.0,0,1,3.1,0,0.75
+R02076,South,32,0,Some college,33800.0,1,1,0.9,0,1.567
+R02077,Midwest,33,0,Some college,49400.0,1,1,0.6,0,0.872
+R02078,Midwest,64,1,Some college,63700.0,0,1,0.3,0,0.455
+R02079,Northeast,30,1,Bachelor's or higher,36100.0,1,1,3.8,0,1.264
+R02080,West,52,1,Some college,119800.0,1,1,2.2,1,1.382
+R02081,Northeast,26,0,Some college,65900.0,1,0,0.7,1,1.118
+R02082,South,67,1,High school,127800.0,0,1,0.2,0,0.931
+R02083,West,73,1,Some college,37400.0,1,0,0.3,0,1.189
+R02084,South,55,0,Bachelor's or higher,51200.0,1,1,1.6,1,0.634
+R02085,West,64,1,Some college,88400.0,0,1,3.4,0,1.176
+R02086,Midwest,61,0,High school,73100.0,0,0,1.4,0,1.252
+R02087,South,46,0,Bachelor's or higher,138000.0,1,1,5.2,1,1.295
+R02088,Northeast,50,0,Some college,58100.0,0,1,0.4,0,0.797
+R02089,Midwest,71,1,Some college,49100.0,0,1,0.7,0,1.236
+R02090,South,68,1,Less than high school,48700.0,0,1,0.4,0,1.408
+R02091,Midwest,33,0,High school,32900.0,0,1,3.2,0,0.544
+R02092,West,50,1,High school,54900.0,0,1,0.9,0,0.868
+R02093,South,73,0,High school,115300.0,1,1,2.9,0,1.324
+R02094,Northeast,26,1,High school,0.0,0,0,0.9,0,1.254
+R02095,South,32,1,Bachelor's or higher,71300.0,1,0,1.6,0,0.736
+R02096,Northeast,30,0,Bachelor's or higher,86800.0,1,0,4.6,0,1.169
+R02097,Northeast,27,0,High school,65200.0,1,0,5.1,0,2.015
+R02098,South,29,1,Some college,55900.0,1,0,5.9,0,0.937
+R02099,South,50,0,High school,0.0,0,0,2.1,0,0.648
+R02100,South,26,0,High school,156200.0,1,0,3.8,0,1.583
+R02101,South,69,0,Some college,89600.0,0,1,1.8,0,0.842
+R02102,South,30,0,Some college,105200.0,1,0,5.5,1,0.575
+R02103,South,38,1,Bachelor's or higher,64400.0,0,0,2.2,0,0.701
+R02104,South,31,1,Some college,17800.0,0,0,2.5,0,1.611
+R02105,West,44,0,Some college,79800.0,1,1,1.0,1,1.248
+R02106,Midwest,63,0,Bachelor's or higher,128700.0,1,1,1.1,0,1.078
+R02107,Northeast,22,0,High school,69800.0,1,1,1.5,0,0.778
+R02108,Midwest,52,1,High school,42600.0,0,1,3.1,0,1.281
+R02109,Midwest,56,1,High school,151000.0,1,1,1.9,0,0.893
+R02110,Midwest,34,0,Bachelor's or higher,39500.0,0,0,2.9,1,1.281
+R02111,South,66,0,Some college,106700.0,1,1,2.6,0,0.854
+R02112,Midwest,32,1,Some college,0.0,0,0,1.8,0,1.397
+R02113,West,53,0,Bachelor's or higher,75800.0,1,0,3.9,0,1.098
+R02114,Midwest,44,0,Less than high school,68200.0,1,0,3.6,0,0.793
+R02115,Midwest,21,1,Some college,81400.0,1,0,2.5,0,1.33
+R02116,West,32,1,Some college,48800.0,0,0,3.4,0,1.228
+R02117,West,72,1,High school,77300.0,1,1,0.4,1,1.142
+R02118,Northeast,33,1,Bachelor's or higher,0.0,0,0,3.0,1,1.176
+R02119,South,52,0,High school,0.0,0,0,1.1,0,1.067
+R02120,West,29,0,High school,41500.0,1,0,2.0,0,1.585
+R02121,Northeast,32,1,High school,86100.0,1,0,0.4,0,0.569
+R02122,Midwest,68,0,Bachelor's or higher,66900.0,1,1,2.0,1,0.811
+R02123,Midwest,48,1,High school,54000.0,0,1,1.7,0,1.022
+R02124,South,57,0,Bachelor's or higher,50800.0,1,1,3.8,1,1.324
+R02125,Midwest,19,0,Less than high school,88200.0,0,0,0.9,0,0.972
+R02126,South,31,1,High school,35000.0,0,1,0.1,1,1.017
+R02127,West,27,1,High school,94100.0,0,0,6.4,0,1.123
+R02128,South,54,0,Bachelor's or higher,67300.0,1,0,8.0,0,1.239
+R02129,Midwest,49,0,Less than high school,79500.0,1,1,0.8,0,1.191
+R02130,Northeast,48,0,Some college,45300.0,0,0,1.2,0,1.178
+R02131,West,27,0,Some college,26500.0,1,0,1.1,0,0.691
+R02132,South,55,1,Bachelor's or higher,82300.0,1,1,2.9,0,1.225
+R02133,Midwest,18,1,High school,35400.0,0,0,0.4,1,0.952
+R02134,Northeast,55,1,Some college,71800.0,0,0,2.0,0,0.758
+R02135,Northeast,80,1,High school,43000.0,1,0,2.6,0,0.438
+R02136,South,22,1,Less than high school,15700.0,0,0,1.4,0,0.626
+R02137,West,54,0,Bachelor's or higher,56400.0,1,0,0.3,1,1.253
+R02138,West,48,0,High school,51000.0,0,1,0.6,0,1.344
+R02139,South,55,1,Some college,82900.0,0,0,4.8,0,0.993
+R02140,South,28,1,High school,123500.0,1,1,3.8,0,0.907
+R02141,South,68,0,High school,57700.0,0,1,1.4,0,0.739
+R02142,Northeast,69,0,Some college,332500.0,1,1,2.1,0,1.085
+R02143,Midwest,30,1,High school,88000.0,1,1,1.0,0,2.051
+R02144,Midwest,27,1,High school,38100.0,0,0,5.2,0,0.887
+R02145,South,30,1,Some college,169700.0,0,0,1.2,0,0.829
+R02146,West,66,1,Bachelor's or higher,151500.0,1,1,2.3,1,1.688
+R02147,Midwest,47,0,Some college,99800.0,1,1,3.1,0,0.435
+R02148,Midwest,57,1,Less than high school,37000.0,0,1,0.1,0,0.899
+R02149,South,72,1,High school,29300.0,0,0,1.1,0,0.783
+R02150,Midwest,27,1,Less than high school,24600.0,1,0,4.7,0,0.591
+R02151,South,34,1,Some college,62600.0,1,0,3.3,0,0.669
+R02152,South,65,0,Some college,128200.0,1,1,4.1,1,1.313
+R02153,South,53,0,High school,71300.0,0,1,0.7,0,0.845
+R02154,West,66,1,Bachelor's or higher,190400.0,1,1,2.0,1,0.819
+R02155,Midwest,18,0,High school,30400.0,1,0,3.4,0,0.683
+R02156,West,30,1,High school,36900.0,0,0,3.5,0,0.955
+R02157,West,20,0,Some college,31300.0,0,0,3.0,0,1.308
+R02158,South,45,0,Some college,67600.0,1,1,0.9,1,1.524
+R02159,Midwest,78,1,Bachelor's or higher,159000.0,1,0,1.0,0,0.96
+R02160,West,40,0,High school,0.0,0,0,1.9,0,0.673
+R02161,Northeast,67,1,High school,55200.0,0,0,0.9,0,1.677
+R02162,West,63,0,High school,0.0,0,1,0.1,0,1.205
+R02163,Midwest,22,1,High school,37500.0,0,0,2.0,0,1.066
+R02164,West,34,0,Bachelor's or higher,96700.0,1,0,5.7,0,0.948
+R02165,South,32,1,High school,65400.0,1,0,3.5,0,1.414
+R02166,South,22,1,High school,21500.0,0,0,1.7,0,0.434
+R02167,Midwest,40,0,Some college,185400.0,1,1,1.6,1,1.55
+R02168,South,42,0,Bachelor's or higher,69800.0,1,1,1.7,0,1.369
+R02169,Midwest,68,1,Less than high school,66200.0,0,0,6.9,0,0.742
+R02170,South,57,0,Less than high school,80900.0,0,0,1.3,0,0.999
+R02171,Northeast,43,1,High school,65300.0,1,1,1.2,0,1.183
+R02172,West,24,0,Less than high school,37000.0,1,0,3.1,1,0.52
+R02173,South,22,0,Some college,97000.0,1,0,4.5,0,0.739
+R02174,West,73,0,Some college,83800.0,1,1,0.8,1,0.984
+R02175,Northeast,51,0,High school,59400.0,1,1,2.2,0,0.778
+R02176,South,61,0,High school,162100.0,1,1,1.5,0,0.724
+R02177,West,62,0,Some college,96800.0,1,1,3.1,1,0.699
+R02178,West,20,1,Less than high school,21600.0,0,0,1.5,0,1.087
+R02179,Northeast,30,1,High school,21600.0,1,0,3.1,0,1.475
+R02180,West,54,0,Bachelor's or higher,151800.0,1,0,5.1,1,1.222
+R02181,West,60,1,High school,53300.0,1,1,0.8,1,1.184
+R02182,South,46,0,High school,86000.0,0,1,4.7,0,0.779
+R02183,Northeast,36,1,Bachelor's or higher,29400.0,1,1,0.6,0,0.683
+R02184,Midwest,44,1,Bachelor's or higher,0.0,0,0,0.8,0,0.972
+R02185,West,32,0,Less than high school,47000.0,0,0,0.8,0,0.91
+R02186,Midwest,48,0,Bachelor's or higher,229700.0,1,1,0.1,0,1.075
+R02187,South,44,1,Some college,86900.0,1,0,0.3,1,0.832
+R02188,Midwest,48,1,High school,27300.0,0,1,1.8,0,1.643
+R02189,South,29,1,Some college,210700.0,1,1,1.2,1,1.221
+R02190,Northeast,33,1,Less than high school,48400.0,1,0,1.5,0,1.33
+R02191,Midwest,65,1,Some college,38600.0,1,1,4.1,1,1.134
+R02192,South,46,1,Less than high school,47900.0,0,0,3.6,0,1.499
+R02193,South,37,0,High school,21800.0,0,1,0.3,1,1.508
+R02194,Northeast,58,0,Some college,32300.0,1,1,1.8,0,0.987
+R02195,Northeast,34,0,High school,33100.0,1,0,2.2,0,0.768
+R02196,South,34,0,Less than high school,40300.0,0,1,1.2,0,0.987
+R02197,South,80,1,High school,78500.0,0,0,1.3,0,1.136
+R02198,South,54,0,High school,61600.0,1,1,0.8,1,0.807
+R02199,West,61,1,High school,90300.0,1,1,1.0,0,1.034
+R02200,Midwest,19,1,High school,36900.0,0,0,2.5,0,1.044
+R02201,Midwest,53,0,Bachelor's or higher,201600.0,1,1,2.4,1,1.192
+R02202,West,48,1,Some college,36100.0,1,1,2.6,0,0.88
+R02203,Midwest,69,1,High school,83100.0,0,0,0.2,0,1.161
+R02204,South,23,0,Some college,153100.0,1,1,3.9,1,1.276
+R02205,Midwest,80,0,Some college,87900.0,1,1,1.5,1,1.675
+R02206,South,62,0,High school,34000.0,0,1,1.2,0,0.873
+R02207,West,56,0,Some college,96000.0,1,1,1.7,0,1.724
+R02208,South,80,0,Bachelor's or higher,112200.0,0,1,1.0,0,1.171
+R02209,Midwest,27,0,High school,53100.0,0,1,2.3,0,0.981
+R02210,Midwest,39,1,High school,35000.0,1,1,0.9,0,0.618
+R02211,Northeast,34,0,Bachelor's or higher,47700.0,1,0,1.0,0,0.903
+R02212,West,75,1,High school,29800.0,0,0,2.8,0,1.82
+R02213,Midwest,37,0,Some college,114200.0,1,1,1.6,0,1.217
+R02214,West,41,1,Less than high school,33000.0,0,0,1.4,0,0.673
+R02215,South,19,0,High school,44600.0,1,0,2.7,0,0.817
+R02216,Midwest,75,0,High school,17500.0,1,0,0.9,0,1.439
+R02217,Northeast,65,0,High school,43100.0,0,1,1.9,0,1.04
+R02218,South,51,0,High school,0.0,0,0,0.5,1,2.095
+R02219,Northeast,55,1,Bachelor's or higher,219600.0,1,1,1.0,0,2.51
+R02220,Midwest,38,0,Bachelor's or higher,0.0,0,0,1.6,1,0.742
+R02221,Midwest,75,1,Bachelor's or higher,146700.0,1,1,0.6,0,1.028
+R02222,Midwest,48,1,Some college,128400.0,1,1,0.8,0,0.693
+R02223,West,72,0,Less than high school,48800.0,0,0,1.8,0,1.093
+R02224,South,65,1,High school,82500.0,0,1,1.5,0,1.664
+R02225,West,43,1,High school,0.0,0,0,0.8,0,1.11
+R02226,West,77,1,Some college,33000.0,0,1,3.4,0,0.77
+R02227,West,20,0,High school,30900.0,0,1,1.4,0,1.357
+R02228,South,62,1,Bachelor's or higher,251600.0,1,1,3.3,0,0.62
+R02229,Midwest,43,1,Bachelor's or higher,61900.0,1,1,2.1,0,0.885
+R02230,West,48,1,Bachelor's or higher,88400.0,1,1,0.4,0,1.674
+R02231,Midwest,63,1,High school,118100.0,1,1,0.6,0,0.689
+R02232,West,19,0,High school,18500.0,1,0,5.7,0,1.697
+R02233,South,36,1,High school,80000.0,1,0,2.4,0,0.77
+R02234,Midwest,79,1,High school,71800.0,1,1,0.9,0,0.582
+R02235,Midwest,40,1,Some college,83000.0,1,0,2.5,0,1.314
+R02236,Northeast,35,1,High school,,0,0,0.5,0,3.107
+R02237,Midwest,45,1,Bachelor's or higher,108600.0,1,1,3.1,0,0.648
+R02238,South,21,0,Bachelor's or higher,90300.0,1,1,1.6,1,0.985
+R02239,Midwest,28,1,Bachelor's or higher,84700.0,1,1,8.9,1,0.801
+R02240,West,27,1,High school,0.0,0,0,1.8,0,1.405
+R02241,Northeast,35,1,Some college,84500.0,1,1,2.2,0,0.597
+R02242,Midwest,70,0,Less than high school,61000.0,0,1,0.3,0,1.063
+R02243,Northeast,71,1,Bachelor's or higher,215300.0,0,1,0.9,0,1.239
+R02244,Northeast,62,0,Bachelor's or higher,41300.0,1,1,3.2,0,0.595
+R02245,South,65,0,High school,96800.0,1,1,2.1,0,0.79
+R02246,South,61,0,Some college,82200.0,0,1,2.4,0,1.615
+R02247,West,33,0,High school,46000.0,0,1,0.9,0,0.852
+R02248,Northeast,18,0,Some college,131600.0,1,0,2.8,0,0.828
+R02249,South,40,1,High school,40500.0,1,0,3.5,0,1.351
+R02250,South,26,0,High school,17200.0,0,0,1.8,1,0.863
+R02251,South,40,1,Bachelor's or higher,74000.0,1,1,3.5,1,1.787
+R02252,Northeast,77,0,Bachelor's or higher,143000.0,1,1,3.6,0,0.787
+R02253,South,77,1,Less than high school,0.0,0,0,3.0,0,1.4
+R02254,South,63,0,High school,107300.0,1,0,2.4,0,1.935
+R02255,Northeast,28,0,Some college,91800.0,1,1,4.5,0,0.835
+R02256,South,19,1,Bachelor's or higher,55400.0,1,0,0.2,0,2.229
+R02257,South,51,0,Bachelor's or higher,29600.0,1,1,0.3,0,1.027
+R02258,South,39,0,High school,68600.0,0,0,0.9,1,0.585
+R02259,Midwest,37,1,Some college,55400.0,1,0,0.4,0,1.491
+R02260,South,20,0,High school,92700.0,1,0,4.1,0,0.98
+R02261,South,20,1,Bachelor's or higher,35400.0,0,0,4.8,0,1.297
+R02262,South,33,0,Bachelor's or higher,106400.0,0,0,1.5,1,1.008
+R02263,West,64,0,High school,46500.0,1,1,2.7,0,0.798
+R02264,Midwest,32,0,High school,57100.0,0,0,5.3,0,1.083
+R02265,South,38,0,Less than high school,35500.0,0,0,4.2,0,0.851
+R02266,West,58,1,Some college,77700.0,1,1,3.0,1,0.893
+R02267,Northeast,69,0,High school,23600.0,1,1,5.5,0,1.231
+R02268,South,34,0,Bachelor's or higher,89100.0,0,0,2.6,0,1.104
+R02269,South,44,0,Some college,56800.0,1,0,1.2,0,1.26
+R02270,Midwest,30,0,Bachelor's or higher,99600.0,1,0,2.1,0,0.887
+R02271,South,25,0,Bachelor's or higher,64700.0,1,1,0.8,1,1.044
+R02272,South,62,1,High school,113400.0,0,1,1.5,0,1.393
+R02273,Northeast,66,1,Bachelor's or higher,153000.0,1,1,1.3,0,1.167
+R02274,South,72,1,Bachelor's or higher,97100.0,0,0,2.6,0,1.408
+R02275,South,73,0,Some college,123100.0,1,0,2.2,0,0.944
+R02276,South,18,1,Some college,157300.0,1,0,1.5,0,0.637
+R02277,South,55,0,Some college,142400.0,1,1,1.4,0,0.848
+R02278,West,61,0,High school,19200.0,1,1,0.9,0,1.188
+R02279,West,41,0,Less than high school,79200.0,1,1,1.7,0,1.342
+R02280,South,40,1,High school,102800.0,0,1,1.3,0,0.761
+R02281,South,75,1,Bachelor's or higher,133700.0,0,0,1.6,0,0.446
+R02282,Northeast,48,1,Some college,91600.0,1,1,1.2,1,1.148
+R02283,South,31,0,Some college,,1,0,1.9,0,1.153
+R02284,West,74,1,Some college,196100.0,1,0,3.1,0,0.993
+R02285,Northeast,42,1,Less than high school,18900.0,0,0,3.3,0,0.597
+R02286,Midwest,76,0,High school,80800.0,0,0,4.0,0,0.78
+R02287,Midwest,69,0,High school,137000.0,0,0,5.0,1,1.271
+R02288,South,73,0,Bachelor's or higher,165700.0,1,1,5.4,1,0.969
+R02289,South,62,1,Less than high school,120400.0,1,1,1.5,0,1.158
+R02290,South,45,1,Some college,125300.0,1,1,1.1,0,1.527
+R02291,West,80,0,Less than high school,0.0,0,0,2.5,0,0.74
+R02292,South,76,0,Some college,135400.0,1,0,2.7,0,0.459
+R02293,Midwest,79,0,High school,40400.0,1,0,6.1,0,1.064
+R02294,West,73,1,Bachelor's or higher,49900.0,0,0,0.8,0,1.318
+R02295,Midwest,24,1,Less than high school,38300.0,1,0,2.6,0,1.765
+R02296,Midwest,39,0,Bachelor's or higher,50000.0,1,1,1.0,0,1.025
+R02297,Northeast,26,1,Some college,49500.0,1,1,0.9,0,0.616
+R02298,Midwest,43,0,High school,46300.0,1,1,1.7,0,1.909
+R02299,Midwest,66,1,Less than high school,59900.0,0,1,1.5,0,0.998
+R02300,South,46,0,Bachelor's or higher,186600.0,1,1,0.9,1,0.827
+R02301,Northeast,28,1,Some college,70900.0,1,0,1.1,0,1.495
+R02302,South,69,0,High school,46900.0,0,1,0.5,0,0.661
+R02303,Northeast,41,1,Some college,46900.0,1,0,2.4,0,0.77
+R02304,Midwest,28,1,Bachelor's or higher,96100.0,1,1,1.3,1,0.761
+R02305,South,77,1,Some college,42400.0,0,1,1.6,0,0.855
+R02306,South,37,1,Some college,0.0,0,0,1.7,1,0.496
+R02307,Midwest,32,0,Some college,42400.0,0,0,0.7,0,0.997
+R02308,West,29,1,Some college,14700.0,0,0,1.2,0,1.661
+R02309,Midwest,64,1,High school,87600.0,1,1,3.9,0,1.307
+R02310,South,47,1,Some college,33300.0,0,0,3.3,0,0.496
+R02311,South,65,1,High school,25400.0,0,1,1.2,0,1.573
+R02312,South,32,0,Less than high school,16500.0,0,0,1.7,0,0.769
+R02313,Midwest,70,0,Bachelor's or higher,138400.0,1,1,2.0,0,0.859
+R02314,West,20,0,Some college,84800.0,1,0,1.4,0,0.791
+R02315,South,25,0,Less than high school,54200.0,0,0,0.8,1,1.008
+R02316,Midwest,41,1,Bachelor's or higher,123000.0,1,1,2.8,1,0.704
+R02317,South,26,1,Less than high school,,1,0,3.5,0,0.953
+R02318,Midwest,28,1,High school,16400.0,1,0,1.5,0,1.522
+R02319,Midwest,54,1,Less than high school,0.0,0,0,3.3,0,1.166
+R02320,South,57,1,Bachelor's or higher,114900.0,1,1,0.7,0,0.814
+R02321,West,53,1,Less than high school,38100.0,0,1,2.9,1,2.321
+R02322,South,33,0,High school,49100.0,1,1,1.4,0,1.741
+R02323,Midwest,24,0,Some college,20900.0,0,0,2.8,1,1.474
+R02324,South,80,0,Some college,45400.0,1,0,1.7,0,1.729
+R02325,West,60,0,Some college,222100.0,1,1,3.3,0,1.057
+R02326,Northeast,18,1,High school,62800.0,1,0,1.7,0,1.208
+R02327,Northeast,69,0,Less than high school,31400.0,1,0,1.8,0,1.588
+R02328,Midwest,33,1,High school,60900.0,1,0,2.6,0,1.14
+R02329,South,60,0,Bachelor's or higher,,0,1,2.4,0,1.707
+R02330,South,53,0,Some college,161300.0,1,1,0.5,0,0.567
+R02331,South,60,1,Some college,80200.0,1,0,1.5,0,1.552
+R02332,South,48,1,High school,67600.0,1,1,1.5,1,1.059
+R02333,Midwest,39,0,Less than high school,21900.0,0,0,5.9,0,0.636
+R02334,South,39,0,High school,34700.0,1,0,8.2,0,0.757
+R02335,Midwest,45,0,Less than high school,31900.0,0,1,3.9,0,0.782
+R02336,Midwest,69,1,Less than high school,31300.0,0,0,1.7,0,0.892
+R02337,West,33,0,Some college,30000.0,1,1,1.5,0,1.637
+R02338,West,74,0,Some college,122100.0,0,1,1.6,1,1.508
+R02339,Midwest,48,0,High school,112800.0,0,1,2.2,0,1.108
+R02340,South,48,0,High school,160300.0,1,1,1.3,0,1.92
+R02341,Midwest,30,0,Less than high school,7900.0,0,0,8.1,0,1.47
+R02342,Northeast,33,0,High school,,1,0,1.8,0,0.921
+R02343,South,45,0,Less than high school,62300.0,1,1,4.4,0,1.416
+R02344,South,72,0,High school,81800.0,0,1,0.4,0,0.871
+R02345,South,60,0,Bachelor's or higher,67500.0,1,0,5.9,1,0.461
+R02346,South,66,1,Bachelor's or higher,105400.0,0,1,0.3,0,1.092
+R02347,South,60,0,Bachelor's or higher,0.0,0,1,0.8,0,1.051
+R02348,Midwest,24,1,Some college,21400.0,1,0,5.6,0,0.825
+R02349,Northeast,52,0,High school,0.0,0,0,2.5,0,2.193
+R02350,Midwest,79,1,High school,74100.0,0,0,2.9,0,0.626
+R02351,Midwest,51,0,Some college,18800.0,0,1,4.1,1,1.555
+R02352,Northeast,49,0,Bachelor's or higher,278700.0,1,1,1.9,0,0.884
+R02353,South,24,0,Bachelor's or higher,148600.0,1,0,7.1,0,1.056
+R02354,South,25,1,Some college,167200.0,1,1,0.8,1,1.188
+R02355,Midwest,26,1,Bachelor's or higher,,0,0,4.5,0,0.663
+R02356,South,38,0,High school,38000.0,1,1,4.3,1,0.734
+R02357,West,27,0,High school,56700.0,0,0,1.1,0,0.92
+R02358,Midwest,76,1,Bachelor's or higher,61800.0,1,1,2.8,0,1.143
+R02359,Northeast,62,1,High school,80400.0,1,0,0.8,0,1.868
+R02360,West,44,1,High school,15100.0,0,1,1.5,0,0.765
+R02361,South,79,0,High school,141400.0,0,1,1.3,0,0.637
+R02362,South,43,1,Less than high school,57000.0,0,1,2.0,0,1.684
+R02363,West,38,1,High school,33300.0,0,1,1.1,0,0.481
+R02364,Midwest,22,1,Some college,21400.0,1,0,1.7,0,0.783
+R02365,West,67,1,Some college,56100.0,0,0,3.6,0,0.559
+R02366,Midwest,64,0,High school,78900.0,1,1,0.6,1,1.142
+R02367,South,38,1,Some college,18200.0,1,1,1.0,0,1.411
+R02368,South,33,0,High school,28900.0,1,0,9.7,1,0.521
+R02369,Midwest,58,1,Some college,170500.0,1,1,1.3,0,0.916
+R02370,Midwest,67,1,Less than high school,122000.0,0,1,0.8,0,0.447
+R02371,Midwest,78,1,Some college,116900.0,1,0,1.1,1,1.029
+R02372,Midwest,20,0,High school,45500.0,0,0,2.6,0,1.364
+R02373,South,78,0,Some college,143700.0,1,0,6.3,0,1.027
+R02374,West,44,1,Some college,28300.0,0,1,0.2,1,0.552
+R02375,South,59,0,Some college,90100.0,0,0,3.5,0,1.058
+R02376,South,46,0,Some college,47200.0,0,0,1.0,0,1.062
+R02377,Northeast,44,0,Some college,54900.0,1,1,1.1,0,0.812
+R02378,South,30,1,Some college,36800.0,0,1,2.1,0,1.825
+R02379,West,64,1,High school,157600.0,1,0,4.2,0,1.083
+R02380,West,72,1,High school,60000.0,0,1,1.1,0,1.323
+R02381,Northeast,55,1,Some college,146700.0,1,0,2.4,0,1.006
+R02382,South,48,1,Some college,45800.0,0,1,0.8,0,0.547
+R02383,South,71,0,Some college,49400.0,1,1,0.7,0,1.131
+R02384,Midwest,47,0,Less than high school,31800.0,0,1,2.3,0,0.749
+R02385,Midwest,56,1,Bachelor's or higher,91200.0,1,1,1.4,1,0.844
+R02386,Northeast,60,0,High school,132500.0,0,1,1.4,0,0.789
+R02387,South,35,0,High school,65200.0,0,0,2.4,0,1.067
+R02388,South,42,0,High school,50400.0,0,0,0.8,0,0.926
+R02389,West,53,0,Less than high school,77200.0,1,1,0.5,0,0.812
+R02390,South,59,1,Bachelor's or higher,0.0,0,0,1.1,0,1.509
+R02391,South,63,0,Some college,62500.0,1,1,1.0,0,0.674
+R02392,Northeast,63,1,Some college,84100.0,1,1,3.0,1,0.736
+R02393,South,33,1,Some college,36000.0,1,0,3.6,0,0.991
+R02394,West,60,1,Some college,155800.0,1,1,3.4,0,0.926
+R02395,Midwest,36,0,Bachelor's or higher,94100.0,1,0,4.0,1,0.719
+R02396,Midwest,24,1,Bachelor's or higher,31800.0,1,0,5.5,0,0.612
+R02397,South,36,0,High school,80700.0,1,0,8.9,0,0.825
+R02398,South,44,1,Some college,,0,1,0.6,0,1.24
+R02399,South,59,0,Some college,60300.0,0,1,3.1,0,1.037
+R02400,Northeast,47,0,Bachelor's or higher,50600.0,0,0,0.5,0,0.733
+R02401,Midwest,76,0,Some college,68400.0,0,0,1.1,0,1.41
+R02402,South,77,1,Less than high school,24200.0,1,0,2.1,0,0.934
+R02403,Northeast,24,1,Bachelor's or higher,96000.0,1,1,1.3,1,0.595
+R02404,Midwest,71,0,Bachelor's or higher,157500.0,1,1,0.9,0,1.764
+R02405,West,79,1,Bachelor's or higher,333900.0,1,1,2.5,0,0.908
+R02406,South,47,0,Less than high school,23500.0,0,0,2.6,0,1.121
+R02407,West,32,0,Less than high school,23800.0,0,0,0.9,0,0.995
+R02408,South,40,1,Bachelor's or higher,57400.0,1,0,1.4,0,0.978
+R02409,Midwest,66,0,Some college,47700.0,0,1,1.0,1,0.902
+R02410,Midwest,48,1,Some college,144400.0,1,1,4.1,0,0.781
+R02411,South,48,1,High school,44800.0,0,0,1.2,0,1.09
+R02412,South,38,1,Some college,159100.0,0,0,1.2,0,1.119
+R02413,South,46,0,High school,0.0,0,1,1.5,0,0.957
+R02414,South,36,0,Some college,36000.0,0,0,0.1,0,0.66
+R02415,Midwest,48,0,Some college,102000.0,0,1,0.6,1,0.792
+R02416,Midwest,65,0,Less than high school,71200.0,0,0,4.8,0,0.972
+R02417,Midwest,80,1,Bachelor's or higher,242700.0,1,1,0.7,1,0.615
+R02418,South,64,1,Some college,33200.0,0,1,0.6,1,0.858
+R02419,Midwest,80,0,High school,56900.0,0,0,0.4,0,0.619
+R02420,West,48,0,Some college,99400.0,1,1,1.9,0,0.83
+R02421,West,68,1,High school,30600.0,0,0,1.5,0,0.827
+R02422,Midwest,34,0,Bachelor's or higher,47000.0,1,0,1.8,0,1.514
+R02423,Northeast,74,1,Some college,77600.0,1,1,1.9,0,0.703
+R02424,Northeast,41,0,Bachelor's or higher,41300.0,1,1,3.0,1,0.715
+R02425,West,55,0,High school,122500.0,1,1,2.8,0,1.157
+R02426,Midwest,66,1,Some college,98400.0,1,1,2.3,0,1.14
+R02427,Midwest,51,0,High school,77400.0,1,1,0.6,0,1.55
+R02428,Northeast,50,1,Some college,17700.0,1,0,1.4,0,0.943
+R02429,South,54,1,High school,53300.0,0,1,0.5,0,0.713
+R02430,Northeast,62,1,Some college,28800.0,0,1,0.6,0,1.019
+R02431,South,69,1,High school,60700.0,0,1,1.8,0,1.028
+R02432,West,52,1,Some college,54700.0,1,1,1.3,0,0.958
+R02433,Midwest,68,1,Bachelor's or higher,28800.0,0,0,3.3,0,0.982
+R02434,West,57,1,High school,83800.0,0,1,1.0,0,1.139
+R02435,Midwest,74,0,High school,36200.0,0,0,0.9,1,1.561
+R02436,Midwest,75,0,Some college,70400.0,1,0,3.8,0,0.559
+R02437,West,39,1,High school,75100.0,1,0,1.4,0,0.607
+R02438,West,34,1,Some college,0.0,0,0,0.3,0,0.707
+R02439,Midwest,76,0,High school,51100.0,0,1,1.1,0,0.866
+R02440,Northeast,24,1,High school,0.0,0,0,1.6,1,0.849
+R02441,South,24,0,Bachelor's or higher,25500.0,1,0,2.2,0,0.911
+R02442,Northeast,19,1,Some college,69500.0,1,0,3.4,1,1.33
+R02443,South,77,1,High school,30500.0,0,1,0.3,0,0.602
+R02444,South,73,0,High school,26900.0,0,0,2.2,0,1.272
+R02445,Northeast,32,0,Bachelor's or higher,63700.0,1,1,2.4,0,2.161
+R02446,South,45,0,Less than high school,83700.0,1,1,0.8,0,2.027
+R02447,South,53,0,Bachelor's or higher,137000.0,1,1,1.3,0,0.649
+R02448,South,73,1,Some college,154900.0,1,0,3.2,0,1.211
+R02449,Midwest,56,0,High school,82100.0,0,1,1.7,0,1.378
+R02450,South,47,1,Bachelor's or higher,129000.0,1,1,1.0,1,0.757
+R02451,South,41,0,High school,24700.0,0,1,2.0,1,0.727
+R02452,South,18,0,Some college,0.0,0,0,0.7,0,1.337
+R02453,Midwest,28,1,Some college,,0,0,1.6,1,1.333
+R02454,West,52,1,High school,105200.0,1,1,1.3,0,0.729
+R02455,South,48,0,Bachelor's or higher,39900.0,1,0,1.9,0,0.96
+R02456,Midwest,63,0,Bachelor's or higher,46700.0,1,1,0.7,0,0.641
+R02457,West,32,1,Less than high school,16900.0,0,1,0.2,0,1.637
+R02458,West,47,0,High school,32000.0,1,1,0.4,0,1.57
+R02459,West,34,0,Less than high school,40000.0,0,0,1.1,0,0.943
+R02460,Midwest,39,1,High school,156100.0,1,0,7.2,0,1.563
+R02461,South,55,0,Some college,100000.0,0,1,1.6,1,1.427
+R02462,Northeast,53,0,Bachelor's or higher,164800.0,1,1,1.4,0,0.879
+R02463,Midwest,71,1,Bachelor's or higher,80700.0,1,1,2.2,1,1.126
+R02464,Midwest,60,0,Some college,0.0,0,1,0.4,1,0.85
+R02465,Midwest,71,0,Bachelor's or higher,91300.0,1,1,0.4,0,1.53
+R02466,Midwest,70,1,High school,32700.0,0,1,1.3,0,1.149
+R02467,Midwest,40,1,Bachelor's or higher,155600.0,1,1,0.9,0,1.229
+R02468,West,53,0,High school,31300.0,0,1,1.5,0,1.45
+R02469,West,38,1,Bachelor's or higher,46400.0,1,1,4.2,0,1.042
+R02470,South,72,1,Some college,24900.0,0,1,1.4,0,0.665
+R02471,West,70,1,Less than high school,34300.0,0,0,0.4,0,0.783
+R02472,West,34,0,Some college,125100.0,1,1,1.6,1,1.893
+R02473,South,26,1,Some college,86600.0,1,1,3.6,1,0.851
+R02474,Northeast,22,1,High school,39200.0,0,0,1.9,0,0.681
+R02475,Midwest,34,0,Some college,52500.0,1,1,1.9,0,1.032
+R02476,Northeast,56,1,Less than high school,45900.0,0,0,1.6,0,0.913
+R02477,South,42,0,Bachelor's or higher,99500.0,1,0,6.2,0,0.918
+R02478,South,52,1,Some college,61200.0,1,1,0.1,0,1.102
+R02479,Northeast,32,0,Some college,45800.0,1,1,2.5,0,1.211
+R02480,South,76,0,Bachelor's or higher,,1,1,1.7,1,0.974
+R02481,Northeast,20,0,Some college,69500.0,0,0,1.9,0,0.825
+R02482,West,39,0,Less than high school,19400.0,0,1,0.8,0,0.469
+R02483,Northeast,38,1,High school,52400.0,1,0,0.2,0,1.115
+R02484,West,22,0,High school,24700.0,0,0,3.4,1,1.146
+R02485,South,49,0,High school,51700.0,0,1,3.6,0,1.086
+R02486,Midwest,61,0,High school,65900.0,0,0,2.2,0,1.087
+R02487,Midwest,56,0,Some college,41100.0,1,1,2.1,0,0.509
+R02488,South,72,0,Some college,88300.0,1,0,2.6,0,0.934
+R02489,Northeast,21,1,High school,27500.0,1,0,1.2,0,1.21
+R02490,South,30,1,High school,45800.0,1,1,1.2,0,1.451
+R02491,Midwest,74,0,Less than high school,0.0,0,0,0.7,0,1.291
+R02492,West,67,0,Bachelor's or higher,188500.0,1,0,5.2,1,0.578
+R02493,Northeast,20,1,Bachelor's or higher,103900.0,1,0,0.1,0,1.308
+R02494,South,64,0,Less than high school,39200.0,0,1,0.7,0,0.814
+R02495,South,37,1,Some college,127600.0,1,1,0.7,0,0.995
+R02496,South,39,1,High school,34700.0,0,1,2.2,0,0.674
+R02497,South,21,0,High school,33700.0,0,0,0.9,0,1.465
+R02498,Midwest,75,1,High school,31900.0,0,0,2.4,0,0.871
+R02499,Midwest,37,0,High school,22700.0,0,0,2.3,0,0.978
+R02500,Midwest,65,1,Some college,,1,1,0.8,0,1.665
+R02501,West,67,1,Some college,210900.0,1,1,0.6,0,1.354
+R02502,Midwest,37,0,Bachelor's or higher,143500.0,1,1,0.3,0,1.216
+R02503,West,63,1,High school,42700.0,1,0,1.3,0,1.278
+R02504,South,80,0,Some college,100800.0,0,0,2.3,1,0.523
+R02505,Midwest,19,0,High school,34600.0,1,0,1.1,0,1.35
+R02506,Midwest,30,0,Less than high school,34100.0,0,0,1.1,0,0.773
+R02507,South,75,0,Some college,60100.0,1,0,0.6,0,0.818
+R02508,Northeast,64,0,Bachelor's or higher,61000.0,0,1,1.6,0,1.231
+R02509,South,66,1,Some college,77900.0,1,1,2.3,0,0.824
+R02510,South,32,0,Less than high school,37600.0,0,0,2.2,1,1.061
+R02511,Midwest,20,0,Some college,183800.0,1,0,1.6,0,1.001
+R02512,Midwest,49,1,High school,53200.0,0,1,0.8,0,1.712
+R02513,South,46,1,Some college,77100.0,1,1,0.2,0,1.1
+R02514,South,70,1,Less than high school,45600.0,1,0,1.7,0,0.947
+R02515,South,22,0,Less than high school,18400.0,0,0,1.4,0,0.374
+R02516,Midwest,27,0,Bachelor's or higher,228900.0,1,1,3.3,1,0.7
+R02517,South,58,0,Some college,90300.0,0,1,1.3,1,0.783
+R02518,South,60,1,Some college,38500.0,0,1,0.4,0,2.374
+R02519,Northeast,73,1,Less than high school,49600.0,1,1,1.4,0,0.861
+R02520,South,75,0,Less than high school,35700.0,0,0,2.1,0,1.203
+R02521,West,34,1,High school,23500.0,0,1,1.8,1,0.642
+R02522,West,56,1,Bachelor's or higher,152500.0,1,1,2.5,1,1.268
+R02523,Northeast,37,0,Less than high school,55600.0,0,1,0.5,0,1.139
+R02524,Midwest,74,0,High school,50700.0,0,0,0.4,0,0.987
+R02525,Northeast,54,1,Some college,37700.0,1,0,3.6,0,0.51
+R02526,Midwest,72,1,Bachelor's or higher,39000.0,1,0,4.1,0,0.832
+R02527,South,59,0,High school,66500.0,0,1,0.0,1,1.357
+R02528,Northeast,77,0,Some college,89100.0,1,1,0.3,0,1.038
+R02529,Midwest,32,1,Some college,0.0,0,0,0.9,0,1.06
+R02530,West,77,0,High school,68600.0,0,0,4.9,0,1.445
+R02531,Northeast,48,0,High school,20200.0,0,1,2.3,0,1.285
+R02532,South,77,1,Bachelor's or higher,76600.0,1,0,1.1,0,0.563
+R02533,South,19,1,High school,,1,0,3.3,0,1.041
+R02534,West,51,1,Some college,140000.0,1,1,0.9,0,0.56
+R02535,Midwest,35,0,Bachelor's or higher,69200.0,1,1,2.0,0,0.597
+R02536,Midwest,50,1,Less than high school,53600.0,0,1,0.5,0,0.695
+R02537,Midwest,78,0,Bachelor's or higher,42700.0,1,0,6.5,0,1.188
+R02538,Northeast,79,1,Bachelor's or higher,187000.0,1,0,1.5,0,1.15
+R02539,South,68,0,Bachelor's or higher,112000.0,0,1,0.7,0,0.799
+R02540,Midwest,35,1,Some college,70000.0,0,0,0.6,0,1.147
+R02541,Midwest,24,1,High school,27100.0,1,0,0.6,0,0.551
+R02542,West,50,1,High school,0.0,0,0,0.2,0,0.466
+R02543,Midwest,37,0,Some college,51600.0,1,0,1.9,0,1.252
+R02544,South,35,1,Some college,32900.0,1,1,1.5,0,1.503
+R02545,South,62,1,Some college,52300.0,1,1,2.4,1,0.592
+R02546,South,33,1,Some college,73500.0,0,0,2.7,0,0.576
+R02547,South,24,0,High school,28800.0,1,1,1.6,0,1.276
+R02548,South,76,1,Some college,65300.0,0,0,0.9,0,1.189
+R02549,West,68,0,High school,30900.0,0,1,3.8,0,1.322
+R02550,South,23,0,Some college,86900.0,1,0,3.1,0,1.522
+R02551,West,74,1,Some college,72600.0,1,1,4.2,0,0.842
+R02552,West,65,0,High school,106100.0,1,1,2.5,1,1.007
+R02553,Northeast,27,0,High school,49300.0,1,0,3.3,0,0.923
+R02554,Midwest,68,1,High school,82400.0,1,0,10.4,0,0.777
+R02555,Midwest,36,1,Bachelor's or higher,59700.0,1,1,2.5,0,2.387
+R02556,South,79,0,High school,93600.0,1,0,10.7,0,0.904
+R02557,Midwest,76,1,High school,94700.0,1,1,2.0,0,1.65
+R02558,Northeast,23,1,Bachelor's or higher,144500.0,1,1,2.8,1,0.94
+R02559,Northeast,53,0,Some college,0.0,0,1,0.6,0,1.012
+R02560,West,57,0,Bachelor's or higher,184200.0,1,1,0.2,0,0.962
+R02561,South,42,0,Bachelor's or higher,,1,1,1.2,0,0.803
+R02562,Northeast,21,1,Some college,97800.0,1,0,2.2,0,0.789
+R02563,South,78,0,High school,122500.0,1,1,2.2,0,1.217
+R02564,Midwest,29,0,Bachelor's or higher,91400.0,0,1,0.3,0,0.609
+R02565,Northeast,67,0,High school,24900.0,1,1,3.3,0,0.706
+R02566,Midwest,37,0,Bachelor's or higher,56700.0,1,1,1.1,0,0.775
+R02567,West,32,0,Bachelor's or higher,88600.0,1,1,4.5,0,0.788
+R02568,South,72,0,High school,52700.0,0,1,0.2,0,1.117
+R02569,Midwest,25,0,Some college,120800.0,1,0,6.2,1,0.736
+R02570,Midwest,40,1,Bachelor's or higher,91100.0,1,0,0.3,0,1.02
+R02571,Northeast,43,1,Some college,35800.0,1,0,3.1,0,0.973
+R02572,South,36,0,Some college,84600.0,0,1,1.4,1,0.596
+R02573,South,30,0,High school,56400.0,1,0,1.4,0,1.11
+R02574,South,78,0,Bachelor's or higher,109100.0,1,1,1.0,0,1.007
+R02575,Northeast,38,1,High school,50000.0,1,0,2.5,0,1.156
+R02576,West,24,0,Less than high school,20000.0,1,0,3.5,0,0.562
+R02577,South,27,1,High school,9400.0,0,0,4.2,0,0.884
+R02578,South,32,0,High school,43400.0,0,0,1.3,0,0.948
+R02579,Midwest,73,1,Some college,140900.0,1,0,4.6,1,1.748
+R02580,Midwest,19,0,Some college,104600.0,0,0,0.8,1,1.046
+R02581,Midwest,60,1,Some college,83700.0,0,0,3.2,1,0.499
+R02582,South,28,1,High school,102500.0,1,0,7.3,0,0.622
+R02583,South,26,0,Some college,76600.0,1,0,3.5,0,0.985
+R02584,West,19,1,Some college,48800.0,1,0,5.2,0,0.666
+R02585,West,21,0,Some college,42600.0,0,0,0.8,0,1.188
+R02586,Midwest,24,0,High school,46000.0,0,1,2.8,0,0.913
+R02587,West,53,0,Less than high school,14900.0,0,1,3.2,0,0.777
+R02588,South,67,0,Less than high school,,1,1,1.1,0,0.668
+R02589,South,61,1,High school,48800.0,0,1,5.8,1,1.695
+R02590,South,47,1,Less than high school,127700.0,1,0,2.8,0,1.007
+R02591,South,32,0,High school,36100.0,0,0,1.9,0,0.878
+R02592,Northeast,49,0,Some college,36300.0,0,1,0.2,0,1.656
+R02593,South,46,0,Bachelor's or higher,148900.0,1,1,0.4,1,0.637
+R02594,West,52,0,High school,35300.0,0,0,2.3,1,0.607
+R02595,West,37,1,Some college,43800.0,0,0,1.1,0,1.433
+R02596,South,30,1,High school,50300.0,1,1,1.5,1,0.838
+R02597,South,51,0,Some college,65300.0,0,0,1.7,0,0.957
+R02598,Midwest,37,0,High school,68100.0,1,1,3.7,0,2.241
+R02599,West,29,1,Some college,38000.0,1,1,1.8,1,1.153
+R02600,West,76,1,High school,142300.0,1,1,1.7,0,1.206

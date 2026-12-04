@@ -1,0 +1,386 @@
+export type Kind = "paper" | "dataset";
+export type Evidence = "stated" | "supplement" | "inferred" | "missing" | "background" | "user";
+export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "not_executed";
+export type Verdict = "matched" | "partial" | "not_matched" | "could_not_check";
+
+export interface Processing {
+  status: "running" | "done" | "error";
+  stage: string;
+  detail?: string;
+  error?: { message?: string; hint?: string };
+  updated_at?: string;
+}
+
+export interface Project {
+  id: string;
+  kind: Kind;
+  title: string;
+  description: string;
+  is_sample: boolean;
+  state: { processing?: Processing; [k: string]: unknown };
+  created_at: string;
+  updated_at: string;
+  n_files?: number;
+  n_runs?: number;
+  n_plans?: number;
+  last_run?: RunLite | null;
+  storage_bytes?: number;
+}
+
+export interface FileRec {
+  id: string;
+  project_id: string;
+  role: string;
+  name: string;
+  size_bytes: number;
+  sha256: string;
+  media_type: string;
+  version: number;
+  meta: { url?: string; archive_members?: { name: string; size: number }[] };
+  created_at: string;
+  project_title?: string;
+  project_kind?: Kind;
+}
+
+export interface Source {
+  kind: "paper" | "code" | "supplement";
+  file_id?: string;
+  file_name?: string;
+  page?: number;
+  line?: number;
+  section?: string;
+  quote?: string;
+}
+
+export interface SandboxInfo {
+  name: string;
+  label: string;
+  isolation: string;
+  network_blocked: boolean;
+  filesystem_confined?: boolean;
+  description: string;
+  limits?: Record<string, number>;
+}
+
+export interface RunLite {
+  id: string;
+  project_id: string;
+  plan_id: string | null;
+  kind: "analysis" | "reproduction";
+  title: string;
+  status: RunStatus;
+  mode: "executed" | "demo";
+  code_origin: "template" | "uploaded";
+  sandbox: SandboxInfo;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_s: number | null;
+  error: { message?: string; hint?: string; type?: string };
+  verdict: Verdict | null;
+  project_title?: string;
+  project_kind?: Kind;
+}
+
+export interface TableOut {
+  id: string;
+  title: string;
+  note?: string;
+  columns: string[];
+  rows: unknown[][];
+}
+
+export interface ChartSpec {
+  type: "histogram" | "bar" | "box" | "scatter" | "heatmap" | "line" | "coef" | "hbar";
+  id: string;
+  title: string;
+  x_label?: string;
+  y_label?: string;
+  note?: string;
+  error_bars?: string;
+  data?: any[];
+  series?: { name: string; points: { x: number | string; y: number; n?: number }[] }[];
+  labels?: string[];
+  row_labels?: string[];
+  matrix?: number[][];
+  value_label?: string;
+  line?: { slope: number; intercept: number };
+}
+
+export interface ComparisonRow {
+  id: string;
+  label: string;
+  key: string;
+  kind: string;
+  reported: number;
+  reported_raw?: string;
+  computed: number | null;
+  difference: number | null;
+  status: "match" | "mismatch" | "not_checked";
+  reason: string;
+  tolerance: { type: string; value: number; label?: string };
+  source?: { page?: number; label?: string; row?: string };
+}
+
+export interface Run extends RunLite {
+  inputs: { file_id: string; name: string; role: string; version: number; sha256: string; size_bytes: number; path: string }[];
+  plan_snapshot: any;
+  plan_hash: string;
+  code: string;
+  command: string;
+  environment: { python?: string; platform?: string; packages?: Record<string, string> };
+  params: Record<string, unknown>;
+  logs: string;
+  outputs: {
+    tables?: TableOut[];
+    charts?: ChartSpec[];
+    metrics?: { name: string; value: unknown; description?: string }[];
+    values?: Record<string, unknown>;
+    warnings?: string[];
+    steps?: { step: string; rows: number }[];
+    files?: { name: string; size_bytes: number }[];
+  };
+  interpretation: {
+    headline?: string;
+    findings?: string[];
+    caveats?: string[];
+    not_shown?: string[];
+    result_type?: string;
+    generated_by?: string;
+    error?: string;
+  };
+  comparison: {
+    verdict?: Verdict;
+    summary?: string;
+    rows?: ComparisonRow[];
+    n_checked?: number;
+    n_matched?: number;
+    causes?: { category: string; title: string; detail: string; evidence: Evidence }[];
+    scope?: string;
+  };
+  provider: { name?: string; model?: string; fallback_reason?: string };
+  citations: Source[];
+  limitations: string[];
+  project: Project | null;
+}
+
+export interface PlanRec {
+  id: string;
+  project_id: string;
+  kind: "analysis" | "reproduction";
+  title: string;
+  version: number;
+  status: "draft" | "approved" | "superseded";
+  data: any;
+  content_hash: string;
+  parent_id: string | null;
+  created_at: string;
+  approved_at: string | null;
+  errors?: string[];
+  warnings?: string[];
+  code_preview?: string;
+}
+
+export interface ProviderInfo {
+  name: string;
+  model: string;
+  mode: string;
+  ready: boolean;
+  note: string;
+  data_sent: string;
+}
+
+export interface Health {
+  app_name: string;
+  version: string;
+  provider: ProviderInfo;
+  sandbox: {
+    configured: string;
+    backends: Record<string, SandboxInfo & { available: boolean }>;
+    system: { backend: string | null; reason: string };
+    template: { backend: string | null; reason: string };
+    uploaded: { backend: string | null; reason: string };
+  };
+  limits: Record<string, number>;
+  storage: { location: string; note: string };
+}
+
+export interface WalkItem {
+  id: string;
+  topic: string;
+  text: string;
+  evidence: Evidence;
+  sources: Source[];
+  note?: string;
+  check?: string;
+  resolution?: { evidence: Evidence; text: string; sources: Source[] } | null;
+}
+
+export interface Walkthrough {
+  title: string;
+  topics: { key: string; title: string; description: string; items: WalkItem[] }[];
+  variables: {
+    name: string; label: string; definition: string; evidence: Evidence; role: string;
+    in_data: boolean | null; codebook?: string; sources: Source[]; note?: string;
+  }[];
+  sequence: { order: number; label: string; title: string; page: number; kind: string; section: string; target_id: string }[];
+  at_a_glance: { label: string; item_id: string | null; text: string | null; evidence: Evidence }[];
+  counts: Record<string, number>;
+  version: number;
+  provider: { name?: string; model?: string; fallback_reason?: string; unverified_quotes_downgraded?: number };
+  created_at: string;
+}
+
+export interface GuideStep {
+  id: string;
+  stage: string;
+  title: string;
+  instructions: string;
+  evidence: Evidence;
+  sources: Source[];
+  code: string;
+  code_evidence: string;
+  expected_output: string;
+  check: string;
+  status: "ready" | "needs_decision" | "blocked";
+  decision: { id: string; options: { value: string; label: string }[]; choice: string } | null;
+  note: string;
+  reviewed: boolean;
+  origin: "system" | "user";
+  edited: boolean;
+}
+
+export interface Guide {
+  stages: { key: string; title: string }[];
+  steps: GuideStep[];
+  summary: { n_steps: number; by_evidence: Record<string, number>; needs_decision: number; blocked: number; reviewed: number };
+  blockers: { step_id: string; title: string; instructions: string }[];
+  version: number;
+  created_at?: string;
+}
+
+export interface Target {
+  id: string;
+  kind: "table" | "figure";
+  label: string;
+  title: string;
+  page: number;
+  note: string;
+  classification: "regression" | "descriptive" | "figure" | "unknown";
+  n_reported_values: number;
+  supported: boolean;
+  support_note: string;
+  table?: { columns: string[]; rows: { label: string; kind: string; values: { raw: string }[]; se?: { raw: string }[] }[] };
+}
+
+export interface PaperState {
+  project: Project;
+  files: FileRec[];
+  materials: { data: any; code: any[]; codebook: any; has_data: boolean };
+  document: null | {
+    file_id: string; file_name: string; title: string; n_pages: number; truncated: boolean;
+    sections: { id: string; title: string; number: string | null; level: number; page_start: number; page_end: number }[];
+    captions: { id: string; kind: string; label: string; title: string; page: number }[];
+  };
+  walkthrough: Walkthrough | null;
+  guide: Guide | null;
+  targets: Target[];
+  data_profile: null | { overview: any; file_id: string; columns: { name: string; kind: string; pct_missing: number; n_unique: number }[] };
+  plans: PlanRec[];
+  runs: RunLite[];
+  provider: ProviderInfo;
+}
+
+export interface ColumnProfile {
+  name: string;
+  kind: string;
+  dtype: string;
+  n_missing: number;
+  pct_missing: number;
+  n_blank_strings: number;
+  n_unique: number;
+  examples: string[];
+  roles: string[];
+  notes: Record<string, unknown>;
+  stats?: {
+    mean: number; std: number; min: number; p5: number; q1: number; median: number; q3: number; p95: number; max: number;
+    skew: number | null; n_zero: number; n_negative: number; is_integer: boolean;
+    outliers: { rule: string; count: number; examples: number[] };
+    histogram: { counts: number[]; edges: number[]; clipped_to_percentiles: boolean };
+    sentinel_values: { value: number; count: number }[];
+  };
+  categories?: { top_values: { value: string; count: number }[]; other_count: number; n_categories: number;
+    inconsistent_variants: { normalized: string; forms: string[]; count: number }[]; rare_categories: number };
+  dates?: { min: string; max: string; n_unique: number; span_days: number; suggested_period: string };
+}
+
+export interface Profile {
+  overview: {
+    n_rows: number; n_columns: number; n_complete_rows: number; n_duplicate_rows: number;
+    duplicate_identifiers: Record<string, number>; memory_mb: number;
+    structure: { type: string; unit_column: string | null; time_column: string | null };
+    kinds: Record<string, number>;
+  };
+  read_info: { format: string; encoding?: string; delimiter?: string; sheets?: string[]; sheet?: string; warnings: string[] };
+  columns: ColumnProfile[];
+  warnings: { severity: "critical" | "warning" | "info"; message: string; why: string; suggestion: string; column: string | null }[];
+  correlations: { a: string; b: string; r: number; n: number }[];
+  preview: { columns: string[]; head: Record<string, unknown>[]; sample: Record<string, unknown>[]; sample_note: string };
+  file_id: string;
+  file_name: string;
+  sandbox?: SandboxInfo;
+}
+
+export interface Assessment {
+  id: string;
+  question: string;
+  intent: string;
+  causal_language: boolean;
+  columns_mentioned: string[];
+  answerable: "yes" | "partial" | "no";
+  reasons: { level: "critical" | "warning" | "info"; text: string }[];
+  warnings: string[];
+  result_type: string | null;
+  reframed_question: string | null;
+  narrower_question: string | null;
+  method: string | null;
+  method_label: string | null;
+  rationale: string | null;
+  variables: Record<string, any>;
+  improvements: string[];
+  assumptions: string[];
+  limitations: string[];
+  mapping_source: string;
+  plan_id?: string;
+  provider?: { name?: string; model?: string };
+  created_at?: string;
+}
+
+export interface MethodInfo {
+  key: string; label: string; result_type: string; when: string; assumptions: string[]; limitations: string[];
+}
+
+export interface DatasetState {
+  project: Project;
+  files: FileRec[];
+  data_file: { file_id: string; name: string; sha256: string; version: number; size_bytes: number } | null;
+  profile: Profile | null;
+  profile_version: number | null;
+  suggestions: { question: string; method: string; why: string }[];
+  assessments: Assessment[];
+  plans: PlanRec[];
+  runs: RunLite[];
+  methods: MethodInfo[];
+  provider: ProviderInfo;
+}
+
+export interface Workspace {
+  projects: Project[];
+  runs: RunLite[];
+  plans: (Omit<PlanRec, "data"> & { project_title: string; project_kind: Kind; method?: string })[];
+  files: FileRec[];
+  attention: {
+    severity: "error" | "warning" | "info"; kind: string; project_id: string; project_title: string;
+    project_kind: Kind; run_id?: string; plan_id?: string; title: string; message?: string; hint?: string;
+  }[];
+}

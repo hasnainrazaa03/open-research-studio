@@ -1,0 +1,132 @@
+import { useState } from "react";
+import { Chart, Sparkbars } from "../../components/charts/Charts";
+import { DataTable } from "../../components/DataTable";
+import { Callout, Drawer, fmtNum } from "../../components/ui";
+import type { ColumnProfile, Profile } from "../../types";
+
+const KIND_HELP: Record<string, string> = {
+  numeric: "Numbers", binary: "Two values (yes/no, 0/1)", categorical: "Categories", identifier: "Identifier (unique codes)",
+  datetime: "Dates", year: "Year", text: "Free text", empty: "Empty",
+};
+const ROLE_LABEL: Record<string, string> = { identifier: "ID", time: "Time", group: "Grouping", possible_target: "Possible outcome" };
+
+function ColumnDrawer({ col, onClose }: { col: ColumnProfile; onClose: () => void }) {
+  const st = col.stats;
+  const cats = col.categories;
+  return (
+    <Drawer title={<span className="mono">{col.name}</span>} subtitle={`${KIND_HELP[col.kind] ?? col.kind} · stored as ${col.dtype}`} onClose={onClose}>
+      <div className="stack loose">
+        <div className="grid-3">
+          <div className="metric"><div className="k">Missing</div><div className="v">{col.pct_missing}%</div><div className="d">{col.n_missing.toLocaleString()} rows</div></div>
+          <div className="metric"><div className="k">Distinct values</div><div className="v">{col.n_unique.toLocaleString()}</div></div>
+          <div className="metric"><div className="k">Inferred role</div><div className="v" style={{ fontSize: 15 }}>{col.roles.map((r) => ROLE_LABEL[r] ?? r).join(", ") || "—"}</div></div>
+        </div>
+        {col.notes?.numbers_stored_as_text ? <Callout tone="warn">Numbers are stored as text here (e.g. with thousands separators). Analyses convert them; values that cannot be converted become missing.</Callout> : null}
+        {!!st?.sentinel_values?.length && <Callout tone="bad" title="Possible missing-data codes">{st.sentinel_values.map((s) => `${s.value} appears ${s.count} times`).join("; ")}. Check the codebook; analysis plans treat these as missing by default.</Callout>}
+        {st && (
+          <>
+            <Chart spec={{ type: "histogram", id: "h", title: `Distribution of ${col.name}`, x_label: col.name, y_label: "Rows",
+              note: st.histogram.clipped_to_percentiles ? "Range clipped to the 0.5–99.5th percentiles; extreme values are counted in the edge bins" : undefined,
+              data: st.histogram.counts.map((c, i) => ({ x0: st.histogram.edges[i], x1: st.histogram.edges[i + 1], count: c })) }} />
+            <div className="table-wrap"><table className="table compact"><tbody>
+              {([["Mean", st.mean], ["Std. deviation", st.std], ["Minimum", st.min], ["5th percentile", st.p5], ["25th percentile", st.q1], ["Median", st.median], ["75th percentile", st.q3], ["95th percentile", st.p95], ["Maximum", st.max], ["Skewness", st.skew], ["Zeros", st.n_zero], ["Negative values", st.n_negative]] as [string, number | null][]).map(([k, v]) =>
+                <tr key={k}><td>{k}</td><td className="num">{fmtNum(v, 4)}</td></tr>)}
+            </tbody></table></div>
+            <div className="small muted"><strong>Extreme values</strong> ({st.outliers.rule}): {st.outliers.count.toLocaleString()}{st.outliers.examples.length ? ` — e.g. ${st.outliers.examples.slice(0, 6).map((x) => fmtNum(x)).join(", ")}` : ""}</div>
+          </>
+        )}
+        {cats && (
+          <>
+            <Chart spec={{ type: "bar", id: "c", title: `Most common values of ${col.name}`, x_label: col.name, y_label: "Rows", data: cats.top_values.map((t) => ({ group: t.value, value: t.count })) }} />
+            <div className="small muted">{cats.n_categories} categories{cats.other_count ? `; ${cats.other_count.toLocaleString()} rows in other categories` : ""}{cats.rare_categories ? `; ${cats.rare_categories} categories with fewer than 5 rows` : ""}.</div>
+            {!!cats.inconsistent_variants.length && <Callout tone="warn" title="Inconsistent spellings">{cats.inconsistent_variants.map((v) => v.forms.map((f) => `“${f}”`).join(" / ")).join("; ")}</Callout>}
+          </>
+        )}
+        {col.dates && <div className="small">Dates from <strong>{col.dates.min?.slice(0, 10)}</strong> to <strong>{col.dates.max?.slice(0, 10)}</strong> ({col.dates.n_unique} distinct; suggested period: {col.dates.suggested_period}).</div>}
+        <div className="small"><span className="muted">Examples:</span> {col.examples.map((e) => <code key={e} style={{ marginRight: 6 }}>{e}</code>)}</div>
+      </div>
+    </Drawer>
+  );
+}
+
+export function ProfileView({ profile }: { profile: Profile }) {
+  const [col, setCol] = useState<ColumnProfile | null>(null);
+  const o = profile.overview;
+  const sev = { critical: "bad", warning: "warn", info: "info" } as const;
+  return (
+    <div className="stack loose">
+      <div className="grid-4">
+        <div className="card stat-tile"><div className="k">Rows</div><div className="v">{o.n_rows.toLocaleString()}</div><div className="s">{o.n_complete_rows.toLocaleString()} complete ({Math.round((100 * o.n_complete_rows) / Math.max(1, o.n_rows))}%)</div></div>
+        <div className="card stat-tile"><div className="k">Columns</div><div className="v">{o.n_columns}</div><div className="s">{Object.entries(o.kinds).map(([k, v]) => `${v} ${k}`).join(" · ")}</div></div>
+        <div className="card stat-tile"><div className="k">Duplicate rows</div><div className="v" style={{ color: o.n_duplicate_rows ? "var(--warn)" : undefined }}>{o.n_duplicate_rows.toLocaleString()}</div><div className="s">identical in every column</div></div>
+        <div className="card stat-tile"><div className="k">Structure</div><div className="v" style={{ fontSize: 18, marginTop: 6 }}>{o.structure.type === "panel" ? "Panel" : "Cross-section"}</div>
+          <div className="s">{o.structure.type === "panel" ? `${o.structure.unit_column} × ${o.structure.time_column}` : o.structure.time_column ? `time column: ${o.structure.time_column}` : "one row per unit (assumed)"}</div></div>
+      </div>
+
+      <div className="card">
+        <div className="card-head"><h3>Data-quality checks</h3><span className="small subtle">{profile.warnings.length} finding{profile.warnings.length === 1 ? "" : "s"}</span></div>
+        <div className="card-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
+          {profile.warnings.length === 0 ? <div className="small muted" style={{ padding: "10px 0" }}>No data-quality problems were detected. Still review the columns below.</div> : profile.warnings.map((w, i) => (
+            <div key={i} className="warn-item">
+              <span className={`badge ${sev[w.severity]}`} style={{ minWidth: 70, justifyContent: "center" }}>{w.severity === "critical" ? "Important" : w.severity === "warning" ? "Warning" : "Note"}</span>
+              <div className="grow">
+                <div style={{ fontWeight: 560 }}>{w.message}</div>
+                <div className="small muted">{w.why}{w.suggestion ? ` ${w.suggestion}` : ""}</div>
+              </div>
+              {w.column && <button className="btn xs" onClick={() => setCol(profile.columns.find((c) => c.name === w.column) ?? null)}>Inspect</button>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="stack tight">
+        <div className="row between"><h3>Columns</h3><span className="small subtle">Click a column for its distribution and details. Types are inferred — check them.</span></div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Column</th><th>Type</th><th>Role</th><th>Missing</th><th className="num">Distinct</th><th>Distribution / top values</th><th className="num">Median / mode</th></tr></thead>
+            <tbody>
+              {profile.columns.map((c) => (
+                <tr key={c.name} className="col-row clickable" onClick={() => setCol(c)}>
+                  <td className="mono" style={{ fontWeight: 600 }}>{c.name}</td>
+                  <td><span className="kind-tag" title={KIND_HELP[c.kind]}>{c.kind}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
+                  <td>{c.roles.map((r) => <span key={r} className="badge sq" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
+                  <td className="nowrap"><span className="miss-bar"><span style={{ width: `${Math.min(100, c.pct_missing)}%` }} /></span><span className="num small">{c.pct_missing}%</span></td>
+                  <td className="num">{c.n_unique.toLocaleString()}</td>
+                  <td>{c.stats ? <Sparkbars counts={c.stats.histogram.counts} /> : c.categories ? <span className="small muted">{c.categories.top_values.slice(0, 3).map((t) => `${t.value} (${t.count})`).join(", ")}</span> : <span className="small subtle">{c.examples.slice(0, 2).join(", ")}</span>}</td>
+                  <td className="num small">{c.stats ? fmtNum(c.stats.median, 3) : c.categories?.top_values[0]?.value ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {profile.correlations.length > 0 && (
+        <div className="small muted">Strongest pairwise correlations (quick scan, not an analysis): {profile.correlations.slice(0, 4).map((p) => `${p.a} × ${p.b} r = ${p.r.toFixed(2)}`).join(" · ")}</div>
+      )}
+      {col && <ColumnDrawer col={col} onClose={() => setCol(null)} />}
+    </div>
+  );
+}
+
+export function RawDataView({ profile }: { profile: Profile }) {
+  const [which, setWhich] = useState<"head" | "sample">("head");
+  const rows = profile.preview[which];
+  const cols = ["_row", ...profile.preview.columns];
+  const ri = profile.read_info;
+  return (
+    <div className="stack">
+      <div className="row between wrap">
+        <div className="chips">
+          <button className={`chip-toggle${which === "head" ? " on" : ""}`} onClick={() => setWhich("head")}>First {profile.preview.head.length} rows</button>
+          <button className={`chip-toggle${which === "sample" ? " on" : ""}`} onClick={() => setWhich("sample")}>Random sample ({profile.preview.sample.length})</button>
+        </div>
+        <div className="small subtle">
+          {ri.format.toUpperCase()}{ri.encoding ? ` · ${ri.encoding}` : ""}{ri.delimiter ? ` · delimiter “${ri.delimiter === "\t" ? "tab" : ri.delimiter}”` : ""}{ri.sheet ? ` · sheet “${ri.sheet}”` : ""}
+          {" · "}<a href={`/api/files/${profile.file_id}/content`}>Download original</a>
+        </div>
+      </div>
+      <Callout tone="neutral" icon="eye"><span className="small">Values exactly as read from the file, before any cleaning. {which === "sample" ? profile.preview.sample_note : ""} Missing cells are shown as <em>missing</em>.</span></Callout>
+      <DataTable columns={cols} rows={rows.map((r) => cols.map((c) => (r as Record<string, unknown>)[c]))} maxHeight={560} pageSize={25} compact rowLabel="Rows" />
+    </div>
+  );
+}

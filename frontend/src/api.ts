@@ -1,0 +1,73 @@
+// Thin API client. All requests go to the same origin (/api), proxied by Vite in development.
+
+export class ApiError extends Error {
+  status: number;
+  hint: string;
+  errors: string[];
+  constructor(status: number, message: string, hint = "", errors: string[] = []) {
+    super(message);
+    this.status = status;
+    this.hint = hint;
+    this.errors = errors;
+  }
+}
+
+async function handle<T>(res: Response): Promise<T> {
+  if (res.ok) {
+    const ct = res.headers.get("content-type") ?? "";
+    return (ct.includes("application/json") ? res.json() : res.text()) as Promise<T>;
+  }
+  let message = `Request failed (${res.status})`;
+  let hint = "";
+  let errors: string[] = [];
+  try {
+    const body = await res.json();
+    const e = body?.error ?? body?.detail ?? body;
+    if (typeof e === "string") message = e;
+    else if (e) {
+      if (typeof e.message === "string") message = e.message;
+      else if (e.message && typeof e.message === "object") {
+        message = e.message.message ?? message;
+        hint = e.message.hint ?? "";
+      }
+      hint = e.hint ?? hint;
+      errors = Array.isArray(e.errors) ? e.errors : [];
+      if (Array.isArray(e) && e[0]?.msg) message = e.map((x: { msg: string }) => x.msg).join("; ");
+    }
+  } catch {
+    /* non-JSON error body */
+  }
+  if (res.status === 0 || res.status >= 502) hint ||= "The server may not be running. Start it with `make dev`.";
+  throw new ApiError(res.status, message, hint, errors);
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body instanceof FormData || body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Cannot reach the server.", "Check that the backend is running (make dev), then retry.");
+  }
+  return handle<T>(res);
+}
+
+export const api = {
+  get: <T,>(path: string) => request<T>("GET", path),
+  post: <T,>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
+  patch: <T,>(path: string, body: unknown) => request<T>("PATCH", path, body),
+  del: <T,>(path: string) => request<T>("DELETE", path),
+  upload: <T,>(projectId: string, role: string, file: File, process = true) => {
+    const fd = new FormData();
+    fd.append("role", role);
+    fd.append("process", String(process));
+    fd.append("file", file);
+    return request<T>("POST", `/api/projects/${projectId}/files`, fd);
+  },
+};
+
+export const fileUrl = (fileId: string, page?: number) => `/api/files/${fileId}/content${page ? `#page=${page}` : ""}`;

@@ -1,0 +1,105 @@
+"""Application settings, read from environment variables (and an optional .env file).
+
+Nothing in this module is ever sent to the browser except the fields exposed by
+``public_settings()``. API keys stay server-side.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_DIR.parent
+
+
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader: KEY=VALUE lines, never overrides real environment."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv(REPO_ROOT / ".env")
+
+
+def _bool(name: str, default: bool) -> bool:
+    val = os.environ.get(name)
+    if val is None:
+        return default
+    return val.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = field(default_factory=lambda: os.environ.get("ORS_APP_NAME", "Open Research Studio"))
+    data_dir: Path = field(
+        default_factory=lambda: Path(os.environ.get("ORS_DATA_DIR", str(REPO_ROOT / "data"))).resolve()
+    )
+    max_upload_mb: int = field(default_factory=lambda: _int("ORS_MAX_UPLOAD_MB", 50))
+    max_columns: int = field(default_factory=lambda: _int("ORS_MAX_COLUMNS", 300))
+    max_rows: int = field(default_factory=lambda: _int("ORS_MAX_ROWS", 1_000_000))
+    max_pdf_pages: int = field(default_factory=lambda: _int("ORS_MAX_PDF_PAGES", 80))
+
+    # Language model provider: "mock" (offline, deterministic) or "anthropic".
+    llm_provider: str = field(default_factory=lambda: os.environ.get("ORS_LLM_PROVIDER", "mock").lower())
+    anthropic_model: str = field(default_factory=lambda: os.environ.get("ORS_ANTHROPIC_MODEL", "claude-opus-5-5"))
+    anthropic_effort: str = field(default_factory=lambda: os.environ.get("ORS_ANTHROPIC_EFFORT", "medium"))
+    # Server-side refusal fallback ("default" or "off").
+    anthropic_fallbacks: str = field(default_factory=lambda: os.environ.get("ORS_ANTHROPIC_FALLBACKS", "default"))
+
+    # Execution sandbox: auto | docker | macos | process | demo
+    sandbox: str = field(default_factory=lambda: os.environ.get("ORS_SANDBOX", "auto").lower())
+    docker_image: str = field(default_factory=lambda: os.environ.get("ORS_DOCKER_IMAGE", "ors-worker:latest"))
+    run_timeout_s: int = field(default_factory=lambda: _int("ORS_RUN_TIMEOUT_S", 180))
+    run_memory_mb: int = field(default_factory=lambda: _int("ORS_RUN_MEMORY_MB", 2048))
+    run_cpu_s: int = field(default_factory=lambda: _int("ORS_RUN_CPU_S", 240))
+    max_parallel_runs: int = field(default_factory=lambda: _int("ORS_MAX_PARALLEL_RUNS", 2))
+
+    seed_samples: bool = field(default_factory=lambda: _bool("ORS_SEED_SAMPLES", True))
+    cors_origins: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            o.strip()
+            for o in os.environ.get("ORS_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+            if o.strip()
+        )
+    )
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "studio.db"
+
+    @property
+    def projects_dir(self) -> Path:
+        return self.data_dir / "projects"
+
+    @property
+    def jobs_dir(self) -> Path:
+        return self.data_dir / "jobs"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+
+settings = Settings()
+
+
+def ensure_dirs() -> None:
+    for d in (settings.data_dir, settings.projects_dir, settings.jobs_dir):
+        d.mkdir(parents=True, exist_ok=True)

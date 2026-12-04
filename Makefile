@@ -1,0 +1,32 @@
+# Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
+.PHONY: setup setup-anthropic dev run build test samples worker-image clean-data
+
+setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
+	cd backend && uv sync
+	cd frontend && npm install
+	@test -f .env || cp .env.example .env
+
+setup-anthropic:  ## Also install the optional Anthropic SDK
+	cd backend && uv sync --extra anthropic
+
+dev:              ## API on :8000 (auto-reload) + web app on :5173
+	./scripts/dev.sh
+
+build:            ## Build the web app into frontend/dist
+	cd frontend && npm run build
+
+run: build        ## Single process: API + built web app on http://127.0.0.1:8000
+	cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+test:             ## Backend tests + frontend type-check
+	cd backend && .venv/bin/python -m pytest -q
+	cd frontend && npx tsc -b
+
+samples:          ## Regenerate the bundled sample paper/data (already committed)
+	cd backend && .venv/bin/python scripts/make_samples.py
+
+worker-image:     ## Build the Docker image used for container isolation (optional)
+	docker build -t ors-worker:latest worker/
+
+clean-data:       ## Delete ALL local projects, files and runs (./data)
+	rm -rf data

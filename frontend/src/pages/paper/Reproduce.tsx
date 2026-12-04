@@ -1,0 +1,300 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../../api";
+import { EvidenceBadge, SourceChip, Sources } from "../../components/Evidence";
+import { Icon } from "../../components/Icon";
+import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
+import { StatusBadge, VerdictBadge } from "../../components/RunView";
+import { Callout, ErrorBox, Loading, Spinner } from "../../components/ui";
+import { useAsyncAction, useHealth, useResource } from "../../hooks";
+import type { Evidence, PaperState, PlanRec, Target } from "../../types";
+
+function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean }) {
+  const runs = state.runs.filter((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id === t.id);
+  const best = runs.find((r) => r.verdict === "matched") ?? runs[0];
+  const hasPy = state.materials.code.some((c) => c?.name?.toLowerCase().endsWith(".py"));
+  const rows = t.table?.rows.slice(0, 6) ?? [];
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div className="row wrap" style={{ gap: 8 }}>
+          <h3>{t.label}</h3>
+          <span className="badge">{t.classification === "regression" ? "Regression table" : t.classification === "descriptive" ? "Descriptive table" : t.classification === "figure" ? "Figure" : "Unrecognized layout"}</span>
+          {t.n_reported_values > 0 && <span className="badge info">{t.n_reported_values} reported values</span>}
+        </div>
+        {best && <span className="row" style={{ gap: 4 }}><StatusBadge run={best} /><VerdictBadge verdict={best.verdict} /></span>}
+      </div>
+      <div className="card-body stack">
+        <div className="quote">{t.title}</div>
+        <div className="row"><SourceChip source={{ kind: "paper", page: t.page, quote: `${t.label}. ${t.title}`.slice(0, 120), section: "" }} /></div>
+        {rows.length > 0 && (
+          <div className="table-wrap"><table className="table compact">
+            <thead><tr><th>Row (as printed)</th>{t.table!.columns.map((c) => <th key={c} className="num">{c}</th>)}</tr></thead>
+            <tbody>{rows.map((r, i) => (
+              <tr key={i}><td>{r.label}</td>{t.table!.columns.map((_, j) => <td key={j} className="num">{r.values[j]?.raw ?? ""}{r.se?.[j] ? <div className="tiny subtle">{r.se[j].raw}</div> : null}</td>)}</tr>
+            ))}</tbody>
+          </table></div>
+        )}
+        <div className="small muted">{t.support_note}</div>
+        <div className="row wrap">
+          <button className="btn paper" disabled={!t.supported || busy} onClick={() => onPlan("template")}><Icon name="target" size={15} />Plan reproduction</button>
+          {hasPy && <button className="btn" disabled={busy} onClick={() => onPlan("authors_code")} title="Runs the authors' script; requires Docker"><Icon name="code" size={15} />Use the authors' code</button>}
+          {runs.length > 0 && <span className="small subtle">{runs.length} previous run{runs.length > 1 ? "s" : ""}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function cols(state: PaperState) {
+  return state.data_profile?.columns.map((c) => c.name) ?? [];
+}
+
+function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanRec; state: PaperState; onChanged: (p: PlanRec) => void; onBack: () => void }) {
+  const [plan, setPlan] = useState(initial);
+  const [data, setData] = useState<any>(structuredClone(initial.data));
+  const [dirty, setDirty] = useState(false);
+  const health = useHealth();
+  useEffect(() => { setPlan(initial); setData(structuredClone(initial.data)); setDirty(false); }, [initial]);
+  const change = (fn: (d: any) => void) => { const d = structuredClone(data); fn(d); setData(d); setDirty(true); };
+  const columns = cols(state);
+  const a = data.analysis ?? {};
+  const sample = data.sample ?? {};
+  const authors = data.approach === "authors_code";
+  const save = async () => {
+    const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data });
+    setDirty(false);
+    onChanged(p);
+    return p;
+  };
+  const keys = useMemo(() => {
+    const out: string[] = ["n:sample"];
+    if (a.type === "regression") for (const m of a.models ?? []) {
+      out.push(`n:${m.name}`, `r2:${m.name}`);
+      for (const t of m.terms ?? []) out.push(`coef:${m.name}:${t}`, `se:${m.name}:${t}`);
+    }
+    return out;
+  }, [a]);
+
+  return (
+    <div className="stack">
+      <div className="row between wrap">
+        <button className="btn sm ghost" onClick={onBack}>← All results</button>
+        <PlanStatus plan={plan} />
+      </div>
+      <div className="card">
+        <div className="plan-section">
+          <div className="row between wrap"><h2>{plan.title}</h2><span className="small subtle">Plan {plan.id}</span></div>
+          <p className="muted" style={{ marginTop: 6 }}>{data.scope_statement}</p>
+          <dl className="kv" style={{ marginTop: 10 }}>
+            <dt>Result</dt><dd>{data.target.label}: {data.target.title} <SourceChip source={{ kind: "paper", page: data.target.page, quote: data.target.title, section: "" }} /></dd>
+            <dt>Approach</dt><dd>{authors ? <>Run the authors' code <span className="small muted">— executes only in a Docker container ({health?.sandbox.uploaded.backend ? "available" : "not available here: the run will be recorded as not executed"}).</span></>
+              : <>Rebuild the analysis from the paper's description <span className="small muted">— code generated from vetted templates, run in the {health?.sandbox.template.backend ? health.sandbox.backends[health.sandbox.template.backend].label : "sandbox"}.</span></>}</dd>
+            <dt>Data</dt><dd>{data.materials?.data ? <>{data.materials.data.name} <span className="tiny subtle mono">sha256 {data.materials.data.sha256?.slice(0, 12)}…</span></> : <span className="badge bad">No dataset attached</span>}</dd>
+            <dt>Code</dt><dd>{data.materials?.code?.length ? data.materials.code.map((c: any) => c.name).join(", ") : <span className="subtle">none supplied</span>}</dd>
+          </dl>
+          {!!data.blockers?.length && <div style={{ marginTop: 10 }}><Callout tone="bad" title="Blocked">{data.blockers.join(" ")}</Callout></div>}
+          {!!data.notes?.length && <div style={{ marginTop: 10 }}><Callout tone="info">{data.notes.join(" ")}</Callout></div>}
+        </div>
+
+        {authors ? (
+          <div className="plan-section">
+            <h3>Authors' code</h3>
+            <div className="field" style={{ maxWidth: 420 }}><label>Script to run</label>
+              <select className="select" value={data.authors_code?.file_id ?? ""} onChange={(e) => change((d) => {
+                const c = d.materials.code.find((x: any) => x.file_id === e.target.value);
+                d.authors_code = { file_id: c?.file_id, entry_name: c?.name, entrypoint: c?.name };
+              })}>{data.materials.code.map((c: any) => <option key={c.file_id} value={c.file_id}>{c.name}</option>)}</select></div>
+            <p className="small muted" style={{ marginTop: 8 }}>The script runs with the dataset path as its first argument, no network access and read-only inputs. Its printed output is shown in the logs; it is not compared with the paper automatically.</p>
+          </div>
+        ) : (
+          <>
+            <div className="plan-section">
+              <h3>1. Construct the analytic sample</h3>
+              <div className="stack tight">
+                {(sample.filters ?? []).map((f: any, i: number) => (
+                  <div key={f.id} className="row wrap" style={{ gap: 8 }}>
+                    <EvidenceBadge ev={f.evidence} compact />
+                    <span>Keep rows where</span>
+                    <select className="select" style={{ width: 170 }} value={f.column} onChange={(e) => change((d) => { d.sample.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>
+                    <span>is between</span>
+                    <input className="input" style={{ width: 80 }} type="number" value={f.value[0]} onChange={(e) => change((d) => { d.sample.filters[i].value[0] = Number(e.target.value); })} />
+                    <span>and</span>
+                    <input className="input" style={{ width: 80 }} type="number" value={f.value[1]} onChange={(e) => change((d) => { d.sample.filters[i].value[1] = Number(e.target.value); })} />
+                    <Sources sources={f.sources} max={1} />
+                    <button className="icon-btn" aria-label="Remove filter" onClick={() => change((d) => { d.sample.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
+                  </div>
+                ))}
+                <div><button className="btn xs" onClick={() => change((d) => { d.sample.filters.push({ id: `f${Date.now()}`, column: columns[0], op: "between", value: [0, 100], description: "Filter added by reviewer", evidence: "user", sources: [] }); })}><Icon name="plus" size={12} />Add filter</button></div>
+                <label className="checkbox"><input type="checkbox" checked={sample.dropna?.enabled ?? true} onChange={(e) => change((d) => { d.sample.dropna.enabled = e.target.checked; })} />
+                  {sample.dropna?.description} <EvidenceBadge ev={sample.dropna?.evidence ?? "inferred"} compact /><Sources sources={sample.dropna?.sources} max={1} /></label>
+                {(sample.transforms ?? []).map((t: any) => (
+                  <div key={t.id} className="row wrap" style={{ gap: 8 }}><EvidenceBadge ev={t.evidence} compact /><span>{t.description} → <code>{t.new_column}</code></span><Sources sources={t.sources} max={1} /></div>
+                ))}
+              </div>
+            </div>
+
+            {(sample.decisions ?? []).length > 0 && (
+              <div className="plan-section">
+                <h3>2. Researcher decisions</h3>
+                <p className="small muted" style={{ marginBottom: 10 }}>Choices the paper does not settle on its own. Each shows where the current choice comes from. Changing one marks it as your decision.</p>
+                {sample.decisions.map((dcs: any, i: number) => (
+                  <div key={dcs.id} className="decision">
+                    <div className="row between wrap"><strong>{dcs.question}</strong><EvidenceBadge ev={dcs.evidence as Evidence} compact /></div>
+                    <div className="row wrap" style={{ gap: 14, margin: "8px 0" }}>
+                      {dcs.options.map((o: any) => (
+                        <label key={o.value} className="checkbox"><input type="radio" name={dcs.id} checked={dcs.choice === o.value}
+                          onChange={() => change((d) => { d.sample.decisions[i].choice = o.value; })} />{o.label}</label>
+                      ))}
+                    </div>
+                    <div className="small muted">{dcs.rationale}</div>
+                    {!!dcs.sources?.length && <div className="row wrap" style={{ gap: 6, marginTop: 6 }}><Sources sources={dcs.sources} max={2} /></div>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="plan-section">
+              <h3>3. {a.type === "regression" ? "Models" : "Summary statistics"}</h3>
+              {a.type === "regression" && (
+                <div className="stack">
+                  <div className="row wrap" style={{ gap: 12 }}>
+                    <div className="field" style={{ width: 220 }}><label>Outcome <EvidenceBadge ev={a.outcome_evidence ?? "inferred"} compact /></label>
+                      <select className="select" value={a.outcome ?? ""} onChange={(e) => change((d) => { d.analysis.outcome = e.target.value; })}>
+                        <option value="">Choose…</option>{columns.map((c) => <option key={c}>{c}</option>)}</select></div>
+                    <div className="field" style={{ width: 220 }}><label>Estimator</label>
+                      <select className="select" value={a.model} onChange={(e) => change((d) => { d.analysis.model = e.target.value; })}>
+                        <option value="ols">OLS (linear / linear probability)</option><option value="logit">Logistic regression</option></select></div>
+                  </div>
+                  {(a.models ?? []).map((m: any, mi: number) => (
+                    <div key={mi} className="panel-sunken stack tight">
+                      <div className="row between"><strong>Model {m.name}</strong><span className="small muted">{m.description}</span></div>
+                      <div className="chips">
+                        {columns.filter((c) => c !== a.outcome).map((c) => {
+                          const on = m.terms.includes(c);
+                          return <button key={c} className={`chip-toggle${on ? " on" : ""}`} onClick={() => change((d) => {
+                            const mm = d.analysis.models[mi];
+                            mm.terms = on ? mm.terms.filter((x: string) => x !== c) : [...mm.terms, c];
+                            mm.squared = (mm.squared ?? []).filter((x: string) => mm.terms.includes(x));
+                            mm.categorical = (mm.categorical ?? []).filter((x: string) => mm.terms.includes(x));
+                          })}>{c}{m.categorical?.includes(c) ? " (categories)" : ""}{m.squared?.includes(c) ? " + squared" : ""}</button>;
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  <div className="small muted">Key variable(s) from the table: {(a.key_terms ?? []).map((k: any) => `${k.row_label} → ${k.variable}`).join("; ") || "none matched"}. Controls come from <Sources sources={a.controls_source} max={1} /></div>
+                </div>
+              )}
+              {a.type === "group_summary" && (
+                <div className="stack">
+                  <div className="field" style={{ width: 240 }}><label>Group columns by</label>
+                    <select className="select" value={a.group ?? ""} onChange={(e) => change((d) => { d.analysis.group = e.target.value; })}>
+                      <option value="">Choose…</option>{columns.map((c) => <option key={c}>{c}</option>)}</select></div>
+                  <div className="table-wrap"><table className="table compact">
+                    <thead><tr><th>Row in the paper</th><th>Statistic</th><th>Variable</th><th>Category</th></tr></thead>
+                    <tbody>{(a.rows ?? []).map((r: any, i: number) => (
+                      <tr key={i}><td>{r.label}</td>
+                        <td><select className="select" style={{ height: 28 }} value={r.stat} onChange={(e) => change((d) => { d.analysis.rows[i].stat = e.target.value; })}>
+                          <option value="count">count</option><option value="mean">mean</option><option value="median">median</option><option value="pct">percent (mean × 100)</option></select></td>
+                        <td>{r.stat === "count" ? <span className="subtle">—</span> : <select className="select" style={{ height: 28 }} value={r.variable ?? ""} onChange={(e) => change((d) => { d.analysis.rows[i].variable = e.target.value; })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>}</td>
+                        <td className="small">{r.level ?? "—"}</td></tr>))}</tbody>
+                  </table></div>
+                </div>
+              )}
+            </div>
+
+            <div className="plan-section">
+              <h3>4. Compare with the paper</h3>
+              <p className="small muted" style={{ marginBottom: 10 }}>Reported values were read from the PDF text — check them against the paper. A value matches when the reproduced number is within the tolerance (by default: it rounds to the printed value).</p>
+              {(data.comparisons ?? []).length === 0 ? <Callout tone="warn">No reported values to compare. Without them the result will be marked “could not be checked”. Add values you read from the paper below.</Callout> : (
+                <div className="table-wrap"><table className="table compact">
+                  <thead><tr><th>Value</th><th>Output key</th><th className="num">Reported</th><th className="num">Tolerance (±)</th><th /></tr></thead>
+                  <tbody>{data.comparisons.map((c: any, i: number) => (
+                    <tr key={c.id}>
+                      <td><input className="input" style={{ height: 28 }} value={c.label} onChange={(e) => change((d) => { d.comparisons[i].label = e.target.value; })} /></td>
+                      <td><input className="input mono" style={{ height: 28, minWidth: 180 }} list="keys" value={c.key} onChange={(e) => change((d) => { d.comparisons[i].key = e.target.value; })} /></td>
+                      <td className="num"><input className="input" style={{ height: 28, width: 100, textAlign: "right" }} type="number" step="any" value={c.reported} onChange={(e) => change((d) => { d.comparisons[i].reported = e.target.value === "" ? null : Number(e.target.value); d.comparisons[i].reported_raw = e.target.value; })} /></td>
+                      <td className="num"><input className="input" style={{ height: 28, width: 90, textAlign: "right" }} type="number" step="any" value={c.tolerance?.value ?? 0} onChange={(e) => change((d) => { d.comparisons[i].tolerance = { type: "abs", value: Number(e.target.value), label: `±${e.target.value}` }; })} /></td>
+                      <td><button className="icon-btn" aria-label="Remove" onClick={() => change((d) => { d.comparisons.splice(i, 1); })}><Icon name="x" size={14} /></button></td>
+                    </tr>))}</tbody>
+                </table></div>
+              )}
+              <datalist id="keys">{keys.map((k) => <option key={k} value={k} />)}</datalist>
+              <div style={{ marginTop: 8 }}><button className="btn xs" onClick={() => change((d) => { d.comparisons = [...(d.comparisons ?? []), { id: `c${Date.now()}`, label: "New value", key: keys[0], kind: "value", reported: null, tolerance: { type: "abs", value: 0.001, label: "±0.001" }, evidence: "user" }]; })}><Icon name="plus" size={12} />Add a value to compare</button></div>
+            </div>
+          </>
+        )}
+
+        <div className="plan-section stack">
+          <Validation plan={plan} />
+          {dirty && <div className="small" style={{ color: "var(--warn)" }}>Save your changes to re-validate the plan and refresh the code preview.</div>}
+          <CodePreview plan={plan} label={authors ? "Authors' code (read-only)" : "Generated reproduction code"} />
+        </div>
+        <PlanActions plan={plan} dirty={dirty} onSave={save} onChanged={(p) => { setPlan(p); onChanged(p); }} runs={state.runs} tone="paper" />
+      </div>
+    </div>
+  );
+}
+
+export default function ReproduceTab({ state, reload, planId, setPlanId }: { state: PaperState; reload: () => Promise<void>; planId: string | null; setPlanId: (id: string | null) => void }) {
+  const create = useAsyncAction();
+  const plan = useResource<PlanRec>(planId ? `/api/plans/${planId}` : null);
+  const targetsChecked = new Set(state.runs.filter((r) => r.verdict && r.verdict !== "could_not_check")
+    .map((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id));
+  const matched = new Set(state.runs.filter((r) => r.verdict === "matched").map((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id));
+
+  if (planId) {
+    if (plan.error) return <ErrorBox error={plan.error} onRetry={plan.reload} />;
+    if (!plan.data) return <Loading label="Loading plan…" />;
+    return <ReproPlanEditor initial={plan.data} state={state} onBack={() => setPlanId(null)}
+      onChanged={(p) => { plan.setData(p); if (p.id !== planId) setPlanId(p.id); void reload(); }} />;
+  }
+  return (
+    <div className="stack loose">
+      <div className="card card-pad stack">
+        <div className="row between wrap">
+          <div><h2>Choose a result to reproduce</h2><div className="small muted">One result per plan. To cover more of the paper, reproduce each result as its own plan; runs are kept together in this project.</div></div>
+        </div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <span className="badge">{state.targets.length} results detected</span>
+          <span className="badge info">{targetsChecked.size} checked against the paper</span>
+          <span className="badge ok">{matched.size} matched</span>
+        </div>
+        <Callout tone="neutral" icon="info">
+          <span className="small">Coverage so far: {matched.size} of {state.targets.length} detected results matched. {matched.size < state.targets.length || state.targets.length === 0
+            ? "The paper as a whole has not been reproduced — only the results listed as matched have been checked."
+            : "All detected tables and figures matched; claims in the text and results not detected as tables or figures have not been checked."}</span>
+        </Callout>
+        {!state.materials.has_data && <Callout tone="warn" title="No dataset attached">Reproductions need the data the paper used. Add it under Materials; until then, plans can be drafted but not run.</Callout>}
+        <ErrorBox error={create.error} />
+      </div>
+      {state.targets.length === 0 && <Callout tone="warn">No tables or figures were detected in the PDF text. Automatic reproduction needs a table with printed values; the replication guide still lists the steps to follow manually.</Callout>}
+      <div className="stack">
+        {state.targets.map((t) => (
+          <TargetCard key={t.id} t={t} state={state} busy={create.busy}
+            onPlan={(approach) => create.run(async () => { const p = await api.post<PlanRec>(`/api/papers/${state.project.id}/plans`, { target_id: t.id, approach }); await reload(); setPlanId(p.id); })} />
+        ))}
+      </div>
+      {create.busy && <div className="row small"><Spinner />Drafting the plan from the paper, the data and the supplementary code…</div>}
+      {state.plans.length > 0 && (
+        <div className="stack tight">
+          <h3>Existing plans</h3>
+          <div className="table-wrap"><table className="table">
+            <thead><tr><th>Plan</th><th>Status</th><th>Latest run</th><th /></tr></thead>
+            <tbody>{state.plans.map((p) => {
+              const r = state.runs.find((x) => x.plan_id === p.id);
+              return (
+                <tr key={p.id}>
+                  <td><button className="linklike" style={{ fontSize: 13, fontWeight: 560, textDecoration: "none", color: "var(--ink)" }} onClick={() => setPlanId(p.id)}>{p.title}</button></td>
+                  <td><PlanStatus plan={p} /></td>
+                  <td>{r ? <Link to={`/runs/${r.id}`} className="row" style={{ gap: 4 }}><StatusBadge run={r} /><VerdictBadge verdict={r.verdict} /></Link> : <span className="subtle small">not run</span>}</td>
+                  <td><button className="btn xs" onClick={() => setPlanId(p.id)}>Open</button></td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        </div>
+      )}
+    </div>
+  );
+}

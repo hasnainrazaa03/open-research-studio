@@ -1,0 +1,62 @@
+"""Offering 2 orchestration: profile an uploaded dataset and manage question assessments."""
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ...config import settings
+from ...db import session_scope
+from ...models import Artifact, Plan, Project, Run, StoredFile
+from ..common import file_ref, latest_artifact, latest_file, save_artifact, set_processing
+from ..execution.runner import run_system_script
+from ..llm import provider_info
+from .methods import method_catalog
+from .questions import suggestions
+
+
+def process_dataset(project_id: str) -> None:
+    with session_scope() as db:
+        data = latest_file(db, project_id, "data")
+        if data is None:
+            set_processing(project_id, "error", "profile", {"message": "No dataset has been uploaded.",
+                                                            "hint": "Upload a CSV, Excel (.xlsx) or Parquet file."})
+            return
+        db.expunge(data)
+    set_processing(project_id, "running", "profile", detail="Reading and profiling the data in the sandbox")
+    res = run_system_script("profile_dataset.py", [data], {"path": f"inputs/{data.original_name}",
+                                                           "max_rows": settings.max_rows,
+                                                           "max_cols": settings.max_columns})
+    if not res["ok"]:
+        set_processing(project_id, "error", "profile", res["error"])
+        return
+    profile = {**res["result"], "file_id": data.id, "file_name": data.original_name, "sandbox": res["sandbox"]}
+    with session_scope() as db:
+        save_artifact(db, project_id, "data_profile", profile)
+    set_processing(project_id, "done", "complete", detail="Profile ready")
+
+
+def dataset_state(db: Session, project: Project) -> dict:
+    pid = project.id
+    files = list(db.scalars(select(StoredFile).where(StoredFile.project_id == pid)
+                            .order_by(StoredFile.created_at.desc())))
+    prof = latest_artifact(db, pid, "data_profile")
+    assessments = list(db.scalars(select(Artifact).where(Artifact.project_id == pid,
+                                                         Artifact.kind == "assessment")
+                                  .order_by(Artifact.version.desc()).limit(20)))
+    plans = list(db.scalars(select(Plan).where(Plan.project_id == pid).order_by(Plan.created_at.desc())))
+    runs = list(db.scalars(select(Run).where(Run.project_id == pid).order_by(Run.created_at.desc())))
+    data = latest_file(db, pid, "data")
+    return {
+        "project": project.to_dict(),
+        "files": [f.to_dict() for f in files],
+        "data_file": file_ref(data),
+        "profile": prof.data if prof else None,
+        "profile_version": prof.version if prof else None,
+        "suggestions": suggestions(prof.data) if prof else [],
+        "assessments": [{**a.data, "id": a.id, "version": a.version, "provider": a.provider,
+                         "created_at": a.to_dict()["created_at"]} for a in assessments],
+        "plans": [p.to_dict() for p in plans],
+        "runs": [r.to_dict(full=False) for r in runs],
+        "methods": method_catalog(),
+        "provider": provider_info(),
+    }

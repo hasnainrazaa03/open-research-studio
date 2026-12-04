@@ -1,0 +1,240 @@
+"""Exports: notebook, script, run summary, results, and zip bundles."""
+from __future__ import annotations
+
+import io
+import json
+import re
+import zipfile
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..models import Artifact, Plan, Project, Run, StoredFile, iso, utcnow
+from ..storage import file_path
+from .execution.runner import run_output_dir
+from .papers.guide import guide_markdown
+
+VERDICT_LABEL = {"matched": "Matched", "partial": "Partially matched", "not_matched": "Did not match",
+                 "could_not_check": "Could not be checked"}
+EVIDENCE_LABEL = {"stated": "Stated in the paper", "supplement": "Found in supplementary materials or code",
+                  "inferred": "Inferred by the system", "missing": "Missing or unclear"}
+
+
+def script_name(run: Run) -> str:
+    return "analysis.py" if run.kind == "analysis" else "reproduction.py"
+
+
+def notebook(run: Run) -> dict:
+    """Split the generated script on '# %%' markers into notebook cells."""
+    cells = []
+    intro = [f"# {run.title}\n", "\n",
+             f"Run `{run.id}` · status **{run.status}** · mode **{run.mode}** · "
+             f"sandbox: {run.sandbox.get('label', 'n/a')}\n", "\n",
+             "Exported from " + settings.app_name + ". Put the input files listed below in an `inputs/` folder next "
+             "to this notebook, then run all cells.\n", "\n"]
+    for i in run.inputs or []:
+        intro.append(f"- `{i['path']}` (sha256 `{i['sha256'][:16]}…`)\n")
+    cells.append({"cell_type": "markdown", "metadata": {}, "source": intro})
+    chunks = re.split(r"^# %%(.*)$", run.code, flags=re.M)
+    # chunks: [before, marker1, body1, marker2, body2, ...]
+    pairs = list(zip(chunks[1::2], chunks[2::2]))
+    for marker, body in pairs:
+        body = body.strip("\n")
+        if not body:
+            continue
+        if "[markdown]" in marker:
+            md = "\n".join(re.sub(r"^# ?", "", ln) for ln in body.splitlines())
+            cells.append({"cell_type": "markdown", "metadata": {}, "source": md.splitlines(keepends=True)})
+        else:
+            cells.append({"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+                          "source": body.splitlines(keepends=True)})
+    if run.code_origin == "uploaded":
+        cells = [cells[0], {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+                            "source": run.code.splitlines(keepends=True)}]
+    else:
+        cells.append({"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": [
+            "# Show the tables produced above\n",
+            "for t in RESULT['tables']:\n",
+            "    print(t['title'])\n",
+            "    display(pd.DataFrame(t['rows'], columns=t['columns']))\n"]})
+    return {"cells": cells, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3",
+                                                        "language": "python"},
+                                         "language_info": {"name": "python"}},
+            "nbformat": 4, "nbformat_minor": 5}
+
+
+def _md_table(columns: list, rows: list, limit: int = 40) -> str:
+    def cell(x):
+        if isinstance(x, float):
+            return f"{x:.4g}"
+        return str(x).replace("|", "\\|") if x is not None else ""
+
+    out = ["| " + " | ".join(str(c) for c in columns) + " |", "|" + "---|" * len(columns)]
+    for r in rows[:limit]:
+        out.append("| " + " | ".join(cell(x) for x in r) + " |")
+    if len(rows) > limit:
+        out.append(f"\n_{len(rows) - limit} more rows in the CSV export._")
+    return "\n".join(out)
+
+
+def run_summary(run: Run, project: Project) -> str:
+    L = [f"# Run summary — {run.title}", "",
+         f"- **Project:** {project.title}" + (" (sample project; simulated data)" if project.is_sample else ""),
+         f"- **Run ID:** {run.id}", f"- **Status:** {run.status}",
+         f"- **Mode:** {'Executed in sandbox' if run.mode == 'executed' else 'Not executed (demo)'}",
+         f"- **Sandbox:** {run.sandbox.get('label', 'n/a')} — {run.sandbox.get('description', '')}",
+         f"- **Code origin:** {run.code_origin}",
+         f"- **Started / finished:** {iso(run.started_at)} / {iso(run.finished_at)} ({run.duration_s or 0:.1f} s)",
+         f"- **Plan:** {run.plan_snapshot.get('_plan', {}).get('title', '')} v"
+         f"{run.plan_snapshot.get('_plan', {}).get('version', '')} (sha256 {run.plan_hash[:16]}…)",
+         f"- **Command:** `{run.command}`", ""]
+    L += ["## Inputs", ""] + [f"- `{i['path']}` — {i['role']}, v{i['version']}, {i['size_bytes']:,} bytes, sha256 "
+                              f"`{i['sha256']}`" for i in run.inputs or []] + [""]
+    env = run.environment or {}
+    if env:
+        L += ["## Environment", "", f"- Python {env.get('python')} on {env.get('platform')}"] + [
+            f"- {k} {v}" for k, v in (env.get("packages") or {}).items()] + [""]
+    if run.params:
+        L += ["## Parameters", "", "```json", json.dumps(run.params, indent=2, default=str), "```", ""]
+    if run.provider:
+        L += ["## Language model", "", f"- {run.provider.get('name')} / {run.provider.get('model')}", ""]
+    if run.error:
+        L += ["## Problem", "", f"**{run.error.get('message', '')}**", "", run.error.get("hint", ""), ""]
+    cmp = run.comparison or {}
+    if cmp:
+        L += ["## Comparison with the paper", "", f"**Verdict: {VERDICT_LABEL.get(cmp.get('verdict'), '')}** — "
+                                                    f"{cmp.get('summary', '')}", "", cmp.get("scope", ""), ""]
+        rows = [[r["label"], r.get("reported_raw", r.get("reported")),
+                 None if r.get("computed") is None else round(r["computed"], 6),
+                 None if r.get("difference") is None else round(r["difference"], 6),
+                 r["tolerance"].get("label", ""), r["status"]] for r in cmp.get("rows", [])]
+        if rows:
+            L += [_md_table(["Value", "Reported", "Reproduced", "Difference", "Tolerance", "Status"], rows), ""]
+        if cmp.get("causes"):
+            L += ["### Possible causes of discrepancies (inferred)", ""] + [
+                f"- **{c['title']}** — {c['detail']}" for c in cmp["causes"]] + [""]
+    interp = run.interpretation or {}
+    if interp.get("headline"):
+        L += ["## Summary of results (generated from the numbers below)", "", interp["headline"], ""] + [
+            f"- {f}" for f in interp.get("findings", [])] + [""]
+        if interp.get("not_shown"):
+            L += ["**What this does not show:** " + " ".join(interp["not_shown"]), ""]
+    outs = run.outputs or {}
+    for m in outs.get("metrics", []):
+        if not any(line.startswith("## Metrics") for line in L):
+            L += ["## Metrics", ""]
+        val = m["value"]
+        L.append(f"- {m['name']}: {val:.4g}" if isinstance(val, float) else f"- {m['name']}: {val}")
+    if outs.get("metrics"):
+        L.append("")
+    for t in outs.get("tables", []):
+        L += [f"## {t['title']}", "", _md_table(t["columns"], t["rows"]), ""]
+        if t.get("note"):
+            L += [f"_{t['note']}_", ""]
+    if outs.get("steps"):
+        L += ["## Data preparation steps", ""] + [f"- {s['step']} → {s['rows']:,} rows" for s in outs["steps"]] + [""]
+    warns = (outs.get("warnings") or []) + (interp.get("caveats") or [])
+    if warns or run.limitations:
+        L += ["## Limitations and warnings", ""] + [f"- {w}" for w in dict.fromkeys(list(run.limitations or []) +
+                                                                                   warns)] + [""]
+    if run.citations:
+        L += ["## Sources", ""] + [
+            f"- {('p. ' + str(c['page'])) if c.get('page') else c.get('file_name', '')}"
+            f"{(' line ' + str(c['line'])) if c.get('line') else ''}: “{c.get('quote', '')[:200]}”"
+            for c in run.citations] + [""]
+    L += ["## How to reproduce this run", "",
+          f"1. Create a folder with `{script_name(run)}` (included) and an `inputs/` folder containing the input files "
+          "listed above (check the sha256 hashes).",
+          "2. Install Python with the package versions listed under Environment.",
+          f"3. Run `python {script_name(run)}`. Outputs are written to `outputs/`.", ""]
+    return "\n".join(L)
+
+
+def run_bundle(db: Session, run: Run, include_inputs: bool = False) -> bytes:
+    project = db.get(Project, run.project_id)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        _write_run(z, db, run, project, prefix="", include_inputs=include_inputs)
+    return buf.getvalue()
+
+
+def _write_run(z: zipfile.ZipFile, db: Session, run: Run, project: Project, prefix: str,
+               include_inputs: bool) -> None:
+    if run.code_origin == "uploaded":
+        z.writestr(prefix + "README.txt", "This run used code supplied with the paper; see the code/ folder.\n")
+    else:
+        z.writestr(prefix + script_name(run), run.code)
+        z.writestr(prefix + "notebook.ipynb", json.dumps(notebook(run), indent=1))
+    z.writestr(prefix + "run_summary.md", run_summary(run, project))
+    record = run.to_dict(full=True)
+    record.pop("code", None)
+    z.writestr(prefix + "run_record.json", json.dumps(record, indent=1, default=str))
+    out_dir = run_output_dir(run.project_id, run.id)
+    if out_dir.exists():
+        for p in sorted(out_dir.rglob("*")):
+            if p.is_file():
+                z.write(p, prefix + "outputs/" + str(p.relative_to(out_dir)))
+    if include_inputs:
+        for i in run.inputs or []:
+            sf = db.get(StoredFile, i["file_id"])
+            if sf and file_path(sf).exists():
+                z.write(file_path(sf), prefix + i["path"])
+
+
+def project_bundle(db: Session, project: Project, include_files: bool = True) -> bytes:
+    buf = io.BytesIO()
+    files = list(db.scalars(select(StoredFile).where(StoredFile.project_id == project.id)))
+    plans = list(db.scalars(select(Plan).where(Plan.project_id == project.id)))
+    runs = list(db.scalars(select(Run).where(Run.project_id == project.id)))
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        manifest = {"exported_at": iso(utcnow()), "app": settings.app_name, "project": project.to_dict(),
+                    "files": [f.to_dict() for f in files], "plans": [p.to_dict() for p in plans],
+                    "runs": [r.to_dict(full=False) for r in runs]}
+        z.writestr("manifest.json", json.dumps(manifest, indent=1, default=str))
+        if include_files:
+            for f in files:
+                if f.stored_path and file_path(f).exists():
+                    z.write(file_path(f), f"files/{f.role}/v{f.version}_{f.original_name}")
+        for kind, name in [("paper_walkthrough", "walkthrough.json"), ("data_profile", "data_profile.json")]:
+            a = db.scalar(select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == kind)
+                          .order_by(Artifact.version.desc()).limit(1))
+            if a:
+                z.writestr(name, json.dumps(a.data, indent=1, default=str))
+        g = db.scalar(select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == "paper_guide")
+                      .order_by(Artifact.version.desc()).limit(1))
+        if g:
+            z.writestr("replication_guide.md", guide_markdown(g.data, project.title))
+        wt = db.scalar(select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == "paper_walkthrough")
+                       .order_by(Artifact.version.desc()).limit(1))
+        if wt:
+            z.writestr("walkthrough.md", walkthrough_markdown(wt.data))
+        for p in plans:
+            z.writestr(f"plans/{p.id}_v{p.version}.json", json.dumps(p.to_dict(), indent=1, default=str))
+        for r in runs:
+            _write_run(z, db, r, project, prefix=f"runs/{r.id}/", include_inputs=False)
+    return buf.getvalue()
+
+
+def walkthrough_markdown(wt: dict) -> str:
+    L = [f"# Research walkthrough — {wt.get('title', '')}", "",
+         "Evidence labels: " + "; ".join(f"**{v}**" for v in EVIDENCE_LABEL.values()), ""]
+    for t in wt.get("topics", []):
+        L += [f"## {t['title']}", "", f"_{t['description']}_", ""]
+        if not t["items"]:
+            L += ["- (nothing found in the paper)", ""]
+        for it in t["items"]:
+            L.append(f"- [{EVIDENCE_LABEL.get(it['evidence'], it['evidence'])}] {it['text']}")
+            for s in it.get("sources", [])[:2]:
+                where = f"p. {s['page']}" if s.get("page") else f"{s.get('file_name')} line {s.get('line')}"
+                L.append(f"  - {where}: “{s.get('quote', '')[:240]}”")
+            if it.get("note"):
+                L.append(f"  - Note: {it['note']}")
+            if it.get("resolution"):
+                L.append(f"  - Resolved by supplementary material: {it['resolution']['text']}")
+        L.append("")
+    if wt.get("variables"):
+        L += ["## Variables", "", _md_table(["Name", "Label", "Role", "Evidence"],
+                                            [[v["name"], v["label"], v["role"], EVIDENCE_LABEL.get(v["evidence"])]
+                                             for v in wt["variables"]]), ""]
+    return "\n".join(L)

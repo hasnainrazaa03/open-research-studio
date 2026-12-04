@@ -1,0 +1,121 @@
+"""Shared plan + run API (both offerings)."""
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import Plan, Project, Run
+from ..services import plans as plan_service
+from ..services.exports import notebook, run_bundle, run_summary, script_name
+
+router = APIRouter(prefix="/api")
+
+
+def _plan(db: Session, plan_id: str) -> Plan:
+    p = db.get(Plan, plan_id)
+    if p is None:
+        raise HTTPException(404, "Plan not found.")
+    return p
+
+
+def _run(db: Session, run_id: str) -> Run:
+    r = db.get(Run, run_id)
+    if r is None:
+        raise HTTPException(404, "Run not found.")
+    return r
+
+
+@router.get("/plans/{plan_id}")
+def get_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    return plan_service.plan_view(db, _plan(db, plan_id))
+
+
+class PlanUpdate(BaseModel):
+    data: dict
+    title: str | None = Field(default=None, max_length=300)
+
+
+@router.put("/plans/{plan_id}")
+def update_plan(plan_id: str, body: PlanUpdate, db: Session = Depends(get_db)) -> dict:
+    plan = _plan(db, plan_id)
+    if plan.status == "superseded":
+        raise HTTPException(409, "This plan version has been superseded; edit the latest version.")
+    new = plan_service.update_plan(db, plan, body.data, body.title)
+    db.commit()
+    return plan_service.plan_view(db, new)
+
+
+@router.post("/plans/{plan_id}/approve")
+def approve_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    plan = _plan(db, plan_id)
+    try:
+        plan_service.approve(db, plan)
+    except plan_service.PlanError as exc:
+        raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+    db.commit()
+    return plan_service.plan_view(db, plan)
+
+
+@router.post("/plans/{plan_id}/run")
+def run_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    plan = _plan(db, plan_id)
+    try:
+        run = plan_service.start_run(db, plan)
+    except plan_service.PlanError as exc:
+        raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+    return run.to_dict(full=False)
+
+
+@router.delete("/plans/{plan_id}")
+def delete_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    plan = _plan(db, plan_id)
+    if db.scalar(select(Run).where(Run.plan_id == plan_id).limit(1)):
+        raise HTTPException(409, "This plan has runs; it is kept as part of their record.")
+    db.delete(plan)
+    db.commit()
+    return {"deleted": plan_id}
+
+
+@router.get("/runs")
+def list_runs(project_id: str | None = None, db: Session = Depends(get_db)) -> list[dict]:
+    q = select(Run).order_by(Run.created_at.desc()).limit(200)
+    if project_id:
+        q = q.where(Run.project_id == project_id)
+    return [r.to_dict(full=False) for r in db.scalars(q)]
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
+    r = _run(db, run_id)
+    p = db.get(Project, r.project_id)
+    return {**r.to_dict(full=True), "project": p.to_dict() if p else None}
+
+
+@router.get("/runs/{run_id}/export/{fmt}")
+def export_run(run_id: str, fmt: str, include_inputs: bool = False, db: Session = Depends(get_db)) -> Response:
+    r = _run(db, run_id)
+    p = db.get(Project, r.project_id)
+    if fmt == "script":
+        return Response(r.code, media_type="text/x-python",
+                        headers={"Content-Disposition": f'attachment; filename="{script_name(r)}"'})
+    if fmt == "notebook":
+        return Response(json.dumps(notebook(r), indent=1), media_type="application/x-ipynb+json",
+                        headers={"Content-Disposition": f'attachment; filename="run_{r.id}.ipynb"'})
+    if fmt == "summary":
+        return Response(run_summary(r, p), media_type="text/markdown",
+                        headers={"Content-Disposition": f'attachment; filename="run_{r.id}_summary.md"'})
+    if fmt == "results":
+        return Response(json.dumps({"outputs": r.outputs, "comparison": r.comparison,
+                                    "interpretation": r.interpretation}, indent=1, default=str),
+                        media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="run_{r.id}_results.json"'})
+    if fmt == "zip":
+        return Response(run_bundle(db, r, include_inputs=include_inputs), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="run_{r.id}.zip"'})
+    raise HTTPException(404, "Unknown export format.")

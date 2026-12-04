@@ -1,0 +1,78 @@
+"""Small helpers shared by both offerings: artifacts, project state, background jobs."""
+from __future__ import annotations
+
+import threading
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..db import session_scope
+from ..models import Artifact, Project, StoredFile, iso, utcnow
+
+_jobs = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ors-job")
+_state_lock = threading.Lock()
+
+
+def latest_artifact(db: Session, project_id: str, kind: str) -> Artifact | None:
+    return db.scalar(select(Artifact).where(Artifact.project_id == project_id, Artifact.kind == kind)
+                     .order_by(Artifact.version.desc()).limit(1))
+
+
+def save_artifact(db: Session, project_id: str, kind: str, data: dict, provider: dict | None = None) -> Artifact:
+    prev = db.scalar(select(func.max(Artifact.version)).where(Artifact.project_id == project_id,
+                                                              Artifact.kind == kind))
+    a = Artifact(project_id=project_id, kind=kind, version=(prev or 0) + 1, data=data, provider=provider or {})
+    db.add(a)
+    db.flush()
+    return a
+
+
+def set_state(project_id: str, **updates) -> None:
+    """Merge keys into project.state (assigning a new dict so SQLAlchemy persists it)."""
+    with _state_lock, session_scope() as db:
+        p = db.get(Project, project_id)
+        if p is None:
+            return
+        st = dict(p.state or {})
+        st.update(updates)
+        p.state = st
+        p.updated_at = utcnow()
+
+
+def set_processing(project_id: str, status: str, stage: str = "", error: dict | None = None,
+                   detail: str = "") -> None:
+    set_state(project_id, processing={"status": status, "stage": stage, "error": error or {}, "detail": detail,
+                                      "updated_at": iso(utcnow())})
+
+
+def latest_file(db: Session, project_id: str, role: str) -> StoredFile | None:
+    return db.scalar(select(StoredFile).where(StoredFile.project_id == project_id, StoredFile.role == role)
+                     .order_by(StoredFile.created_at.desc()).limit(1))
+
+
+def files_by_role(db: Session, project_id: str, role: str) -> list[StoredFile]:
+    return list(db.scalars(select(StoredFile).where(StoredFile.project_id == project_id, StoredFile.role == role)
+                           .order_by(StoredFile.created_at.desc())))
+
+
+def file_ref(sf: StoredFile | None) -> dict | None:
+    if sf is None:
+        return None
+    return {"file_id": sf.id, "name": sf.original_name, "sha256": sf.sha256, "version": sf.version,
+            "size_bytes": sf.size_bytes}
+
+
+def submit_job(project_id: str, fn: Callable[[str], None], label: str) -> None:
+    def wrapped() -> None:
+        try:
+            fn(project_id)
+        except Exception as exc:  # report unexpected failures on the project instead of losing them
+            set_processing(project_id, "error", label, {
+                "message": f"Unexpected error during {label}: {exc}",
+                "hint": "Try again. If it keeps failing, check the server log.",
+                "trace": traceback.format_exc()[-2000:]})
+
+    _jobs.submit(wrapped)

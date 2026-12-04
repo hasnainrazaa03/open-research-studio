@@ -1,0 +1,100 @@
+"""Offering 2: profiling checks, question assessment, and every analysis method end to end in the sandbox."""
+import json
+import shutil
+
+import pytest
+
+from app.config import settings
+from app.models import StoredFile
+from app.services.datasets.codegen import generate_code
+from app.services.datasets.interpret import interpret
+from app.services.datasets.questions import assess, suggestions, validate
+from app.services.execution.runner import collect_outputs, execute, new_job_dir, run_system_script
+
+DATA = {"file_id": "x", "name": "district_indicators.csv", "sha256": "x"}
+
+
+@pytest.fixture(scope="module")
+def profile(assets):
+    d = settings.data_dir / "projects" / "ds" / "files" / "f"
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(assets / "district_indicators.csv", d / "district_indicators.csv")
+    sf = StoredFile(id="f", project_id="ds", role="data", original_name="district_indicators.csv",
+                    stored_path="projects/ds/files/f/district_indicators.csv")
+    res = run_system_script("profile_dataset.py", [sf], {"path": "inputs/district_indicators.csv"})
+    assert res["ok"], res
+    return res["result"]
+
+
+def test_profile_flags_known_problems(profile):
+    msgs = " ".join(w["message"] for w in profile["warnings"])
+    assert "999" in msgs                       # missing-data code
+    assert "inconsistent spellings" in msgs    # Rural / rural / 'Rural '
+    assert "numbers stored as text" in msgs    # '12,450'
+    assert "duplicated rows" in msgs
+    assert profile["overview"]["structure"]["type"] == "panel"
+    kinds = {c["name"]: c["kind"] for c in profile["columns"]}
+    assert kinds["district_id"] == "identifier" and kinds["year"] == "year" and kinds["per_pupil_spending"] == "numeric"
+    assert len(profile["preview"]["head"]) == 100
+
+
+def test_causal_question_is_flagged_and_reframed(profile):
+    out, _ = assess("Does per pupil spending improve graduation rates?", profile, DATA)
+    a = out["assessment"]
+    assert a["causal_language"] and a["answerable"] == "partial"
+    assert a["variables"] == {"outcome": "grad_rate", "predictors": ["per_pupil_spending"]}
+    assert a["result_type"] == "associational" and a["reframed_question"]
+
+
+def test_unanswerable_question(profile):
+    out, _ = assess("What is the weather like?", profile, DATA)
+    assert out["assessment"]["answerable"] == "no" and out["plan"] is None
+
+
+def test_suggestions_cover_several_methods(profile):
+    methods = {s["method"] for s in suggestions(profile)}
+    assert {"group_comparison", "time_trend", "regression", "prediction"} <= methods
+
+
+QUESTIONS = {
+    "group_comparison": "How do graduation rates differ by locale?",
+    "correlation": "Is there a relationship between chronic absence and math proficiency?",
+    "regression": "Which factors are associated with grad rate?",
+    "prediction": "Can we predict title1 from the other columns?",
+    "time_trend": "How has math proficiency changed over time by region?",
+    "clustering": "Are there distinct groups of districts based on pct low income, spending and absence?",
+    "descriptive": "What does the distribution of enrollment look like?",
+}
+
+
+@pytest.mark.parametrize("method", list(QUESTIONS))
+def test_each_method_runs_in_sandbox(profile, assets, method):
+    out, _ = assess(QUESTIONS[method], profile, DATA)
+    plan = out["plan"]
+    assert plan["method"] == method, out["assessment"]
+    errors, _ = validate(plan, profile)
+    assert not errors
+    job = new_job_dir("test")
+    shutil.copyfile(assets / "district_indicators.csv", job / "inputs" / "district_indicators.csv")
+    (job / "code" / "main.py").write_text(generate_code(plan, profile))
+    sel, res = execute(job, "template")
+    collected = collect_outputs(job, job / "c")
+    shutil.rmtree(job)
+    assert res.exit_code == 0, res.stderr[-3000:]
+    result = collected["result"]
+    assert result["tables"] or result["charts"]
+    assert collected["environment"]["packages"]["pandas"]
+    summary = interpret(plan, result)
+    assert summary["headline"]
+    # Never causal wording in summaries
+    assert "causes" not in summary["headline"].lower() and "effect of" not in summary["headline"].lower()
+    if method == "prediction":
+        assert any("leakage" in c for c in summary["caveats"])  # title1 is defined from pct_low_income
+
+
+def test_validation_catches_bad_edits(profile):
+    out, _ = assess(QUESTIONS["regression"], profile, DATA)
+    plan = json.loads(json.dumps(out["plan"]))
+    plan["variables"]["predictors"] = ["grad_rate", "does_not_exist"]
+    errors, _ = validate(plan, profile)
+    assert any("not a column" in e for e in errors) and any("cannot also be a predictor" in e for e in errors)

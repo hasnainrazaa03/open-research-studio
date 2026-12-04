@@ -1,0 +1,153 @@
+"""Plain-language summaries of analysis outputs.
+
+Generated deterministically from the numbers in result.json, so every sentence can be traced to a value.
+Wording never claims causation; each summary ends with what the result does not show.
+"""
+from __future__ import annotations
+
+import math
+
+from .methods import METHODS
+
+
+def _f(x, d=2) -> str:
+    if x is None or (isinstance(x, float) and math.isnan(x)):
+        return "n/a"
+    if isinstance(x, (int,)) or (isinstance(x, float) and float(x).is_integer() and abs(x) >= 100):
+        return f"{x:,.0f}"
+    if abs(x) >= 1000:
+        return f"{x:,.0f}"
+    if abs(x) < 0.001 and x != 0:
+        return f"{x:.2e}"
+    return f"{x:,.{d}f}"
+
+
+def _p(p) -> str:
+    if p is None:
+        return "n/a"
+    return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+
+
+def interpret(plan: dict, result: dict | None) -> dict:
+    if not result:
+        return {}
+    v = result.get("values", {}) or {}
+    m = plan["method"]
+    findings: list[str] = []
+    headline = ""
+    not_shown: list[str] = []
+    n = v.get("n_used")
+    if m == "group_comparison":
+        if v.get("test") == "chi2":
+            headline = (f"The share with {v['outcome']} = {v['level']} ranges from {_f(v['bottom_mean'], 1)}% "
+                        f"({v['bottom_group']}) to {_f(v['top_mean'], 1)}% ({v['top_group']}).")
+            findings.append(f"Chi-square test: {_p(v.get('p'))}; Cramér's V = {_f(v.get('effect_size'))} "
+                            "(0 = no association, 1 = perfect).")
+        else:
+            headline = (f"Average {v['outcome']} is highest in {v['top_group']} ({_f(v['top_mean'])}) and lowest in "
+                        f"{v['bottom_group']} ({_f(v['bottom_mean'])}).")
+            if v.get("test") == "welch_t":
+                findings.append(f"Difference in means ({v['groups'][0]} − {v['groups'][1]}): {_f(v['diff'])} "
+                                f"(95% CI {_f(v['diff_ci_low'])} to {_f(v['diff_ci_high'])}); Welch t-test "
+                                f"{_p(v.get('p'))}; Cohen's d = {_f(v.get('effect_size'))}.")
+            else:
+                findings.append(f"Across {v['n_groups']} groups, ANOVA {_p(v.get('p'))} and Kruskal–Wallis "
+                                f"{_p(v.get('p_kw'))}; the groups account for {_f(100 * (v.get('effect_size') or 0), 1)}% "
+                                "of the variation (eta squared).")
+        not_shown.append(f"Why the groups differ. Groups of {v.get('group')} can differ in many other ways that also "
+                         f"relate to {v.get('outcome')}.")
+    elif m == "correlation":
+        r = v.get("top_r")
+        strength = "weak" if abs(r or 0) < 0.3 else "moderate" if abs(r or 0) < 0.6 else "strong"
+        direction = "positive" if (r or 0) > 0 else "negative"
+        if abs(r or 0) < 0.1:
+            headline = (f"{v['top_a']} and {v['top_b']} show little or no linear correlation "
+                        f"(r = {_f(r)}, n = {_f(v.get('top_n'))}).")
+        else:
+            headline = (f"{v['top_a']} and {v['top_b']} have a {strength} {direction} correlation "
+                        f"(r = {_f(r)}, n = {_f(v.get('top_n'))}).")
+        findings.append(f"Spearman's rho = {_f(v.get('top_rho'))}, which is less sensitive to outliers; "
+                        f"{_p(v.get('top_p'))}.")
+        if abs((r or 0) - (v.get("top_rho") or 0)) > 0.15:
+            findings.append("Pearson and Spearman differ noticeably: the relationship may be non-linear or "
+                            "driven by extreme values. Look at the scatter plot.")
+        not_shown.append("Which variable influences the other, or whether a third variable drives both.")
+    elif m == "regression":
+        coefs = {k[5:]: val for k, val in v.items() if k.startswith("coef:") and k != "coef:Intercept"}
+        pvals = {k[2:]: val for k, val in v.items() if k.startswith("p:")}
+        model = v.get("model")
+        sig = sorted(((t, c) for t, c in coefs.items() if pvals.get(t, 1) < 0.05), key=lambda x: pvals.get(x[0], 1))
+        r2 = v.get("r2") or 0.0
+        fit = f"R² = {r2:.3f}" if model == "ols" else f"pseudo R² = {r2:.3f}"
+        headline = (f"{len(sig)} of {len(coefs)} model terms are statistically distinguishable from zero "
+                    f"(p < 0.05); the model explains {fit} ({_f(v.get('n'))} rows).")
+        hold = ", holding the other variables constant" if len(plan["variables"].get("predictors", [])) > 1 else ""
+        unit = "log-odds of " + v.get("outcome", "the outcome") + (
+            f" = {v['outcome_level']}" if v.get("outcome_level") else "") if model == "logit" else v.get("outcome")
+        for t, c in sig[:4]:
+            if "[T." in t:
+                base, lvl = t.split("[T.", 1)
+                base = base.replace("C(", "").rstrip(")")
+                findings.append(f"Rows with {base} = {lvl.rstrip(']')} have {unit} that is {_f(abs(c), 3)} "
+                                f"{'higher' if c > 0 else 'lower'} than the reference category{hold} "
+                                f"({_p(pvals.get(t))}).")
+            else:
+                findings.append(f"A one-unit higher {t} is associated with {_f(abs(c), 3)} "
+                                f"{'higher' if c > 0 else 'lower'} {unit}{hold} "
+                                f"({_p(pvals.get(t))}).")
+        not_shown.append("Causal effects. Coefficients are adjusted associations; variables not in the model can "
+                         "still explain them.")
+    elif m == "prediction":
+        if v.get("task") == "classification":
+            headline = (f"The {v.get('model_name', 'model').lower()} predicts {v.get('target')} with balanced accuracy "
+                        f"{_f(v.get('balanced_accuracy'))} on {_f(v.get('n_test'))} held-out rows "
+                        f"(accuracy {_f(v.get('accuracy'))} vs. {_f(v.get('baseline'))} for always guessing the most "
+                        "common class).")
+            if v.get("auc") is not None:
+                findings.append(f"ROC AUC = {_f(v['auc'])} (0.5 = chance).")
+            if (v.get("accuracy") or 0) - (v.get("baseline") or 0) < 0.02:
+                findings.append("The model barely beats the baseline: the features carry little predictive "
+                                "information about the target.")
+        else:
+            headline = (f"The {v.get('model_name', 'model').lower()} explains R² = {_f(v.get('r2'))} of the variation in "
+                        f"{v.get('target')} on held-out rows (RMSE {_f(v.get('rmse'))} vs. "
+                        f"{_f(v.get('baseline_rmse'))} for predicting the average).")
+        findings.append(f"Cross-validation on the training rows gives {_f(v.get('cv_mean'))}, a check that the "
+                        "held-out score is not a lucky split.")
+        findings.append(f"The model relies most on {v.get('top_feature')} (permutation importance).")
+        not_shown.append("That the important features cause the target. Importance reflects what the model uses "
+                         "for prediction.")
+    elif m == "clustering":
+        headline = (f"k-means with k = {v.get('k')} clusters gives a silhouette score of {_f(v.get('silhouette'))} "
+                    + ("(chosen by you)." if v.get("k_fixed") else f"(the best of the k values tried)."))
+        s = v.get("silhouette") or 0
+        findings.append("This indicates " + ("weak or no real group structure — the clusters may simply split a "
+                                             "continuous cloud of points." if s < 0.25 else
+                                             "moderate structure." if s < 0.5 else "clear separation between groups.")
+                        + " See the profile table for how clusters differ.")
+        not_shown.append("That these groups are real types. k-means always returns the number of clusters requested.")
+    elif m == "time_trend":
+        headline = (f"{v.get('agg', 'mean').title()} {v.get('value_label')} went from {_f(v.get('first_value'))} in "
+                    f"{v.get('first_period')} to {_f(v.get('last_value'))} in {v.get('last_period')} "
+                    f"({_f(v.get('pct_change'), 1)}% change).")
+        findings.append(f"Average change per {v.get('period')}: {_f(v.get('slope'), 3)} (95% CI "
+                        f"{_f(v.get('slope_ci_low'), 3)} to {_f(v.get('slope_ci_high'), 3)}), over "
+                        f"{v.get('n_periods')} periods.")
+        findings.append(f"Lowest period: {v.get('min_period')}; highest: {v.get('max_period')}. A straight line can "
+                        "hide dips and recoveries — check the chart.")
+        not_shown.append("Why the values changed.")
+    else:
+        headline = f"Summary statistics for {', '.join(plan['variables'].get('variables', []))}."
+        not_shown.append("Relationships between variables or explanations for the patterns.")
+    caveats = list(result.get("warnings") or [])
+    if plan.get("causal_language"):
+        caveats.insert(0, "Your question used causal language. These results describe associations in observational "
+                          "data and cannot establish cause and effect.")
+    steps = result.get("steps") or []
+    if steps and n is not None:
+        start = steps[0]["rows"]
+        if start and n < 0.8 * start:
+            caveats.append(f"Only {n:,} of {start:,} rows ({100 * n / start:.0f}%) were used after data preparation; "
+                           "the dropped rows may differ from those kept.")
+    return {"headline": headline, "findings": findings, "caveats": caveats, "not_shown": not_shown,
+            "result_type": METHODS[m]["result_type"], "generated_by": "deterministic templates from result values"}

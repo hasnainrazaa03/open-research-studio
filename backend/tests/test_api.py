@@ -1,0 +1,108 @@
+"""End-to-end API flows for both offerings and the shared workspace."""
+import time
+
+from app.config import settings
+
+
+def _wait(client, path, done, timeout=90):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        r = client.get(path).json()
+        if done(r):
+            return r
+        time.sleep(0.4)
+    raise AssertionError(f"timed out waiting for {path}")
+
+
+def test_health_never_exposes_secrets(client, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-value-123456")
+    body = client.get("/api/health").text
+    assert "sk-ant-secret" not in body
+
+
+def test_dataset_flow_requires_approval(client, assets):
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Districts"}).json()
+    with (assets / "district_indicators.csv").open("rb") as f:
+        r = client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", f)})
+    assert r.status_code == 200, r.text
+    st = _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None or
+               (s["project"]["state"].get("processing") or {}).get("status") == "error")
+    assert st["profile"]["overview"]["n_rows"] == 3368
+
+    a = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "How do graduation rates differ by locale?"}).json()
+    plan = a["plan"]
+    assert plan["status"] == "draft" and plan["code_preview"].startswith("# %%")
+    r = client.post(f"/api/plans/{plan['id']}/run")
+    assert r.status_code == 422 and "Approve" in r.json()["error"]["message"]
+
+    assert client.post(f"/api/plans/{plan['id']}/approve").json()["status"] == "approved"
+    run = client.post(f"/api/plans/{plan['id']}/run").json()
+    run = _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"})
+    assert run["status"] == "succeeded", run["error"]
+    assert run["interpretation"]["headline"] and run["inputs"][0]["sha256"]
+    assert run["mode"] == "executed" and run["sandbox"]["name"] in {"macos", "docker", "process"}
+    for fmt in ("notebook", "script", "summary", "results", "zip"):
+        assert client.get(f"/api/runs/{run['id']}/export/{fmt}").status_code == 200
+
+    # Editing an approved plan creates a new draft version; the old run keeps its plan
+    data = plan["data"]
+    data["variables"]["group"] = "region"
+    new = client.put(f"/api/plans/{plan['id']}", json={"data": data}).json()
+    assert new["id"] != plan["id"] and new["version"] == 2 and new["status"] == "draft"
+
+    ws = client.get("/api/workspace").json()
+    assert any(r["id"] == run["id"] for r in ws["runs"])
+
+    # Deleting removes files from disk
+    proj_dir = settings.projects_dir / p["id"]
+    assert proj_dir.exists()
+    assert client.delete(f"/api/projects/{p['id']}").status_code == 200
+    assert not proj_dir.exists()
+    assert client.get(f"/api/datasets/{p['id']}").status_code == 404
+
+
+def test_paper_flow(client, assets):
+    p = client.post("/api/projects", json={"kind": "paper"}).json()
+    for role, name in [("paper", "rural_broadband_paper.pdf"), ("data", "rural_broadband_survey.csv"),
+                       ("code", "rural_broadband_analysis.py")]:
+        with (assets / name).open("rb") as f:
+            r = client.post(f"/api/projects/{p['id']}/files", data={"role": role, "process": "false"},
+                            files={"file": (name, f)})
+            assert r.status_code == 200, r.text
+    client.post(f"/api/projects/{p['id']}/process")
+    st = _wait(client, f"/api/papers/{p['id']}", lambda s: (s["project"]["state"].get("processing") or {}).get(
+        "status") in {"done", "error"})
+    assert st["project"]["state"]["processing"]["status"] == "done"
+    assert st["project"]["title"].startswith("Broadband Access and Employment")
+    assert [t["id"] for t in st["targets"]] == ["table-1", "table-2", "figure-1"]
+
+    ex = client.post(f"/api/papers/{p['id']}/explain", json={"question": "How were standard errors computed?"}).json()
+    assert any(b["evidence"] == "stated" for b in ex["blocks"])
+
+    plan = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-2"}).json()
+    assert not plan["errors"]
+    client.post(f"/api/plans/{plan['id']}/approve")
+    run = client.post(f"/api/plans/{plan['id']}/run").json()
+    run = _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"})
+    assert run["comparison"]["verdict"] == "matched", run["comparison"]
+
+    # Authors' code is not executed without a container
+    ac = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-2", "approach": "authors_code"}).json()
+    client.post(f"/api/plans/{ac['id']}/approve")
+    r2 = client.post(f"/api/plans/{ac['id']}/run").json()
+    r2 = _wait(client, f"/api/runs/{r2['id']}", lambda x: x["status"] not in {"queued", "running"})
+    from app.services.execution.sandbox import BACKENDS
+
+    if not BACKENDS["docker"].available():
+        assert r2["status"] == "not_executed" and r2["mode"] == "demo"
+        assert r2["comparison"]["verdict"] == "could_not_check"
+
+    g = client.get(f"/api/papers/{p['id']}/guide/export")
+    assert g.status_code == 200 and "Replication guide" in g.text
+
+
+def test_bad_upload_is_reported(client):
+    p = client.post("/api/projects", json={"kind": "dataset"}).json()
+    r = client.post(f"/api/projects/{p['id']}/files", data={"role": "data"},
+                    files={"file": ("evil.exe", b"MZ\x90\x00")})
+    assert r.status_code == 400 and "not supported" in r.json()["error"]["message"]

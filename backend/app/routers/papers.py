@@ -1,0 +1,168 @@
+"""Offering 1 API: Understand & Reproduce a Paper."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import Plan
+from ..services.common import file_ref, latest_artifact, save_artifact
+from ..services.exports import walkthrough_markdown
+from ..services.papers import reproduction
+from ..services.papers.assistant import explain
+from ..services.papers.guide import apply_edits, build_guide, guide_markdown
+from ..services.papers.service import materials, paper_state
+from ..services.plans import plan_view
+from .projects import get_project
+
+router = APIRouter(prefix="/api/papers")
+
+
+def _paper(db: Session, project_id: str):
+    p = get_project(db, project_id)
+    if p.kind != "paper":
+        raise HTTPException(400, "This is not a paper project.")
+    return p
+
+
+def _doc(db: Session, project_id: str) -> dict:
+    a = latest_artifact(db, project_id, "paper_document")
+    if a is None:
+        raise HTTPException(409, "The paper has not been processed yet.")
+    return a.data
+
+
+@router.get("/{project_id}")
+def get_paper(project_id: str, db: Session = Depends(get_db)) -> dict:
+    return paper_state(db, _paper(db, project_id))
+
+
+@router.get("/{project_id}/pages/{page}")
+def get_page(project_id: str, page: int, db: Session = Depends(get_db)) -> dict:
+    _paper(db, project_id)
+    doc = _doc(db, project_id)
+    pg = next((p for p in doc["pages"] if p["number"] == page), None)
+    if pg is None:
+        raise HTTPException(404, "Page not found.")
+    return {"number": page, "text": pg["text"], "n_pages": doc["n_pages"], "file_id": doc["file_id"]}
+
+
+class ExplainIn(BaseModel):
+    item_id: str | None = None
+    section_id: str | None = None
+    question: str = Field(default="", max_length=1000)
+
+
+@router.post("/{project_id}/explain")
+def explain_endpoint(project_id: str, body: ExplainIn, db: Session = Depends(get_db)) -> dict:
+    _paper(db, project_id)
+    doc = _doc(db, project_id)
+    wt = latest_artifact(db, project_id, "paper_walkthrough")
+    item = None
+    if body.item_id and wt:
+        for t in wt.data["topics"]:
+            for it in t["items"]:
+                if it["id"] == body.item_id:
+                    item = it
+        if item is None:
+            raise HTTPException(404, "Walkthrough item not found.")
+    if not (item or body.section_id or body.question.strip()):
+        raise HTTPException(400, "Choose an item or section, or ask a question.")
+    result, stamp = explain(doc, wt.data if wt else None, item=item, section_id=body.section_id,
+                            question=body.question.strip())
+    return {**result, "provider": stamp}
+
+
+class GuideIn(BaseModel):
+    steps: list[dict]
+
+
+@router.put("/{project_id}/guide")
+def save_guide(project_id: str, body: GuideIn, db: Session = Depends(get_db)) -> dict:
+    _paper(db, project_id)
+    old = latest_artifact(db, project_id, "paper_guide")
+    if old is None:
+        raise HTTPException(409, "Generate the guide first.")
+    new = apply_edits(old.data, body.steps)
+    a = save_artifact(db, project_id, "paper_guide", new, {"name": "user", "model": "edited"})
+    db.commit()
+    return {**a.data, "version": a.version}
+
+
+@router.post("/{project_id}/guide/regenerate")
+def regenerate_guide(project_id: str, db: Session = Depends(get_db)) -> dict:
+    _paper(db, project_id)
+    doc = _doc(db, project_id)
+    wt = latest_artifact(db, project_id, "paper_walkthrough")
+    prof = latest_artifact(db, project_id, "data_profile")
+    sup = latest_artifact(db, project_id, "paper_supplements")
+    targets = latest_artifact(db, project_id, "paper_targets")
+    guide = build_guide(doc, wt.data if wt else {}, prof.data if prof else None,
+                        (sup.data if sup else {}).get("code_hits", []), materials(db, project_id),
+                        targets.data["targets"] if targets else [])
+    a = save_artifact(db, project_id, "paper_guide", guide, {"name": "rules", "model": "guide-builder-v1"})
+    db.commit()
+    return {**a.data, "version": a.version}
+
+
+@router.get("/{project_id}/guide/export")
+def export_guide(project_id: str, db: Session = Depends(get_db)) -> Response:
+    p = _paper(db, project_id)
+    g = latest_artifact(db, project_id, "paper_guide")
+    if g is None:
+        raise HTTPException(404, "No guide yet.")
+    return Response(guide_markdown(g.data, p.title), media_type="text/markdown",
+                    headers={"Content-Disposition": 'attachment; filename="replication_guide.md"'})
+
+
+@router.get("/{project_id}/walkthrough/export")
+def export_walkthrough(project_id: str, db: Session = Depends(get_db)) -> Response:
+    _paper(db, project_id)
+    w = latest_artifact(db, project_id, "paper_walkthrough")
+    if w is None:
+        raise HTTPException(404, "No walkthrough yet.")
+    return Response(walkthrough_markdown(w.data), media_type="text/markdown",
+                    headers={"Content-Disposition": 'attachment; filename="walkthrough.md"'})
+
+
+class PlanIn(BaseModel):
+    target_id: str
+    approach: str = Field(default="template", pattern="^(template|authors_code)$")
+
+
+@router.post("/{project_id}/plans")
+def create_repro_plan(project_id: str, body: PlanIn, db: Session = Depends(get_db)) -> dict:
+    _paper(db, project_id)
+    doc = _doc(db, project_id)
+    targets = latest_artifact(db, project_id, "paper_targets")
+    target = next((t for t in (targets.data["targets"] if targets else []) if t["id"] == body.target_id), None)
+    if target is None:
+        raise HTTPException(404, "Result not found in the paper.")
+    wt = latest_artifact(db, project_id, "paper_walkthrough")
+    prof = latest_artifact(db, project_id, "data_profile")
+    sup = latest_artifact(db, project_id, "paper_supplements")
+    mats = materials(db, project_id)
+    data = reproduction.draft_plan(target, doc, wt.data if wt else {}, prof.data if prof else None,
+                                   (sup.data if sup else {}).get("code_hits", []), mats["data"], mats["code"])
+    if body.approach == "authors_code":
+        code = [c for c in mats["code"] if c and c["name"].lower().endswith(".py")]
+        data["approach"] = "authors_code"
+        data["authors_code"] = {"file_id": code[0]["file_id"] if code else None,
+                                "entry_name": code[0]["name"] if code else "",
+                                "entrypoint": code[0]["name"] if code else ""}
+        data["comparisons_note"] = ("Output of the authors' code is not parsed automatically; the comparison will be "
+                                    "marked 'could not be checked'.")
+    title = f"Reproduce {target['label']}" + (" (authors' code)" if body.approach == "authors_code" else "")
+    plan = Plan(project_id=project_id, kind="reproduction", title=title, status="draft", data=data)
+    db.add(plan)
+    db.commit()
+    return plan_view(db, plan)
+
+
+@router.get("/{project_id}/materials")
+def get_materials(project_id: str, db: Session = Depends(get_db)) -> dict:
+    _paper(db, project_id)
+    m = materials(db, project_id)
+    return {**m, "data_ref": file_ref(None) if not m["data"] else m["data"]}
