@@ -3,6 +3,8 @@
 export const BRAND = {
   name: "Open Research Studio",
   short: "ORS",
+  /** Two-line wordmark in the sidebar. Keep in step with `name`. */
+  wordmark: ["Open Research", "Studio"] as [string, string],
   tagline: "Understand published research. Explore your own data. Show your work.",
 };
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
-import { useAppName, useProjects } from "../App";
+import { useAppName, useCrumbs, useProjects } from "../context";
 import { OFFERINGS } from "../brand";
 import { Icon } from "../components/Icon";
 import { Callout, Dropzone, ErrorBox, fmtBytes, Spinner } from "../components/ui";
@@ -25,6 +25,7 @@ function guessRole(f: File, kind: Kind): string {
 export default function NewProject({ kind }: { kind: Kind }) {
   const o = OFFERINGS[kind];
   useDocumentTitle(`New ${o.short.toLowerCase()} project`, useAppName());
+  useCrumbs([{ label: kind === "paper" ? "Paper studies" : "Datasets", to: kind === "paper" ? "/papers" : "/datasets" }, { label: "New project" }]);
   const health = useHealth();
   const nav = useNavigate();
   const { reload } = useProjects();
@@ -76,10 +77,10 @@ export default function NewProject({ kind }: { kind: Kind }) {
   }
 
   return (
-    <div className="page page-narrow">
+    <div className={`page page-narrow ${kind}-ctx`}>
       <div className="page-head">
         <div>
-          <div className="eyebrow"><Link to="/">Home</Link><Icon name="chevron" size={12} /><span>{o.name}</span></div>
+          <div className={`eyebrow ${kind}`}><Icon name={kind === "paper" ? "paperCheck" : "database"} size={14} />{o.name}</div>
           <h1>{kind === "paper" ? "Start a paper project" : "Start a dataset project"}</h1>
           <p className="lead">{kind === "paper"
             ? "Upload the paper and any materials that came with it. You will get a source-linked walkthrough first; reproduction comes later, only when you choose it."

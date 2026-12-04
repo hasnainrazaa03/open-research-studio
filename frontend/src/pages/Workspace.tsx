@@ -1,31 +1,31 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { useAppName, useProjects } from "../App";
 import { Icon } from "../components/Icon";
+import { StatusLine } from "../components/ProjectRow";
 import { StatusBadge, VerdictBadge } from "../components/RunView";
+import { RunsTable } from "../components/RunsTable";
 import { ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Spinner, Tabs, timeAgo } from "../components/ui";
-import { useAsyncAction, useDocumentTitle, useResource } from "../hooks";
-import type { Kind, Project, Workspace as WS } from "../types";
+import { attentionPath, displayTitle, projPath, useAppName, useWorkspace } from "../context";
+import { useAsyncAction, useDocumentTitle } from "../hooks";
+import type { Kind, Project } from "../types";
 
 type Tab = "projects" | "attention" | "runs" | "plans" | "files";
-const projPath = (kind: Kind | undefined, id: string) => `/${kind === "paper" ? "papers" : "datasets"}/${id}`;
+const TABS: Tab[] = ["projects", "attention", "runs", "plans", "files"];
 
 export default function Workspace() {
-  useDocumentTitle("Workspace", useAppName());
-  const ws = useResource<WS>("/api/workspace", (d) => d.runs.some((r) => r.status === "queued" || r.status === "running") ||
-    d.projects.some((p) => p.state?.processing?.status === "running"), 2500);
-  const [tab, setTab] = useState<Tab>("projects");
+  useDocumentTitle("Workspace overview", useAppName());
+  const { ws, reload } = useWorkspace();
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.includes(params.get("tab") as Tab) ? (params.get("tab") as Tab) : "projects";
+  const setTab = (t: Tab) => setParams((q) => { if (t === "projects") q.delete("tab"); else q.set("tab", t); return q; }, { replace: true });
   const [filter, setFilter] = useState<"all" | Kind>("all");
   const [toDelete, setToDelete] = useState<Project | null>(null);
   const del = useAsyncAction();
   const restore = useAsyncAction();
-  const { reload } = useProjects();
-  const nav = useNavigate();
 
-  if (ws.error) return <div className="page"><ErrorBox error={ws.error} onRetry={ws.reload} /></div>;
-  if (!ws.data) return <div className="page"><Loading label="Loading workspace…" /></div>;
-  const d = ws.data;
+  if (!ws) return <div className="page"><Loading label="Loading workspace…" /></div>;
+  const d = ws;
   const projects = d.projects.filter((p) => filter === "all" || p.kind === filter);
   const errors = d.attention.filter((a) => a.severity === "error").length;
 
@@ -33,19 +33,20 @@ export default function Workspace() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Workspace</h1>
-          <p className="lead">Everything across both offerings: projects, uploaded files, plans, runs and anything that needs your attention.</p>
+          <div className="eyebrow"><Icon name="folder" size={14} />Manage</div>
+          <h1>Workspace overview</h1>
+          <p className="lead">Everything across both workflows: projects, uploaded files, plans, runs and anything that needs your attention.</p>
         </div>
-        <div className="row">
-          <Link to="/papers/new" className="btn"><span className="kind-dot" style={{ background: "var(--paper)" }} />New paper project</Link>
-          <Link to="/datasets/new" className="btn"><span className="kind-dot" style={{ background: "var(--dataset)" }} />New dataset project</Link>
+        <div className="row wrap">
+          <Link to="/papers/new" className="btn"><span className="kind-dot" style={{ background: "var(--paper)" }} />New paper study</Link>
+          <Link to="/datasets/new" className="btn"><span className="kind-dot" style={{ background: "var(--dataset-bright)" }} />New dataset project</Link>
         </div>
       </div>
 
       <div className="grid-4" style={{ marginBottom: 20 }}>
         <div className="card stat-tile"><div className="k">Projects</div><div className="v">{d.projects.length}</div><div className="s">{d.projects.filter((p) => p.kind === "paper").length} paper · {d.projects.filter((p) => p.kind === "dataset").length} dataset</div></div>
         <div className="card stat-tile"><div className="k">Runs</div><div className="v">{d.runs.length}</div><div className="s">{d.runs.filter((r) => r.status === "succeeded").length} completed · {d.runs.filter((r) => r.status === "failed").length} failed</div></div>
-        <div className="card stat-tile"><div className="k">Plans</div><div className="v">{d.plans.length}</div><div className="s">{d.plans.filter((p) => p.status === "approved").length} approved · {d.plans.filter((p) => p.status === "draft").length} drafts</div></div>
+        <div className="card stat-tile"><div className="k">Plans</div><div className="v">{d.plans.length}</div><div className="s">{d.plans.filter((p) => p.status === "approved").length} approved · {d.plans.filter((p) => p.status === "draft").length} draft{d.plans.filter((p) => p.status === "draft").length === 1 ? "" : "s"}</div></div>
         <div className="card stat-tile"><div className="k">Needs attention</div><div className="v" style={{ color: errors ? "var(--bad)" : undefined }}>{d.attention.length}</div><div className="s">{errors} error{errors === 1 ? "" : "s"}</div></div>
       </div>
 
@@ -68,7 +69,7 @@ export default function Workspace() {
           </div>
           {projects.length === 0 ? (
             <div className="card"><EmptyState title="No projects" icon="grid" action={
-              <button className="btn" disabled={restore.busy} onClick={() => restore.run(async () => { await api.post("/api/samples"); reload(); await ws.reload(); })}>{restore.busy && <Spinner />}Restore sample projects</button>}>
+              <button className="btn" disabled={restore.busy} onClick={() => restore.run(async () => { await api.post("/api/samples"); reload(); })}>{restore.busy && <Spinner />}Restore sample projects</button>}>
               Start a paper or dataset project, or restore the samples to see a complete example.</EmptyState></div>
           ) : (
             <div className="table-wrap">
@@ -79,9 +80,9 @@ export default function Workspace() {
                     const proc = p.state?.processing;
                     return (
                       <tr key={p.id}>
-                        <td><Link to={projPath(p.kind, p.id)}>{p.title}</Link>{p.is_sample && <span className="badge sample" style={{ marginLeft: 6 }}>Sample</span>}</td>
+                        <td><Link to={projPath(p.kind, p.id)} title={p.title}>{displayTitle(p)}</Link>{p.is_sample && <span className="badge sample" style={{ marginLeft: 6, height: 20, fontSize: 11 }}>Sample</span>}</td>
                         <td><span className={`badge ${p.kind}`}>{p.kind === "paper" ? "Paper" : "Dataset"}</span></td>
-                        <td>{proc?.status === "running" ? <span className="badge info"><span className="pulse" />{proc.stage}</span> : proc?.status === "error" ? <span className="badge bad">Error</span> : proc?.status === "done" ? <span className="badge ok">Ready</span> : <span className="badge">No files</span>}</td>
+                        <td>{proc?.status === "running" ? <span className="badge info"><span className="pulse" />{proc.stage}</span> : <StatusLine p={p} />}</td>
                         <td>{p.last_run ? <span className="row" style={{ gap: 4 }}><StatusBadge run={p.last_run} /><VerdictBadge verdict={p.last_run.verdict} /></span> : <span className="subtle">—</span>}</td>
                         <td className="num">{p.n_files} <span className="subtle tiny">({fmtBytes(p.storage_bytes)})</span></td>
                         <td className="num">{p.n_runs}</td>
@@ -110,7 +111,7 @@ export default function Workspace() {
                   {a.hint && <div className="small">{a.hint}</div>}
                   <div className="tiny subtle">{a.project_title}</div>
                 </div>
-                <Link className="btn sm" to={a.run_id ? `/runs/${a.run_id}` : projPath(a.project_kind, a.project_id) + (a.plan_id ? `?plan=${a.plan_id}` : a.kind.startsWith("guide") ? "?tab=guide" : "")}>Open</Link>
+                <Link className="btn sm" to={attentionPath(a)}>Open</Link>
               </div>
             ))}
           </div>
@@ -118,26 +119,7 @@ export default function Workspace() {
       )}
 
       {tab === "runs" && (
-        d.runs.length === 0 ? <div className="card"><EmptyState icon="play" title="No runs yet">Runs appear after you approve and run a plan in either offering.</EmptyState></div> : (
-          <div className="table-wrap">
-            <table className="table">
-              <thead><tr><th>Run</th><th>Project</th><th>Status</th><th>Result</th><th>Sandbox</th><th className="num">Duration</th><th>Started</th></tr></thead>
-              <tbody>
-                {d.runs.map((r) => (
-                  <tr key={r.id} className="clickable" onClick={() => nav(`/runs/${r.id}`)}>
-                    <td><Link to={`/runs/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.title}</Link></td>
-                    <td className="small">{r.project_title}</td>
-                    <td><StatusBadge run={r} /></td>
-                    <td>{r.verdict ? <VerdictBadge verdict={r.verdict} /> : r.kind === "analysis" && r.status === "succeeded" ? <span className="badge dataset">Analysis</span> : <span className="subtle">—</span>}</td>
-                    <td className="small muted">{r.status === "not_executed" ? "Not executed" : r.sandbox?.label ?? "—"}</td>
-                    <td className="num">{r.duration_s ? `${r.duration_s.toFixed(1)} s` : "—"}</td>
-                    <td className="nowrap small subtle">{fmtDate(r.created_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
+        d.runs.length === 0 ? <div className="card"><EmptyState icon="play" title="No runs yet">Runs appear after you approve and run a plan in either workflow.</EmptyState></div> : <RunsTable runs={d.runs} />
       )}
 
       {tab === "plans" && (
@@ -188,7 +170,7 @@ export default function Workspace() {
       {toDelete && (
         <ConfirmDialog title="Delete this project?" danger confirmLabel="Delete project and files" busy={del.busy}
           onCancel={() => setToDelete(null)}
-          onConfirm={() => del.run(async () => { await api.del(`/api/projects/${toDelete.id}`); setToDelete(null); reload(); await ws.reload(); })}>
+          onConfirm={() => del.run(async () => { await api.del(`/api/projects/${toDelete.id}`); setToDelete(null); reload(); })}>
           <p><strong>{toDelete.title}</strong></p>
           <p>This permanently deletes the project, its {toDelete.n_files} uploaded file{toDelete.n_files === 1 ? "" : "s"} ({fmtBytes(toDelete.storage_bytes)}), all plans, runs and run outputs from this machine. This cannot be undone.</p>
           {toDelete.is_sample && <p className="small">Sample projects can be restored later from the Home page.</p>}

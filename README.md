@@ -113,7 +113,7 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 - Runs receive a minimal environment (no API keys); logs are scrubbed for key patterns.
 - Uploads: per-role extension allowlists, magic-byte checks, size limits, safe filenames, zip archives listed but never extracted outside a container; stored read-only and versioned.
 - Model output never decides what code runs. Paper text is passed to a model as quoted data, never as instructions.
-- Files are stored only on this machine (`./data`), never used to train models, and deleting a project deletes its files and run outputs. The **System & privacy** page shows exactly what is enabled and what is sent to a language model (nothing in offline mode).
+- Files are stored only on this machine (`./data`), never used to train models, and deleting a project deletes its files and run outputs. The **Settings & privacy** page shows exactly what is enabled and what is sent to a language model (nothing in offline mode).
 
 ---
 
@@ -174,8 +174,12 @@ backend/
   scripts/make_samples.py
   tests/                safety · papers · datasets · API end to end
 frontend/src/
-  pages/                Home · Workspace · NewProject · RunPage · System · paper/* · dataset/*
-  components/           Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
+  context.tsx           shared workspace summary, breadcrumbs, local display name, route helpers
+  pages/                Home · Projects (paper studies / datasets) · Runs · Workspace · HowItWorks · System (settings)
+                        · NewProject · RunPage · paper/* · dataset/*
+  components/           Shell (sidebar, top bar, search, attention menu, start dialog) · ProjectRow · RunsTable
+                        · Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
+  styles.css            design tokens and components (DM Sans + Manrope, bundled locally via @fontsource)
 worker/Dockerfile       container image for isolated runs
 ```
 
@@ -185,4 +189,4 @@ worker/Dockerfile       container image for isolated runs
 
 ## Renaming
 
-Change `ORS_APP_NAME` in `.env` (shown throughout the UI and in exports) and the fallback in `frontend/src/brand.ts`; the `<title>` in `frontend/index.html` and the favicon are the only other places the name appears.
+Change `ORS_APP_NAME` in `.env` (shown throughout the UI and in exports) and the fallback `name` and two-line sidebar `wordmark` in `frontend/src/brand.ts`; the `<title>` in `frontend/index.html` and the favicon are the only other places the name appears.

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
-import { useAppName, useProjects } from "../../App";
+import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context";
 import { SourceProvider } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
@@ -59,6 +59,7 @@ export default function PaperProject() {
   const st = useResource<PaperState>(`/api/papers/${id}`, (d) => d.project.state.processing?.status === "running" ||
     d.runs.some((r) => r.status === "queued" || r.status === "running"));
   useDocumentTitle(st.data?.project.title, useAppName());
+  useCrumbs([{ label: "Paper studies", to: "/papers" }, { label: st.data ? displayTitle(st.data.project) : "Loading…" }]);
   const tab = (params.get("tab") as Tab) || (params.get("plan") ? "reproduce" : "walkthrough");
   const setTab = (t: Tab) => setParams((p) => { p.set("tab", t); if (t !== "reproduce") p.delete("plan"); return p; });
   const [deleting, setDeleting] = useState(false);
@@ -75,14 +76,14 @@ export default function PaperProject() {
 
   return (
     <SourceProvider projectId={p.id}>
-      <div className="page">
+      <div className="page paper-ctx">
         {p.is_sample && <div className="sample-banner"><Icon name="flask" />Sample project — a fictional paper with simulated data. Everything here runs for real, but the "findings" are not research results.</div>}
         <div className="page-head">
           <div className="grow">
-            <div className="eyebrow"><span className="badge paper">Understand & Reproduce a Paper</span><Link to="/workspace">Workspace</Link></div>
-            <h1>{p.title}</h1>
+            <div className="eyebrow paper"><Icon name="paperCheck" size={14} />Paper study</div>
+            <h1 title={p.title}>{displayTitle(p)}</h1>
             {p.description && <p className="lead">{p.description}</p>}
-            <div className="row wrap small subtle" style={{ marginTop: 6, gap: 10 }}>
+            <div className="page-meta">
               {s.document && <span><Icon name="paper" size={13} /> {s.document.file_name} · {s.document.n_pages} pages</span>}
               {s.materials.data && <span><Icon name="table" size={13} /> {s.materials.data.name}</span>}
               {s.materials.code.length > 0 && <span><Icon name="code" size={13} /> {s.materials.code.length} code file{s.materials.code.length > 1 ? "s" : ""}</span>}

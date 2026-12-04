@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
-import { useAppName, useProjects } from "../../App";
+import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context";
 import { Icon } from "../../components/Icon";
 import { PlanStatus } from "../../components/PlanCommon";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge } from "../../components/RunView";
@@ -39,6 +39,7 @@ export default function DatasetProject() {
   const st = useResource<DatasetState>(`/api/datasets/${id}`, (d) => d.project.state.processing?.status === "running" ||
     d.runs.some((r) => r.status === "queued" || r.status === "running"));
   useDocumentTitle(st.data?.project.title, useAppName());
+  useCrumbs([{ label: "Datasets", to: "/datasets" }, { label: st.data ? displayTitle(st.data.project) : "Loading…" }]);
   const [deleting, setDeleting] = useState(false);
   const del = useAsyncAction();
   const up = useAsyncAction();
@@ -57,14 +58,14 @@ export default function DatasetProject() {
   const latestRun = runForPlan ?? s.runs[0];
 
   return (
-    <div className="page">
+    <div className="page dataset-ctx">
       {p.is_sample && <div className="sample-banner"><Icon name="flask" />Sample project — simulated data with deliberate quality problems. Analyses run for real on that sample; they are not findings about real districts.</div>}
       <div className="page-head">
         <div className="grow">
-          <div className="eyebrow"><span className="badge dataset">Explore a Dataset</span><Link to="/workspace">Workspace</Link></div>
-          <h1>{p.title}</h1>
+          <div className="eyebrow dataset"><Icon name="database" size={14} />Dataset exploration</div>
+          <h1 title={p.title}>{displayTitle(p)}</h1>
           {p.description && <p className="lead">{p.description}</p>}
-          {s.data_file && <div className="small subtle" style={{ marginTop: 6 }}><Icon name="table" size={13} /> {s.data_file.name} · v{s.data_file.version} · {fmtBytes(s.data_file.size_bytes)} · sha256 {s.data_file.sha256.slice(0, 12)}… · stored unmodified</div>}
+          {s.data_file && <div className="page-meta"><span><Icon name="table" size={13} />{s.data_file.name}</span><span>v{s.data_file.version} · {fmtBytes(s.data_file.size_bytes)}</span><span className="mono tiny" title={s.data_file.sha256}>sha256 {s.data_file.sha256.slice(0, 12)}…</span><span><Icon name="lock" size={13} />Stored unmodified</span></div>}
         </div>
         <div className="row">
           <a className="btn sm" href={`/api/projects/${p.id}/export`} download><Icon name="download" size={14} />Export project</a>

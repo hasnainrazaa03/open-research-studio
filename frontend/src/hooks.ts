@@ -37,11 +37,14 @@ export function useResource<T>(path: string | null, pollWhile?: (d: T) => boolea
     void load();
   }, [load, path]);
 
+  // Keep polling while `pollWhile(data)` holds. If a poll fails (e.g. the server restarted), keep retrying
+  // with a gentler interval instead of stopping for good.
   useEffect(() => {
-    if (!data || !pollRef.current || !pollRef.current(data)) return;
-    const t = setTimeout(() => void load(), intervalMs);
+    if (!pollRef.current) return;
+    if (data !== undefined ? !pollRef.current(data) && !error : !error) return;
+    const t = setTimeout(() => void load(), error ? Math.max(intervalMs, 4000) : intervalMs);
     return () => clearTimeout(t);
-  }, [data, load, intervalMs]);
+  }, [data, error, load, intervalMs]);
 
   return { data, error, loading, reload: load, setData };
 }
