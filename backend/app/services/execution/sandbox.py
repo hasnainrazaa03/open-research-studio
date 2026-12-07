@@ -294,7 +294,7 @@ class ProcessBackend(Backend):
         # Code in a separate process runs as the server's own user. If that user can reach Docker (the app's
         # container is given the host's socket; on Linux the user may be in the docker group), the code could start
         # privileged containers, which is as good as root on the host: then this backend is not used at all, and
-        # runs wait until Docker isolation is ready.
+        # nothing runs until Docker isolation is ready (a run is recorded as not executed, with a Try again).
         return not docker_reachable()
 
     _unshare_ok: tuple[str | None] | None = None
@@ -359,9 +359,20 @@ def _docker_cli() -> str | None:
     return None
 
 
+CLI_ENV_KEEP = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "XDG_RUNTIME_DIR", "DOCKER_HOST",
+                "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "DOCKER_BUILDKIT")
+
+
+def cli_env() -> dict:
+    """The environment for helper commands (docker): what they need and none of the server's secrets. A new program's
+    /proc/<pid>/environ is readable by its user again, so code running as that user could otherwise read the keys."""
+    return {k: os.environ[k] for k in CLI_ENV_KEEP if k in os.environ}
+
+
 def _quiet(cmd: list[str], timeout: float = 10) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)  # noqa: S603 - fixed argv
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,  # noqa: S603 - fixed argv
+                              env=cli_env())
     except (subprocess.SubprocessError, OSError):
         return None
 
@@ -591,7 +602,7 @@ class DockerBackend(Backend):
                 # Output goes straight to files, so what a run printed is kept even when it is stopped.
                 try:
                     proc = subprocess.Popen(cmd, stdout=out_f, stderr=err_f,  # noqa: S603 - argv built here
-                                            stdin=subprocess.DEVNULL, close_fds=True)
+                                            stdin=subprocess.DEVNULL, close_fds=True, env=cli_env())
                 except OSError as exc:  # the docker program itself is gone
                     DockerBackend._cache = None
                     return ExecResult(None, "", "", 0.0, setup_error=f"The container could not be started: {exc}")
@@ -693,7 +704,8 @@ class WorkerImageBuild:
         logging.getLogger("ors.sandbox").info("Building the worker image %s", image)
         tail = ""
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)  # noqa: S603 - fixed argv
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800,  # noqa: S603 - fixed argv
+                               env=cli_env())
             ok = r.returncode == 0
             tail = " ".join((r.stdout + r.stderr).strip().splitlines()[-cls.LOG_LINES:])[-1200:]
         except (subprocess.SubprocessError, OSError) as exc:
@@ -838,7 +850,7 @@ def sandbox_status(refresh: bool = False) -> dict:
     out = {"configured": settings.sandbox, "backends": {}, "docker": docker}
     unavailable = {"docker": docker["reason"], "macos": "Only available on macOS.",
                    "process": "Not used while Docker is reachable from the app: code in a separate process could "
-                              "control Docker. Runs use Docker once it is ready."}
+                              "control Docker. Until Docker is ready, runs are not executed (try again then)."}
     for name, b in BACKENDS.items():
         ok = b.available()
         out["backends"][name] = {"available": ok, "reason": "" if ok else unavailable[name], **b.info(limits).to_dict()}

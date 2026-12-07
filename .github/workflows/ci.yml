@@ -83,6 +83,7 @@ jobs:
           uv venv "$RUNNER_TEMP/e2e" --python 3.12
           uv pip install --python "$RUNNER_TEMP/e2e" "playwright==$PLAYWRIGHT_VERSION"
       - name: Start the app (production settings, empty workspace)
+        id: server
         run: |
           mkdir -p "$RUNNER_TEMP/data"
           cd backend
@@ -95,6 +96,7 @@ jobs:
           ORS_SHOTS: ${{ runner.temp }}/shots
         run: '"$RUNNER_TEMP/e2e/bin/python" e2e/run_through.py'
       - name: Accessibility check (axe-core, every page)
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}  # also when the run-through failed
         env:
           ORS_BASE: http://127.0.0.1:8765
         run: '"$RUNNER_TEMP/e2e/bin/python" e2e/a11y_check.py'

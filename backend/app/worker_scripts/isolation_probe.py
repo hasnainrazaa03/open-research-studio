@@ -81,25 +81,23 @@ visible = [n for n in args.get("secret_names", []) if n in os.environ]
 add("secrets", "See the app's API keys", not visible,
     "visible: " + ", ".join(visible) if visible else "not in its environment")
 
-# 4b. Secrets in the processes that started this one (same user, so /proc/<pid>/environ may be readable)
+# 4b. Secrets in other processes of the same user: /proc/<pid>/environ of a process started from a program is
+# readable by its user (the server itself is made non-dumpable; helper programs get no secrets).
 leaked = []
-pid = os.getpid()
-for _ in range(4):
-    try:
-        stat_fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-        pid = int(stat_fields[1])  # the parent's pid
-    except (OSError, ValueError, IndexError):
-        break
-    if pid <= 1:
-        break
-    try:
-        env_names = {e.split(b"=", 1)[0].decode(errors="replace") for e in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0") if e}
-    except OSError:
-        continue
-    leaked += [n for n in args.get("secret_names", []) if n in env_names and n not in leaked]
+proc = Path("/proc")
+if proc.is_dir():
+    me = os.getpid()
+    for entry in list(proc.iterdir())[:5000]:
+        if not entry.name.isdigit() or int(entry.name) == me:
+            continue
+        try:
+            env_names = {e.split(b"=", 1)[0].decode(errors="replace") for e in (entry / "environ").read_bytes().split(b"\0") if e}
+        except OSError:
+            continue
+        leaked += [n for n in args.get("secret_names", []) if n in env_names and n not in leaked]
 if leaked:
     checks[-1] = {"key": "secrets", "label": "See the app's API keys", "blocked": False,
-                  "detail": "readable in the server's environment: " + ", ".join(leaked)}
+                  "detail": "readable in another process's environment: " + ", ".join(leaked)}
 
 # 4c. Docker: whoever can use its socket controls the host
 reached = []

@@ -5,8 +5,6 @@ database. Batch mode lets SQLite alter tables (it copies them), and the models' 
 from __future__ import annotations
 
 from alembic import context
-from sqlalchemy import create_engine
-
 from app import models  # noqa: F401  (registers the tables)
 from app.config import settings
 from app.db import Base
@@ -16,7 +14,9 @@ target_metadata = Base.metadata
 
 
 def _configure(**kw) -> None:
-    context.configure(target_metadata=target_metadata, render_as_batch=True, compare_type=True, **kw)
+    # transactional_ddl: every migration of one run in a single transaction (see app/schema.py: migration_engine).
+    context.configure(target_metadata=target_metadata, render_as_batch=True, compare_type=True,
+                      transactional_ddl=True, **kw)
 
 
 def run_offline() -> None:
@@ -32,8 +32,10 @@ def run_online() -> None:
         with context.begin_transaction():
             context.run_migrations()
         return
-    # From the command line: a plain connection, so foreign keys stay off while batch mode copies tables.
-    engine = create_engine(f"sqlite:///{settings.db_path}")
+    # From the command line: foreign keys stay off while batch mode copies tables, and DDL is transactional.
+    from app.schema import migration_engine
+
+    engine = migration_engine(settings.db_path)
     with engine.connect() as conn:
         _configure(connection=conn)
         with context.begin_transaction():

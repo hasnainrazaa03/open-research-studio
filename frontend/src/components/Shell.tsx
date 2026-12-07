@@ -22,7 +22,9 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
   const attention = ws?.attention ?? [];
   const attBad = attention.some((a) => a.severity === "error");
   const tmpl = health?.sandbox.template.backend;
-  const execLabel = offline ? "Server not responding" : health ? (tmpl ? health.sandbox.backends[tmpl]?.label : "Demo mode — nothing executes") : "Checking…";
+  const execLabel = offline ? "Server not responding" : health ? (tmpl ? health.sandbox.backends[tmpl]?.label
+    : health.sandbox.configured === "demo" ? "Demo mode — nothing executes"
+    : health.sandbox.docker.state === "building" ? "Preparing Docker isolation…" : "Runs paused: no safe sandbox") : "Checking…";
   const [line1, line2] = appName === BRAND.name ? BRAND.wordmark : [appName, "Research workbench"];
   const aside = useRef<HTMLElement>(null);
   // Opening the menu on a narrow screen moves focus into it; closing it returns focus to the menu button.

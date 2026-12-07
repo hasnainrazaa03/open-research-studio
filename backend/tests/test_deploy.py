@@ -247,10 +247,10 @@ from app.main import _not_dumpable
 from app.services.execution import sandbox as sb
 from app.services.execution.runner import run_system_script
 
-# /proc/<pid>/environ shows the environment a process started with (where a server's API keys are). Stand-in key: a
-# variable this process started with that runs do not get.
-started = {e.split(b"=", 1)[0].decode() for e in Path("/proc/self/environ").read_bytes().split(b"\0") if e}
-name = sorted(started - set(sb._minimal_env(Path(tempfile.mkdtemp()))) - {"_"})[0]
+# /proc/<pid>/environ shows the environment a process started with (where a server's API keys are). The stand-in key
+# is a variable only this process started with (its name is unique to this test).
+name = sys.argv[1]
+assert name.encode() + b"=" in Path("/proc/self/environ").read_bytes()
 sb.ProcessBackend._unshare_ok = (None,)  # a plain child process of this one
 args = {"backend": "process", "projects_dir": "/nonexistent", "home": None, "write_probe": "/nonexistent/x",
         "data_dir": "/nonexistent", "secret_names": [name], "docker_sockets": []}
@@ -268,8 +268,9 @@ print(json.dumps({"before": before, "after": blocked()}))
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc and prctl are Linux only")
 def test_runs_cannot_read_the_servers_environment_once_it_is_not_dumpable(tmp_path):
     # In a fresh process: this test process may already be non-dumpable (the app's startup made it so).
-    env = {k: v for k, v in os.environ.items()} | {"ORS_DATA_DIR": str(tmp_path), "ORS_SEED_SAMPLES": "false"}
-    r = subprocess.run([sys.executable, "-c", NOT_DUMPABLE_SCENARIO], cwd=REPO_ROOT / "backend", env=env,
+    name = f"ORS_TEST_STAND_IN_KEY_{os.getpid()}_{tmp_path.name[-6:].upper()}"
+    env = dict(os.environ) | {"ORS_DATA_DIR": str(tmp_path), "ORS_SEED_SAMPLES": "false", name: "not-a-real-key"}
+    r = subprocess.run([sys.executable, "-c", NOT_DUMPABLE_SCENARIO, name], cwd=REPO_ROOT / "backend", env=env,
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-2000:]
     seen = json.loads(r.stdout.strip().splitlines()[-1])
@@ -281,3 +282,15 @@ def test_head_requests_and_no_api_doc_pages(client):
     for path in ("/docs", "/redoc"):
         assert "swagger" not in client.get(path).text.lower() and "redoc.standalone" not in client.get(path).text
     assert client.get("/openapi.json").status_code == 200
+
+
+def test_helper_commands_get_no_secrets(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key-123456")
+    monkeypatch.setenv("ORS_PASSWORD", "not-a-real-password")
+    monkeypatch.setenv("DOCKER_HOST", "unix:///var/run/docker.sock")
+    env = sb.cli_env()
+    assert "ANTHROPIC_API_KEY" not in env and "ORS_PASSWORD" not in env and env["DOCKER_HOST"].startswith("unix://")
+    seen = {}
+    monkeypatch.setattr(sb.subprocess, "run", lambda cmd, **kw: seen.update(kw) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    sb._quiet(["docker", "info"])
+    assert "ANTHROPIC_API_KEY" not in seen["env"]

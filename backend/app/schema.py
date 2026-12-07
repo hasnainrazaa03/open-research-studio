@@ -11,6 +11,7 @@ To change the schema, see README → "Changing the database schema".
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import sqlite3
@@ -22,7 +23,8 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, create_engine, inspect
+from sqlalchemy import Engine, create_engine, event, inspect
+from sqlalchemy.exc import DBAPIError
 
 from .config import settings
 
@@ -45,6 +47,25 @@ def alembic_config(script_location: Path = MIGRATIONS) -> Config:
 
 def head_revision(script_location: Path = MIGRATIONS) -> str:
     return ScriptDirectory.from_config(alembic_config(script_location)).get_current_head()
+
+
+def migration_engine(db_path: Path) -> Engine:
+    """An engine for changing the schema. Foreign keys stay OFF (SQLite batch mode rebuilds a table by copying it and
+    dropping the old one; with foreign keys on, that drop would delete every row that refers to it). And schema
+    changes are transactional: Python's sqlite3 driver commits before DDL on its own, so it is told to leave
+    transactions alone and BEGIN is issued explicitly (SQLAlchemy's documented pysqlite recipe). A migration that
+    fails partway is then rolled back completely."""
+    engine = create_engine(f"sqlite:///{db_path}")
+
+    @event.listens_for(engine, "connect")
+    def _no_driver_transactions(dbapi_connection, _record):  # pragma: no cover - trivial
+        dbapi_connection.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def _begin(conn):  # pragma: no cover - trivial
+        conn.exec_driver_sql("BEGIN")
+
+    return engine
 
 
 def current_revision(db_path: Path | None = None) -> str | None:
@@ -71,34 +92,57 @@ def backup_database(db_path: Path, dest_dir: Path, label: str) -> Path:
     return dest
 
 
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _backup_once(db_path: Path, dest_dir: Path, label: str) -> Path:
+    """A copy before changing the schema, unless the newest copy with the same label is identical (a start that was
+    refused, or an upgrade that failed and was rolled back, must not pile up copies at every restart)."""
+    try:
+        fresh = backup_database(db_path, dest_dir, label)
+        same = [p for p in sorted(dest_dir.glob(f"studio-*-{label}.db")) if p != fresh]
+        if same and _file_sha256(same[-1]) == _file_sha256(fresh):
+            fresh.unlink()
+            return same[-1]
+        return fresh
+    except (OSError, sqlite3.Error) as exc:
+        raise SchemaError(f"Could not save a copy of the database in {dest_dir} before changing it ({exc}). Nothing "
+                          "was changed. Free some disk space or make that folder writable, then start again.") from exc
+
+
 def _prune_automatic_backups(dest_dir: Path) -> None:
     for old in sorted(dest_dir.glob("studio-*-before-*.db"))[:-KEEP_AUTOMATIC_BACKUPS]:
         old.unlink(missing_ok=True)
 
 
-def _upgrade(engine: Engine, cfg: Config, target: str) -> None:
+def _orphans(conn) -> int:
+    return len(conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall())
+
+
+def _upgrade(engine: Engine, cfg: Config, target: str, orphans_before: int | None = None) -> None:
+    """Run the migrations up to ``target`` in one transaction. With ``orphans_before``, also refuse (and roll back)
+    an upgrade that leaves more rows pointing at rows that do not exist than there were before it."""
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         try:
             command.upgrade(cfg, target)
         finally:
             cfg.attributes.pop("connection", None)
-
-
-def _stamp(engine: Engine, cfg: Config, revision: str) -> None:
-    with engine.begin() as conn:
-        cfg.attributes["connection"] = conn
-        try:
-            command.stamp(cfg, revision)
-        finally:
-            cfg.attributes.pop("connection", None)
+        if orphans_before is not None and (after := _orphans(conn)) > orphans_before:
+            raise SchemaError(f"The upgrade would leave {after - orphans_before} rows referring to rows that do not "
+                              "exist, so it was rolled back.")
 
 
 def _adopt_unversioned(engine: Engine, cfg: Config) -> list[str]:
     """Record a database made before migrations as the baseline. Its tables must have every baseline column; any
     baseline table it lacks is created exactly as the baseline migration creates it. Returns the tables added."""
     with tempfile.TemporaryDirectory(prefix="ors-baseline-") as tmp:
-        ref = create_engine(f"sqlite:///{tmp}/baseline.db")
+        ref = migration_engine(Path(tmp) / "baseline.db")
         try:
             _upgrade(ref, cfg, BASELINE)
             with ref.connect() as rc:
@@ -124,7 +168,11 @@ def _adopt_unversioned(engine: Engine, cfg: Config) -> list[str]:
         for table, sql in ddl:
             if table in added:
                 conn.exec_driver_sql(sql)
-    _stamp(engine, cfg, BASELINE)
+        cfg.attributes["connection"] = conn  # recorded in the same transaction as the tables it adds
+        try:
+            command.stamp(cfg, BASELINE)
+        finally:
+            cfg.attributes.pop("connection", None)
     return added
 
 
@@ -138,13 +186,19 @@ def upgrade_database(db_path: Path | None = None, script_location: Path = MIGRAT
     script = ScriptDirectory.from_config(cfg)
     head = script.get_current_head()
     known = {rev.revision for rev in script.walk_revisions()}
-    # A plain connection: foreign keys stay OFF while migrations run. SQLite batch mode rebuilds a table by copying
-    # it and dropping the old one; with foreign keys on, that drop would delete every row that refers to it.
-    engine = create_engine(f"sqlite:///{db_path}")
+    engine = migration_engine(db_path)
     try:
-        with engine.connect() as conn:
-            current = MigrationContext.configure(conn).get_current_revision()
-            tables = set(inspect(conn).get_table_names()) - {"alembic_version"}
+        try:
+            with engine.connect() as conn:
+                current = MigrationContext.configure(conn).get_current_revision()
+                tables = set(inspect(conn).get_table_names()) - {"alembic_version"}
+                orphans = _orphans(conn) if tables else 0
+        except DBAPIError as exc:
+            raise SchemaError(f"The database file {db_path} cannot be read ({exc.orig}). It may be damaged: restore a "
+                              "backup into a new data folder (README → Backups). Nothing was changed.") from exc
+        if orphans:
+            log.warning("The database has %d rows that refer to rows that do not exist (from before this start).",
+                        orphans)
         result = {"from": current, "to": head, "adopted": False, "added_tables": [], "backup": None}
         if current is not None and current not in known:
             raise SchemaError(
@@ -152,7 +206,7 @@ def upgrade_database(db_path: Path | None = None, script_location: Path = MIGRAT
                 f"to {head}). Update the app to that version or later, or restore a backup made with this version. "
                 "Nothing was changed.")
         if current is None and tables:
-            result["backup"] = str(backup_database(db_path, backup_dir, "before-migrations"))
+            result["backup"] = str(_backup_once(db_path, backup_dir, "before-migrations"))
             result["added_tables"] = _adopt_unversioned(engine, cfg)
             result["adopted"] = True
             current = BASELINE
@@ -160,13 +214,16 @@ def upgrade_database(db_path: Path | None = None, script_location: Path = MIGRAT
                      f" (added tables: {', '.join(result['added_tables'])})" if result["added_tables"] else "")
         if current != head:
             if current is not None and result["backup"] is None:
-                result["backup"] = str(backup_database(db_path, backup_dir, f"before-{head}"))
-            _upgrade(engine, cfg, "head")
-            with engine.connect() as conn:
-                broken = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
-            if broken:
-                raise SchemaError(f"After upgrading, {len(broken)} rows refer to rows that do not exist. The database "
-                                  f"before the upgrade is saved at {result['backup']}.")
+                result["backup"] = str(_backup_once(db_path, backup_dir, f"before-{head}"))
+            try:
+                _upgrade(engine, cfg, "head", orphans_before=orphans)
+            except Exception as exc:  # noqa: BLE001 - every failure becomes an explanation, and nothing is changed
+                why = str(exc) if isinstance(exc, SchemaError) else f"{type(exc).__name__}: {exc}"
+                raise SchemaError(
+                    f"Upgrading the database from schema {current or 'empty'} to {head} failed ({why}). Nothing was "
+                    "changed: the upgrade was rolled back." + (f" A copy of the database from before is at "
+                    f"{result['backup']}." if result["backup"] else "") + " Start the previous version of the app, "
+                    "or report the problem.") from exc
             log.info("Upgraded the database schema from %s to %s", current or "empty", head)
         if result["backup"]:
             _prune_automatic_backups(backup_dir)

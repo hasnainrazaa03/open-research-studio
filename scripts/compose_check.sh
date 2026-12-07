@@ -20,6 +20,10 @@ dc() { docker compose -f "$ROOT/compose.yaml" -p "$PROJECT" "$@"; }
 RESTORED="$PROJECT-restored"
 dr() { docker compose -f "$ROOT/compose.yaml" -p "$RESTORED" "$@"; }
 cleanup() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "== The check failed: the app's log (last 150 lines)"; dc logs --no-color --tail 150 app 2>&1 || true
+  fi
   if [ -n "${ORS_CHECK_KEEP:-}" ]; then
     echo "Left running on http://127.0.0.1:$PORT. Remove with: docker compose -f $ROOT/compose.yaml -p $PROJECT down -v"
   else

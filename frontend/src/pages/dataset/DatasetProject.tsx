@@ -189,7 +189,9 @@ export default function DatasetProject() {
         <div className="callout bad" style={{ marginBottom: 16 }} role="alert"><Icon name="alert" className="ic" /><div className="grow">
           <strong>{proc.error?.message}</strong><div className="small">{proc.error?.hint}</div>
           {/* A problem in the file fails the same way every time: only a stopped or crashed worker is worth retrying. */}
-          {["runtime_error", "resource_limit", "internal"].includes(proc.error?.type ?? "") ? <>
+          {proc.error?.type === "sandbox_unavailable" ? <>
+            <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Try again</button></div>
+          </> : ["runtime_error", "resource_limit", "internal"].includes(proc.error?.type ?? "") ? <>
             <div className="small" style={{ marginTop: 6 }}>Use “Replace file” above to upload a corrected version, or try again.</div>
             <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Try again</button></div>
           </> : <div className="small" style={{ marginTop: 6 }}>Use “Replace file” above to upload a corrected version.</div>}

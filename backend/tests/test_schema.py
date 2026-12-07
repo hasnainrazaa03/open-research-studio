@@ -158,3 +158,82 @@ def test_only_the_newest_automatic_copies_are_kept(tmp_path):
 
 def test_the_baseline_is_the_first_revision():
     assert BASELINE == "0001" and (MIGRATIONS / "versions" / "0001_baseline.py").is_file()
+
+
+def _scripts_with(tmp_path: Path, upgrade_body: str) -> Path:
+    scripts = tmp_path / "migrations"
+    shutil.copytree(MIGRATIONS, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    (scripts / "versions" / "0099_test.py").write_text(
+        f'from alembic import op\nimport sqlalchemy as sa\nrevision = "0099"\ndown_revision = "{head_revision()}"\n'
+        f"branch_labels = None\ndepends_on = None\n\ndef upgrade():\n{upgrade_body}\n\ndef downgrade():\n    pass\n")
+    return scripts
+
+
+def _with_project(db: Path, tmp_path: Path) -> None:
+    upgrade_database(db, backup_dir=tmp_path / "backups")
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO projects (id, kind, title, description, is_sample, state, created_at, updated_at) "
+                "VALUES ('p1', 'dataset', 'Survey', '', 0, '{}', '2026-12-01', '2026-12-01')")
+    con.commit()
+    con.close()
+
+
+def test_a_migration_that_fails_partway_changes_nothing_and_can_be_retried(tmp_path):
+    scripts = _scripts_with(tmp_path, '    op.add_column("notes", sa.Column("archived", sa.Boolean(), nullable=True))\n'
+                                      '    op.execute("UPDATE projects SET title = \'changed\'")\n'
+                                      '    op.execute("SELECT no_such_function()")')
+    db = tmp_path / "studio.db"
+    _with_project(db, tmp_path)
+    for attempt in (1, 2):  # the second start must fail the same way, not on a half-applied change
+        with pytest.raises(SchemaError, match="rolled back") as err:
+            upgrade_database(db, script_location=scripts, backup_dir=tmp_path / "backups")
+        assert "no_such_function" in str(err.value) and "before-0099.db" in str(err.value), attempt
+    assert current_revision(db) == head_revision()
+    assert "archived" not in [r[1] for r in _rows(db, "PRAGMA table_info(notes)")]
+    assert _rows(db, "SELECT title FROM projects") == [("Survey",)]
+    assert len(list((tmp_path / "backups").glob("*before-0099.db"))) == 1  # not one more copy per start
+
+
+def test_a_refused_start_does_not_pile_up_copies(tmp_path):
+    db = tmp_path / "studio.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE projects (id VARCHAR(32) PRIMARY KEY, title VARCHAR(300))")
+    con.commit()
+    con.close()
+    for _ in range(3):
+        with pytest.raises(SchemaError):
+            upgrade_database(db, backup_dir=tmp_path / "backups")
+    assert len(list((tmp_path / "backups").iterdir())) == 1
+
+
+def test_rows_left_dangling_by_an_upgrade_roll_it_back_but_old_ones_do_not_block(tmp_path):
+    db = tmp_path / "studio.db"
+    _with_project(db, tmp_path)
+    con = sqlite3.connect(db)  # an orphan from before (foreign keys are off in plain sqlite3)
+    con.execute("INSERT INTO notes (id, project_id, body, ref_label, created_at, updated_at) "
+                "VALUES ('n0', 'gone', 'old', '', '2026-12-01', '2026-12-01')")
+    con.commit()
+    con.close()
+    dangling = _scripts_with(tmp_path / "a", '    op.execute("INSERT INTO notes (id, project_id, body, ref_label, '
+                                             'created_at, updated_at) VALUES (\'n1\', \'nope\', \'x\', \'\', '
+                                             '\'2026-12-01\', \'2026-12-01\')")')
+    with pytest.raises(SchemaError, match="referring to rows that do not exist"):
+        upgrade_database(db, script_location=dangling, backup_dir=tmp_path / "backups")
+    assert current_revision(db) == head_revision() and _rows(db, "SELECT id FROM notes") == [("n0",)]
+    harmless = _scripts_with(tmp_path / "b", "    pass")
+    assert upgrade_database(db, script_location=harmless, backup_dir=tmp_path / "backups")["to"] == "0099"
+
+
+def test_a_damaged_database_or_an_unwritable_backups_folder_is_explained(tmp_path):
+    bad = tmp_path / "studio.db"
+    bad.write_bytes(b"this is not a database at all" * 100)
+    with pytest.raises(SchemaError, match="cannot be read"):
+        upgrade_database(bad, backup_dir=tmp_path / "backups")
+    db = tmp_path / "ok" / "studio.db"
+    db.parent.mkdir()
+    _legacy_db(db)
+    not_a_folder = tmp_path / "a-file"
+    not_a_folder.write_text("")  # the backups folder cannot be made under a file (as when the disk refuses it)
+    with pytest.raises(SchemaError, match="Could not save a copy"):
+        upgrade_database(db, backup_dir=not_a_folder / "backups")
+    assert current_revision(db) is None  # nothing was changed

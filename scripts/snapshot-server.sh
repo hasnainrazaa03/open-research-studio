@@ -21,4 +21,4 @@ ln -s "$ROOT/frontend/node_modules" "$SRC/frontend/node_modules"
 rm -rf "$WORK/data" && mkdir -p "$WORK/data"
 echo "Serving $(git -C "$SRC" rev-parse --short HEAD) on http://127.0.0.1:$PORT (data: $WORK/data)"
 cd "$SRC/backend"
-ORS_DATA_DIR="$WORK/data" exec "$ROOT/backend/.venv/bin/python" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT"
+ORS_DATA_DIR="$WORK/data" ORS_HOST=127.0.0.1 ORS_PORT="$PORT" exec "$ROOT/backend/.venv/bin/python" -m app.serve

@@ -30,7 +30,6 @@ from .web import SecurityHeaders
 setup_logging()
 
 
-@asynccontextmanager
 def _not_dumpable() -> None:
     """Linux: make this process non-dumpable, so code running as the same user (a run in the separate-process
     sandbox) cannot read the server's memory or /proc/<pid>/environ, where API keys live."""
@@ -41,6 +40,7 @@ def _not_dumpable() -> None:
             logging.getLogger("ors").warning("Could not make the server process non-dumpable")
 
 
+@asynccontextmanager
 async def lifespan(_app: FastAPI):
     _not_dumpable()
     access_config()  # settle who may use the app (and generate a password if one is needed) before serving

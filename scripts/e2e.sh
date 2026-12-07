@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Browser run-through of both workflows against an isolated snapshot of a commit (default: HEAD).
+# Browser run-through of both workflows, then the accessibility check, against an isolated snapshot of a commit
+# (default: HEAD), served with production settings.
 # Needs Python Playwright (pip install playwright) and Google Chrome.
 #
 #   scripts/e2e.sh [commit] [port]
@@ -19,3 +20,4 @@ for _ in $(seq 1 120); do
 done
 ORS_BASE="http://127.0.0.1:$PORT" ORS_SHOTS="$WORK/shots" python3 "$ROOT/e2e/run_through.py"
 echo "Screenshots: $WORK/shots"
+ORS_BASE="http://127.0.0.1:$PORT" python3 "$ROOT/e2e/a11y_check.py"

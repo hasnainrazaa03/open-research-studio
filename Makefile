@@ -21,14 +21,15 @@ build:            ## Build the web app into frontend/dist
 run: build        ## Single process with production settings: API + built web app on http://127.0.0.1:8000
 	cd backend && .venv/bin/python -m app.serve
 
-e2e:              ## Browser run-through on an isolated snapshot of HEAD (needs Python Playwright + Chrome)
+e2e:              ## Browser run-through + accessibility check on an isolated snapshot of HEAD (Python Playwright + Chrome)
 	./scripts/e2e.sh
 
 test:             ## Backend tests + frontend type-check
 	cd backend && .venv/bin/python -m pytest -q
 	cd frontend && npx tsc -b
 
-ci: test build e2e compose-check  ## Everything CI checks (.github/workflows/ci.yml), on this machine
+ci: worker-image test build e2e compose-check  ## Everything CI checks (.github/workflows/ci.yml), on this machine
+	@cd backend && uv lock --check
 
 samples:          ## Regenerate the bundled sample paper/data (already committed)
 	cd backend && .venv/bin/python scripts/make_samples.py
@@ -41,7 +42,8 @@ worker-requirements: ## Re-pin worker/requirements.txt to backend/uv.lock (after
 
 db-revision:      ## Write a schema migration from model changes: make db-revision m="add notes.pinned"
 	@test -n "$(m)" || { echo 'Describe the change: make db-revision m="add notes.pinned"'; exit 1; }
-	cd backend && .venv/bin/alembic upgrade head && .venv/bin/alembic revision --autogenerate -m "$(m)"
+	cd backend && .venv/bin/python -c "from app.schema import upgrade_database; upgrade_database()" \
+	  && .venv/bin/alembic revision --autogenerate -m "$(m)"
 
 backup:           ## Back up the data folder (the app may keep running): make backup [out=path.tar.gz]
 	cd backend && .venv/bin/python -m app.backup create $(if $(out),"$(abspath $(out))",)

@@ -57,7 +57,7 @@ def _location() -> str:
     from .services.execution.sandbox import in_container
 
     if in_container():
-        return "the app's data volume, mounted at /data in its container (ors-data with compose.yaml)"
+        return "the app's data volume, mounted at /data in its container (with compose.yaml: the volume <project>_ors-data, e.g. open-research-studio_ors-data)"
     return str(settings.data_dir)
 
 
