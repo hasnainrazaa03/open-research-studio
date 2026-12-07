@@ -52,6 +52,7 @@ export function AssessmentCard({ a, onPlan }: { a: Assessment; onPlan?: () => vo
               <div className="label">Columns used</div>
               <dl className="kv">{vars.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd className="mono small">{Array.isArray(v) ? v.join(", ") : String(v)}</dd></div>)}</dl>
               <div className="tiny subtle">Matched by {a.mapping_source}. You can change any of these in the plan.</div>
+              {a.fallback_reason && <div className="tiny" style={{ color: "var(--warn)" }}>{a.fallback_reason}</div>}
             </div>
           </div>
         )}

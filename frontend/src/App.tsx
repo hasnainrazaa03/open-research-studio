@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Icon } from "./components/Icon";
 import { Sidebar, Topbar } from "./components/Shell";
+import { SignInAgain } from "./components/SignInAgain";
 import { EmptyState } from "./components/ui";
 import { CrumbsContext, WorkspaceContext, type Crumb } from "./context";
 import { HealthContext, useResource } from "./hooks";
@@ -88,6 +89,7 @@ export default function App() {
         <CrumbsContext.Provider value={{ crumbs, set: setCrumbs }}>
           <div className="shell">
             <a className="skip-link" href="#main">Skip to content</a>
+            <SignInAgain />
             {menu && <div className="scrim" onClick={() => setMenu(false)} />}
             <Sidebar open={menu} onNavigate={() => setMenu(false)} />
             <div className="main">

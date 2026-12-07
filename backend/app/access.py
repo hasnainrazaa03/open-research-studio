@@ -42,7 +42,9 @@ from .config import settings
 
 log = logging.getLogger("ors.access")
 
-COOKIE = "ors_session"
+COOKIE_PREFIX = "ors_session"
+# Headers that only a proxy adds: a request carrying any of them did not come straight from a browser on this computer.
+PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host", "x-forwarded-proto", "via")
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Answered without signing in: health checks (they reveal nothing), and what signing in needs.
 OPEN_PATHS = {"/api/health/live", "/api/health/ready", "/login", "/api/auth/login", "/api/auth/status",
@@ -64,6 +66,9 @@ class AccessConfig:
     proxy_header: str = ""
     proxies: tuple = ()
     generated_file: Path | None = None
+    # Per installation: browsers keep cookies per host, not per port, so two installations on one machine must not
+    # share a cookie name (signing in to one would sign you out of the other).
+    cookie_name: str = COOKIE_PREFIX
 
 
 _config: AccessConfig | None = None
@@ -128,9 +133,12 @@ def _build() -> AccessConfig:
         # Listening beyond this computer without a password: generate one rather than serve everyone.
         generated = settings.data_dir / ".access-password"
         password, source = _private_file(generated, lambda: secrets.token_urlsafe(12)), "generated"
-        log.warning("Sign-in is required because the server listens on %s. A password was generated and stored in %s "
-                    "(in the compose setup: docker compose exec -u ors app cat %s). Set ORS_PASSWORD to choose your own.",
-                    settings.host, generated, generated)
+        from .services.execution.sandbox import in_container
+
+        how = (f"read it with: docker compose exec -u ors app cat {generated}" if in_container()
+               else f"read it from the file {generated}")
+        log.warning("Sign-in is required because the server listens on %s. A password was generated (%s). "
+                    "Set ORS_PASSWORD to choose your own.", settings.host, how)
     if not password:
         return AccessConfig(mode="local", proxies=proxies)
     secret = (settings.secret_key or _private_file(settings.data_dir / ".secret-key",
@@ -138,8 +146,9 @@ def _build() -> AccessConfig:
     salt = os.urandom(16)
     key = _hash(password, salt)
     fingerprint = hmac.new(secret, hashlib.sha256(password.encode()).digest(), hashlib.sha256).hexdigest()[:16]
+    cookie = f"{COOKIE_PREFIX}_{hmac.new(secret, b'cookie-name', hashlib.sha256).hexdigest()[:8]}"
     return AccessConfig(mode="password", password_source=source, salt=salt, password_key=key, secret=secret,
-                        fingerprint=fingerprint, proxies=proxies, generated_file=generated)
+                        fingerprint=fingerprint, proxies=proxies, generated_file=generated, cookie_name=cookie)
 
 
 def config() -> AccessConfig:
@@ -149,6 +158,10 @@ def config() -> AccessConfig:
             if _config is None:
                 _config = _build()
     return _config
+
+
+def cookie_name() -> str:
+    return config().cookie_name
 
 
 def reset_config() -> None:
@@ -238,8 +251,13 @@ def _cross_site(headers: Headers, scheme: str, via_proxy: bool) -> bool:
 
 
 def _wants_html(scope: Scope, headers: Headers) -> bool:
-    return (scope["method"] in {"GET", "HEAD"} and not scope["path"].startswith("/api/")
-            and "text/html" in headers.get("accept", ""))
+    accept = headers.get("accept", "")
+    if scope["method"] in {"GET", "HEAD"}:
+        return not scope["path"].startswith("/api/") and "text/html" in accept
+    # A form the browser submits (the sign-in page) gets a page back, not JSON.
+    form = headers.get("content-type", "").split(";")[0].strip() in {"application/x-www-form-urlencoded",
+                                                                       "multipart/form-data"}
+    return form and "text/html" in accept
 
 
 def _refusal(scope: Scope, headers: Headers, status: int, message: str, hint: str, code: str) -> Response:
@@ -279,11 +297,15 @@ class AccessControl:
 
         if scope["method"] not in SAFE_METHODS and _cross_site(headers, scope.get("scheme", "http"), _trusted(cfg, peer)):
             await _refusal(scope, headers, 403, "Refused a change requested by another website.",
-                           "Make the change from this app's own pages.", "cross_site")(scope, receive, send)
+                           "Make the change from this app's own pages. If this keeps happening on the app's own pages, "
+                           "it is behind a reverse proxy that does not pass the original address: it must keep the "
+                           "Host header (or send X-Forwarded-Host) and send X-Forwarded-Proto, and ORS_TRUSTED_PROXIES "
+                           "must include it (README → Run it with Docker Compose).", "cross_site")(scope, receive, send)
             return
 
         if cfg.mode == "local":
-            if not (is_loopback(peer) and not forwarded):
+            proxied = forwarded or any(h in headers for h in PROXY_HEADERS)
+            if not (is_loopback(peer) and not proxied):
                 await _refusal(scope, headers, 403, "This app only answers requests made on the computer it runs on.",
                                "To open it from other machines, give it a password (ORS_PASSWORD) or put it behind a "
                                "proxy that signs people in: see README → Access protection.",
@@ -299,7 +321,7 @@ class AccessControl:
         elif path in OPEN_PATHS:
             token = current_client.set(f"ip:{client}")
         elif cfg.mode == "password":
-            sid = session_id(cookie_parser(headers.get("cookie", "")).get(COOKIE))
+            sid = session_id(cookie_parser(headers.get("cookie", "")).get(cfg.cookie_name))
             if sid is None:
                 if _wants_html(scope, headers):
                     target = path + (f"?{scope['query_string'].decode('latin-1')}" if scope.get("query_string") else "")

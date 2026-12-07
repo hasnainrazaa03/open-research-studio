@@ -455,6 +455,8 @@ export interface Assessment {
   assumptions: string[];
   limitations: string[];
   mapping_source: string;
+  /** Why the language model was not used (configured, but failed or over a limit). */
+  fallback_reason?: string | null;
   plan_id?: string;
   provider?: { name?: string; model?: string };
   created_at?: string;

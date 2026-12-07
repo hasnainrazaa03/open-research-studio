@@ -107,17 +107,20 @@ def test_signing_in_and_out(mode):
     mode(password="correct horse battery")
     c = client_from(REMOTE)
     wrong = c.post("/api/auth/login", data={"password": "nope", "next": "/projects"})
-    assert wrong.status_code == 401 and "not right" in wrong.text and "aria-invalid" in wrong.text
+    # Back to the sign-in page by redirect, so Back and Reload never resubmit the password.
+    assert wrong.status_code == 303 and wrong.headers["location"] == "/login?next=/projects&error=wrong"
+    again = c.get(wrong.headers["location"])
+    assert "not right" in again.text and "aria-invalid" in again.text
     r = c.post("/api/auth/login", data={"password": "correct horse battery", "next": "/projects?kind=paper"})
     assert r.status_code == 303 and r.headers["location"] == "/projects?kind=paper"
     cookie = r.headers["set-cookie"].lower()
-    assert "ors_session=" in cookie and "httponly" in cookie and "samesite=strict" in cookie
+    assert cookie.startswith(access.cookie_name() + "=") and "httponly" in cookie and "samesite=strict" in cookie
     assert "secure" not in cookie  # plain http here; see the proxy test for https
     assert c.get("/api/workspace").status_code == 200
     assert c.get("/api/auth/status").json()["signed_in"] is True
     assert c.get("/login").status_code == 303  # already signed in
     out = c.post("/api/auth/logout", data={})
-    assert out.status_code == 303 and "ors_session=" in out.headers["set-cookie"] and "max-age=0" in out.headers["set-cookie"].lower()
+    assert out.status_code == 303 and access.cookie_name() in out.headers["set-cookie"] and "max-age=0" in out.headers["set-cookie"].lower()
     assert c.get("/api/workspace").status_code == 401
 
 
@@ -132,17 +135,18 @@ def test_sessions_cannot_be_forged_and_end(mode):
     mode(password="first-password")
     c = client_from(REMOTE)
     good = access.new_session()
-    c.cookies.set(access.COOKIE, good)
+    name = access.cookie_name()
+    c.cookies.set(access.cookie_name(), good)
     assert c.get("/api/workspace").status_code == 200
     issued, expires, nonce, mac = good.split(".")
     for forged in (f"{issued}.{int(expires) + 999999}.{nonce}.{mac}", f"{issued}.{expires}.{nonce}.{'0' * 64}", "x"):
-        c.cookies.set(access.COOKIE, forged)
+        c.cookies.set(access.cookie_name(), forged)
         assert c.get("/api/workspace").status_code == 401, forged
     body = f"{int(time.time()) - 100}.{int(time.time()) - 1}.abc"
-    c.cookies.set(access.COOKIE, f"{body}.{access._mac(access.config(), body)}")
+    c.cookies.set(access.cookie_name(), f"{body}.{access._mac(access.config(), body)}")
     assert c.get("/api/workspace").status_code == 401  # expired
     # Changing the password signs everyone out.
-    c.cookies.set(access.COOKIE, good)
+    c.cookies.set(access.cookie_name(), good)
     mode(password="second-password")
     assert c.get("/api/workspace").status_code == 401
 
@@ -155,7 +159,8 @@ def test_password_guessing_is_stopped(mode):
     r = c.post("/api/auth/login", json={"password": "right-password"})
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0  # even the right one, while locked out
     page = c.post("/api/auth/login", data={"password": "right-password", "next": "/"})
-    assert page.status_code == 429 and "Too many wrong passwords" in page.text
+    assert page.status_code == 303 and "error=locked" in page.headers["location"]
+    assert "Too many wrong passwords" in c.get(page.headers["location"]).text
     other = client_from(("198.51.100.20", 1))
     assert other.post("/api/auth/login", json={"password": "right-password"}).status_code == 200
 
@@ -302,3 +307,63 @@ def test_settings_files_are_private(tmp_path):
     assert made == "value" and oct((tmp_path / "x").stat().st_mode & 0o777) == "0o600"
     assert access._private_file(tmp_path / "x", lambda: "other") == "value"
     assert not Path(os.devnull).is_dir()
+
+
+def test_parallel_guesses_cannot_slip_past_the_limit(mode):
+    import concurrent.futures
+
+    mode(password="right-password")
+    checked = []
+    real = access.check_password
+    access_check = lambda pw: checked.append(pw) or real(pw)  # noqa: E731
+    import app.access as acc
+    orig = acc.check_password
+    acc.check_password = access_check
+    try:
+        c = client_from(REMOTE)
+        with concurrent.futures.ThreadPoolExecutor(20) as pool:
+            codes = list(pool.map(lambda _: c.post("/api/auth/login", json={"password": "guess"}).status_code, range(40)))
+    finally:
+        acc.check_password = orig
+    assert len(checked) == 5 and codes.count(401) == 5 and codes.count(429) == 35
+
+
+def test_many_wrong_passwords_slow_down_but_lock_nobody_else_out(mode, monkeypatch):
+    mode(password="right-password")
+    monkeypatch.setattr(auth, "THROTTLE_S", 0.01)
+    for i in range(32):  # from many addresses: each stays under its own limit
+        client_from((f"198.51.100.{i}", 1)).post("/api/auth/login", json={"password": "guess"})
+    assert client_from(("192.0.2.200", 1)).post("/api/auth/login", json={"password": "right-password"}).status_code == 200
+
+
+def test_an_oversized_sign_in_is_refused_unread(mode):
+    mode(password="right-password")
+    big = "x" * (auth.MAX_BODY + 1)
+    r = client_from(REMOTE).post("/api/auth/login", content=f'{{"password": "{big}"}}',
+                                 headers={"content-type": "application/json"})
+    assert r.status_code == 413
+    r = client_from(REMOTE).post("/api/auth/login", content="password=" + big,
+                                 headers={"content-type": "application/x-www-form-urlencoded"})
+    assert r.status_code == 413
+
+
+@pytest.mark.parametrize("header", [("forwarded", "for=198.51.100.7"), ("x-real-ip", "198.51.100.7"),
+                                    ("via", "1.1 nginx"), ("x-forwarded-host", "studio.example.org")])
+def test_local_mode_refuses_anything_that_came_through_a_proxy(mode, header):
+    mode()
+    r = client_from().get("/api/workspace", headers=[header])
+    assert r.status_code == 403 and r.json()["error"]["code"] == "local_only"
+
+
+def test_two_installations_on_one_machine_do_not_share_a_cookie(mode, tmp_path, monkeypatch):
+    a = mode(password="pw-a-123456", secret_key="secret-of-a").cookie_name
+    b = mode(password="pw-b-123456", secret_key="secret-of-b").cookie_name
+    assert a != b and a.startswith("ors_session_") and b.startswith("ors_session_")
+
+
+def test_a_refused_form_post_gets_a_page_that_names_the_likely_cause(mode):
+    mode(password="right-password")
+    r = client_from(REMOTE).post("/api/auth/login", data={"password": "x"},
+                                 headers={"origin": "https://studio.example.org", "accept": "text/html"})
+    assert r.status_code == 403 and r.headers["content-type"].startswith("text/html")
+    assert "X-Forwarded-Host" in r.text and "ORS_TRUSTED_PROXIES" in r.text

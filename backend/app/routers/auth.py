@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import html
 import json
+import threading
+import time
+from urllib.parse import parse_qs, quote
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -15,10 +18,25 @@ from ..ratelimit import SlidingWindow
 
 router = APIRouter()
 
-# Wrong passwords: at most 5 per address and 30 in all per 15 minutes. While either is used up, even the right
-# password is refused, so guessing cannot continue.
+# Guessing is limited two ways. Per address: 5 attempts that failed (or are being checked) per 15 minutes, then even
+# the right password is refused for a while. In all: passwords are checked one at a time, and after 30 wrong ones in
+# 15 minutes each check first waits 2 seconds. That slows guessing from many addresses without letting anyone lock
+# everyone else out.
 FAILED_PER_CLIENT = SlidingWindow(5, 900)
 FAILED_IN_ALL = SlidingWindow(30, 900)
+THROTTLE_S = 2.0
+MAX_BODY = 16 * 1024
+_one_at_a_time = threading.Lock()
+
+MESSAGES = {"wrong": "That password is not right.", "ended": "Your session ended. Sign in again to continue."}
+
+
+def _check(password: str) -> bool:
+    """One password check at a time (in a worker thread), slowed down while many wrong ones are coming in."""
+    with _one_at_a_time:
+        if FAILED_IN_ALL.retry_after("all"):
+            time.sleep(THROTTLE_S)
+        return access.check_password(password)
 
 
 def _login_page(next_url: str, error: str = "", status: int = 200, retry_after: int = 0) -> HTMLResponse:
@@ -59,50 +77,71 @@ def _login_page(next_url: str, error: str = "", status: int = 200, retry_after: 
 
 
 @router.get("/login", include_in_schema=False)
-def login_page(request: Request, next: str = "/") -> Response:  # noqa: A002 - the query parameter's name
+def login_page(request: Request, next: str = "/", error: str = "", wait: int = 0) -> Response:  # noqa: A002
     target = access.safe_next(next)
-    if access.config().mode != "password" or access.session_id(request.cookies.get(access.COOKIE)):
+    if access.config().mode != "password" or access.session_id(request.cookies.get(access.cookie_name())):
         return RedirectResponse(target, status_code=303)
-    return _login_page(target)
+    if error == "locked":
+        return _login_page(target, _locked_message(wait))
+    return _login_page(target, MESSAGES.get(error, ""))
 
 
-def _blocked(client: str) -> int:
-    return max(FAILED_PER_CLIENT.retry_after(client), FAILED_IN_ALL.retry_after("all"))
+def _locked_message(wait: int) -> str:
+    minutes = max(1, round(max(wait, 1) / 60))
+    return f"Too many wrong passwords. Try again in about {minutes} minute{'s' if minutes != 1 else ''}."
+
+
+async def _read_small_body(request: Request) -> bytes | None:
+    """The request body, or None if it is larger than a sign-in could need (read no further than that)."""
+    if int(request.headers.get("content-length") or 0) > MAX_BODY:
+        return None
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY:
+            return None
+    return body
 
 
 @router.post("/api/auth/login", include_in_schema=False)
 async def login(request: Request) -> Response:
-    is_form = "json" not in request.headers.get("content-type", "")
+    ctype = request.headers.get("content-type", "").split(";")[0].strip()
+    is_form = ctype != "application/json"
+    raw = await _read_small_body(request)
+    if raw is None:
+        return JSONResponse({"error": {"message": "That request is too large to be a sign-in.", "hint": "",
+                                       "code": "too_large"}}, status_code=413)
     if is_form:
-        form = await request.form()
-        password, target = str(form.get("password") or ""), access.safe_next(str(form.get("next") or "/"))
+        fields = parse_qs(raw.decode("utf-8", errors="replace"), keep_blank_values=True)
+        password, target = (fields.get("password") or [""])[0], access.safe_next((fields.get("next") or ["/"])[0])
     else:
         try:
-            body = json.loads(await request.body() or b"{}")
+            body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
+        body = body if isinstance(body, dict) else {}
         password, target = str(body.get("password") or ""), "/"
     if access.config().mode != "password":
         return JSONResponse({"error": {"message": "This installation does not use a password.", "hint": "",
                                        "code": "no_password"}}, status_code=400)
     client = request.client.host if request.client else "unknown"
-    if wait := _blocked(client):
-        minutes = max(1, round(wait / 60))
-        msg = f"Too many wrong passwords. Try again in about {minutes} minute{'s' if minutes != 1 else ''}."
+    back = f"/login?next={quote(target, safe='/')}"  # wrong or locked: back to the page (no resubmission on Back)
+    # Check and reserve in one step (no await in between), so parallel guesses cannot all slip past the limit.
+    if wait := FAILED_PER_CLIENT.take(client):
         if is_form:
-            return _login_page(target, msg, status=429, retry_after=wait)
-        return JSONResponse({"error": {"message": msg, "hint": "", "code": "too_many_attempts"}}, status_code=429,
-                            headers={"Retry-After": str(wait)})
-    if not await run_in_threadpool(access.check_password, password):
-        FAILED_PER_CLIENT.hit(client)
+            return RedirectResponse(f"{back}&error=locked&wait={wait}", status_code=303)
+        return JSONResponse({"error": {"message": _locked_message(wait), "hint": "", "code": "too_many_attempts"}},
+                            status_code=429, headers={"Retry-After": str(wait)})
+    ok = await run_in_threadpool(_check, password)
+    if not ok:
         FAILED_IN_ALL.hit("all")
-        msg = "That password is not right."
         if is_form:
-            return _login_page(target, msg, status=401)
-        return JSONResponse({"error": {"message": msg, "hint": "", "code": "wrong_password"}}, status_code=401)
+            return RedirectResponse(f"{back}&error=wrong", status_code=303)
+        return JSONResponse({"error": {"message": MESSAGES["wrong"], "hint": "", "code": "wrong_password"}},
+                            status_code=401)
     FAILED_PER_CLIENT.reset(client)
     response: Response = RedirectResponse(target, status_code=303) if is_form else JSONResponse({"ok": True})
-    response.set_cookie(access.COOKIE, access.new_session(), max_age=max(1, settings.session_days) * 86400,
+    response.set_cookie(access.cookie_name(), access.new_session(), max_age=max(1, settings.session_days) * 86400,
                         path="/", httponly=True, samesite="strict", secure=request.url.scheme == "https")
     return response
 
@@ -111,7 +150,7 @@ async def login(request: Request) -> Response:
 def logout(request: Request) -> Response:
     is_form = "json" not in request.headers.get("content-type", "")
     response: Response = RedirectResponse("/login", status_code=303) if is_form else JSONResponse({"ok": True})
-    response.delete_cookie(access.COOKIE, path="/", httponly=True, samesite="strict",
+    response.delete_cookie(access.cookie_name(), path="/", httponly=True, samesite="strict",
                            secure=request.url.scheme == "https")
     return response
 
@@ -121,7 +160,7 @@ def status(request: Request) -> dict:
     """How this installation is protected, and whether this browser is signed in. Never includes a password."""
     cfg = access.config()
     signed_in = {"local": True, "password": access.session_id(cookie_parser(request.headers.get("cookie", ""))
-                                                              .get(access.COOKIE)) is not None,
+                                                              .get(access.cookie_name())) is not None,
                  "proxy": bool((request.scope.get("state") or {}).get("user"))}[cfg.mode]
     return {"mode": cfg.mode, "signed_in": signed_in,
             "user": (request.scope.get("state") or {}).get("user") if cfg.mode == "proxy" else None,
