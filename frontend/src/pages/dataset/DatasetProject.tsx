@@ -1,20 +1,22 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context";
 import { Icon } from "../../components/Icon";
 import { PlanStatus } from "../../components/PlanCommon";
+import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge } from "../../components/RunView";
-import { ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Spinner, Tabs } from "../../components/ui";
+import { ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
 import { useAsyncAction, useDocumentTitle, useResource } from "../../hooks";
 import type { DatasetState, PlanRec, Run } from "../../types";
 import AnalysisPlanEditor from "./AnalysisPlan";
 import { ProfileView, RawDataView } from "./Profile";
 import QuestionStep from "./Question";
 
-type Step = "profile" | "data" | "question" | "plan" | "results";
+type Step = "profile" | "question" | "plan" | "results";
+type Go = (k: Step, extra?: Record<string, string>) => void;
 
-function LatestRun({ runId }: { runId: string }) {
+function RunPanel({ runId }: { runId: string }) {
   const run = useResource<Run>(`/api/runs/${runId}`, (r) => r.status === "queued" || r.status === "running");
   if (run.error) return <ErrorBox error={run.error} />;
   if (!run.data) return <Loading />;
@@ -29,6 +31,56 @@ function LatestRun({ runId }: { runId: string }) {
       <RunView run={r} compact />
     </div>
   );
+}
+
+/** The single recommended next action for a dataset project, with the facts behind it. */
+function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; planId: string | null; go: Go }) {
+  const proc = s.project.state.processing;
+  if (proc?.status === "running") return <NextStep busy title="Profiling the data">{proc.detail}. The file is read in an isolated worker; the original is never changed.</NextStep>;
+  if (!s.profile) return null;
+  const pr = s.profile;
+  const crit = pr.warnings.filter((w) => w.severity === "critical").length;
+  const warn = pr.warnings.filter((w) => w.severity === "warning").length;
+  const corrected = pr.columns.filter((c) => c.kind_source === "user").length;
+  const approved = s.plans.filter((p) => p.status === "approved").length;
+  const done = s.runs.filter((r) => r.status === "succeeded").length;
+  const facts: Fact[] = [{ label: `${pr.overview.n_rows.toLocaleString()} rows · ${pr.overview.n_columns} columns` }];
+  if (crit) facts.push({ label: `${crit} important data issue${crit > 1 ? "s" : ""}`, tone: "bad" });
+  if (warn) facts.push({ label: `${warn} data warning${warn > 1 ? "s" : ""}`, tone: "warn" });
+  if (corrected) facts.push({ label: `${corrected} type${corrected > 1 ? "s" : ""} corrected`, tone: "info" });
+  if (s.assessments.length) facts.push({ label: `${s.assessments.length} question${s.assessments.length > 1 ? "s" : ""} checked` });
+  if (approved) facts.push({ label: `${approved} plan${approved > 1 ? "s" : ""} approved`, tone: "ok" });
+  if (done) facts.push({ label: `${done} analys${done > 1 ? "es" : "is"} run`, tone: "ok" });
+
+  const btn = (label: string, target: Step, extra?: Record<string, string>, primary = true): ReactNode =>
+    target === step && (!extra || (target === "plan" && extra.plan === (planId ?? s.plans[0]?.id))) ? null : <button key={label} className={`btn sm${primary ? " dataset" : ""}`} onClick={() => go(target, extra)}>{label}</button>;
+  const latest = s.plans[0];
+  const latestRun = s.runs[0];
+  const lastQ = s.assessments[0];
+
+  if (latestRun?.status === "failed") {
+    return <NextStep facts={facts} title="The last analysis failed — adjust the plan" action={btn("Open the plan", "plan", latestRun.plan_id ? { plan: latestRun.plan_id } : undefined)}>
+      The run page shows the error and the log. Most failures come from a filter or column choice that leaves too few rows.</NextStep>;
+  }
+  if (latest?.status === "draft") {
+    return <NextStep facts={facts} title="Review and approve the analysis plan" action={btn("Review the plan", "plan", { plan: latest.id })}>
+      Check the variables, the data-preparation decisions and the code. Nothing runs until you approve it.</NextStep>;
+  }
+  if (latest?.status === "approved" && !s.runs.some((r) => r.plan_id === latest.id)) {
+    return <NextStep facts={facts} title="Run the approved plan" action={btn("Open the plan", "plan", { plan: latest.id })}>
+      It runs in the sandbox with no network access; results appear here in a few seconds.</NextStep>;
+  }
+  if (!s.assessments.length) {
+    return <NextStep facts={facts} title="Ask your first question" action={<>{step !== "profile" && btn("Review the profile", "profile", undefined, false)}{btn("Ask a question", "question")}</>}>
+      {crit + warn ? "Look over the data-quality findings first: they decide which analyses are safe. " : ""}Check the column types too — you can correct any the profiler got wrong.</NextStep>;
+  }
+  if (lastQ && lastQ.answerable === "no" && !lastQ.plan_id) {
+    return <NextStep facts={facts} title="Try a narrower question" action={btn("Ask another question", "question")}>
+      The last question could not be answered with these columns. The assessment suggests what would make it answerable.</NextStep>;
+  }
+  return <NextStep facts={facts} title="Refine the analysis or follow up"
+    action={<>{latestRun?.plan_id && btn("Edit the latest plan", "plan", { plan: latestRun.plan_id }, false)}{btn("Ask a follow-up question", "question")}</>}>
+    Change a variable or filter and run the plan again, or ask a new question. Every run is kept.</NextStep>;
 }
 
 export default function DatasetProject() {
@@ -51,11 +103,18 @@ export default function DatasetProject() {
   const s = st.data;
   const p = s.project;
   const proc = p.state.processing;
-  const step = (params.get("step") as Step) || (planId ? "plan" : s.runs.length ? "results" : s.profile ? "profile" : "profile");
-  const go = (k: Step, extra?: Record<string, string>) => setParams((q) => { q.set("step", k); for (const [a, b] of Object.entries(extra ?? {})) q.set(a, b); return q; });
+  const raw = params.get("step");
+  // "data" was a separate step before raw rows moved into the profile; keep old links working.
+  const step: Step = raw === "data" ? "profile" : (raw as Step) || (planId ? "plan" : s.runs.length ? "results" : "profile");
+  const view = raw === "data" || params.get("view") === "raw" ? "raw" : "summary";
+  const go: Go = (k, extra) => setParams((q) => {
+    q.set("step", k);
+    for (const key of ["view", "run", ...(k === "plan" ? [] : ["plan"])]) if (!extra || !(key in extra)) q.delete(key);
+    for (const [a, b] of Object.entries(extra ?? {})) q.set(a, b);
+    return q;
+  });
   const activePlan = planId ? s.plans.find((x) => x.id === planId) : s.plans[0];
-  const runForPlan = s.runs.find((r) => r.plan_id === (activePlan?.id ?? ""));
-  const latestRun = runForPlan ?? s.runs[0];
+  const runId = params.get("run") ?? s.runs[0]?.id;
 
   return (
     <div className="page dataset-ctx">
@@ -63,8 +122,7 @@ export default function DatasetProject() {
       <div className="page-head">
         <div className="grow">
           <div className="eyebrow dataset"><Icon name="database" size={14} />Dataset exploration</div>
-          <h1 title={p.title}>{displayTitle(p)}</h1>
-          {p.description && <p className="lead">{p.description}</p>}
+          <ProjectTitle project={p} onSaved={st.reload} />
           {s.data_file && <div className="page-meta"><span><Icon name="table" size={13} />{s.data_file.name}</span><span>v{s.data_file.version} · {fmtBytes(s.data_file.size_bytes)}</span><span className="mono tiny" title={s.data_file.sha256}>sha256 {s.data_file.sha256.slice(0, 12)}…</span><span><Icon name="lock" size={13} />Stored unmodified</span></div>}
         </div>
         <div className="row">
@@ -73,7 +131,6 @@ export default function DatasetProject() {
         </div>
       </div>
 
-      {proc?.status === "running" && <div className="card card-pad row" style={{ marginBottom: 16 }}><Spinner /><strong>Profiling the data…</strong><span className="small muted">{proc.detail}. The file is read in an isolated worker.</span></div>}
       {proc?.status === "error" && (
         <div className="callout bad" style={{ marginBottom: 16 }} role="alert"><Icon name="alert" className="ic" /><div className="grow">
           <strong>{proc.error?.message}</strong><div className="small">{proc.error?.hint}</div>
@@ -82,12 +139,13 @@ export default function DatasetProject() {
         </div></div>
       )}
 
+      <DatasetNext s={s} step={step} planId={planId} go={go} />
+
       <Tabs value={step} onChange={(k) => go(k)} tabs={[
         { key: "profile", label: "Profile", step: 1, done: !!s.profile },
-        { key: "data", label: "Raw data", step: 2, done: !!s.profile },
-        { key: "question", label: "Question", step: 3, done: s.assessments.length > 0 },
-        { key: "plan", label: "Plan", step: 4, done: s.plans.some((x) => x.status === "approved") },
-        { key: "results", label: "Results", step: 5, done: s.runs.some((r) => r.status === "succeeded") },
+        { key: "question", label: "Question", step: 2, done: s.assessments.length > 0 },
+        { key: "plan", label: "Plan", step: 3, done: s.plans.some((x) => x.status === "approved") },
+        { key: "results", label: "Results", step: 4, done: s.runs.some((r) => r.status === "succeeded") },
       ]} />
 
       {!s.profile && proc?.status !== "running" && (
@@ -98,17 +156,22 @@ export default function DatasetProject() {
           <ErrorBox error={up.error} />
         </div>
       )}
+      {!s.profile && proc?.status === "running" && <Loading label="The profile will appear here when it is ready…" />}
 
       {s.profile && step === "profile" && (
         <div className="stack loose">
-          <ProfileView profile={s.profile} />
-          <div className="card card-pad row between wrap">
-            <div><strong>Next: ask a question</strong><div className="small muted">Inspect the raw rows first if anything above looks surprising.</div></div>
-            <div className="row"><button className="btn" onClick={() => go("data")}>View raw data</button><button className="btn dataset" onClick={() => go("question")}>Ask a question</button></div>
+          <div className="row between wrap">
+            <div className="chips" role="group" aria-label="Profile view">
+              <button className={`chip-toggle${view === "summary" ? " on" : ""}`} aria-pressed={view === "summary"} onClick={() => go("profile")}>Summary & columns</button>
+              <button className={`chip-toggle${view === "raw" ? " on" : ""}`} aria-pressed={view === "raw"} onClick={() => go("profile", { view: "raw" })}>Raw rows</button>
+            </div>
+            {view === "summary" && <span className="small subtle">Inspect the raw rows if anything here looks surprising.</span>}
           </div>
+          {view === "raw" ? <RawDataView profile={s.profile} /> : (
+            <ProfileView profile={s.profile} editing={{ projectId: p.id, kinds: s.column_kinds, onChanged: st.reload }} />
+          )}
         </div>
       )}
-      {s.profile && step === "data" && <RawDataView profile={s.profile} />}
       {s.profile && step === "question" && (
         <QuestionStep state={s} onAssessed={st.reload} onOpenPlan={(pid) => go("plan", { plan: pid })} />
       )}
@@ -132,7 +195,8 @@ export default function DatasetProject() {
               const target = pr ?? activePlan;
               if (!target) return null;
               return <PlanLoader key={target.id} planId={target.id} initial={pr} state={s}
-                onChanged={(np) => { if (np.id !== planId) go("plan", { plan: np.id }); else plan.setData(np); void st.reload(); }} />;
+                onChanged={(np) => { if (np.id !== planId) go("plan", { plan: np.id }); else plan.setData(np); void st.reload(); }}
+                onRun={(r) => { void st.reload(); go("results", { run: r.id }); }} />;
             })()}
           </div>
         )
@@ -140,15 +204,17 @@ export default function DatasetProject() {
       {s.profile && step === "results" && (
         s.runs.length === 0 ? <div className="card"><EmptyState icon="play" title="No results yet" action={<button className="btn dataset" onClick={() => go(s.plans.length ? "plan" : "question")}>{s.plans.length ? "Review the plan" : "Ask a question"}</button>}>Approve and run an analysis plan to see charts, tables and a plain-language summary here.</EmptyState></div> : (
           <div className="stack loose">
-            {latestRun && <LatestRun runId={latestRun.id} />}
+            {runId && <RunPanel key={runId} runId={runId} />}
             <div className="stack tight">
               <h3>All runs in this project</h3>
               <div className="table-wrap"><table className="table">
                 <thead><tr><th>Run</th><th>Status</th><th>Plan</th><th>Started</th></tr></thead>
                 <tbody>{s.runs.map((r) => {
                   const pl = s.plans.find((x) => x.id === r.plan_id);
-                  return (<tr key={r.id} className="clickable" onClick={() => nav(`/runs/${r.id}`)}>
-                    <td><Link to={`/runs/${r.id}`}>{r.title}</Link></td><td><StatusBadge run={r} /></td>
+                  const on = r.id === runId;
+                  return (<tr key={r.id} className={`clickable${on ? " selected" : ""}`} onClick={() => go("results", { run: r.id })} aria-selected={on}>
+                    <td><button className="linklike" style={{ textAlign: "left" }} onClick={(e) => { e.stopPropagation(); go("results", { run: r.id }); }}>{r.title}</button>{on && <span className="small subtle"> · shown above</span>}</td>
+                    <td><StatusBadge run={r} /></td>
                     <td>{pl ? <PlanStatus plan={pl} /> : "—"}</td><td className="small subtle">{fmtDate(r.created_at)}</td></tr>);
                 })}</tbody>
               </table></div>
@@ -168,10 +234,10 @@ export default function DatasetProject() {
   );
 }
 
-function PlanLoader({ planId, initial, state, onChanged }: { planId: string; initial?: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void }) {
+function PlanLoader({ planId, initial, state, onChanged, onRun }: { planId: string; initial?: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void; onRun: (r: { id: string }) => void }) {
   const res = useResource<PlanRec>(initial ? null : `/api/plans/${planId}`);
   const p = initial ?? res.data;
   if (res.error) return <ErrorBox error={res.error} />;
   if (!p) return <Loading />;
-  return <AnalysisPlanEditor initial={p} state={state} onChanged={onChanged} />;
+  return <AnalysisPlanEditor initial={p} state={state} onChanged={onChanged} onRun={onRun} />;
 }

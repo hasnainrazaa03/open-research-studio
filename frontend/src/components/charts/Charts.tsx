@@ -199,12 +199,12 @@ function Histogram({ spec, w, setTip }: { spec: ChartSpec; w: number; setTip: (t
             <rect className="hit" x={xs(d.x0)} y={m.t} width={Math.max(2, xs(d.x1) - xs(d.x0))} height={H - m.t - m.b}
               onPointerMove={(e) => { setHover(i); setTip({ x: e.clientX, y: e.clientY, content: <>
                 <TipRow value={fmtNum(d.count)} label="rows" color={SERIES[0]} />
-                <div className="l">{fmtNum(d.x0, 3)} to {fmtNum(d.x1, 3)}</div></> }); }}
+                <div className="l">{spec.x_plain ? `${Number(d.x0.toFixed(2))} to ${Number(d.x1.toFixed(2))}` : `${fmtNum(d.x0, 3)} to ${fmtNum(d.x1, 3)}`}</div></> }); }}
               onPointerLeave={() => { setHover(null); setTip(null); }} />
           </g>
         );
       })}
-      {ticksX.map((t) => <text key={t} x={xs(t)} y={H - m.b + 15} textAnchor="middle" className="num">{tickFmt(t)}</text>)}
+      {ticksX.map((t) => <text key={t} x={xs(t)} y={H - m.b + 15} textAnchor="middle" className="num">{spec.x_plain ? String(t) : tickFmt(t)}</text>)}
       <line className="baseline" x1={m.l} x2={w - m.r} y1={y(0)} y2={y(0)} />
       <XAxisTitle x={(m.l + w - m.r) / 2} y={H - 6} text={spec.x_label} />
     </svg>

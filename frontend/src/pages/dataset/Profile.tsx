@@ -1,8 +1,45 @@
 import { useState } from "react";
+import { api } from "../../api";
 import { Chart, Sparkbars } from "../../components/charts/Charts";
 import { DataTable } from "../../components/DataTable";
-import { Callout, Drawer, fmtNum } from "../../components/ui";
+import { Icon } from "../../components/Icon";
+import { Callout, Drawer, ErrorBox, fmtNum, Spinner } from "../../components/ui";
+import { useAsyncAction } from "../../hooks";
 import type { ColumnProfile, Profile } from "../../types";
+
+/** Lets the user correct a column's inferred type. Corrections apply to new questions and draft plans. */
+export interface TypeEditing { projectId: string; kinds: Record<string, string>; onChanged: () => Promise<void> }
+
+function TypeField({ col, editing }: { col: ColumnProfile; editing: TypeEditing }) {
+  const act = useAsyncAction();
+  const set = (kind: string | null) => act.run(async () => {
+    await api.put(`/api/datasets/${editing.projectId}/column-types`, { column: col.name, kind });
+    await editing.onChanged();
+  });
+  const inferred = col.kind_inferred ?? col.kind;
+  return (
+    <div className="type-field stack tight">
+      <div className="row wrap" style={{ gap: 10 }}>
+        <label className="label" htmlFor="col-kind" style={{ margin: 0 }}>Type</label>
+        <select id="col-kind" className="select" style={{ width: 240 }} value={col.kind} disabled={act.busy}
+          onChange={(e) => void set(e.target.value === inferred ? null : e.target.value)}>
+          {Object.entries(editing.kinds).map(([k, label]) => (
+            <option key={k} value={k} disabled={k === "binary" && col.n_unique > 2}>{label}{k === inferred ? " (inferred)" : ""}</option>
+          ))}
+        </select>
+        {act.busy && <Spinner />}
+        {col.kind_source === "user" && !act.busy && (
+          <>
+            <span className="badge user-set"><Icon name="edit" size={11} />Corrected by you</span>
+            <button className="btn xs ghost" onClick={() => void set(null)}>Reset to inferred ({KIND_HELP[inferred]?.toLowerCase() ?? inferred})</button>
+          </>
+        )}
+      </div>
+      <div className="tiny subtle">Changing the type affects new questions and draft plans. Approved plans keep the types they were approved with.{col.kind === "numeric" && col.kind_source === "user" ? " Values that cannot be read as numbers become missing." : ""}</div>
+      <ErrorBox error={act.error} />
+    </div>
+  );
+}
 
 const KIND_HELP: Record<string, string> = {
   numeric: "Numbers", binary: "Two values (yes/no, 0/1)", categorical: "Categories", identifier: "Identifier (unique codes)",
@@ -10,12 +47,13 @@ const KIND_HELP: Record<string, string> = {
 };
 const ROLE_LABEL: Record<string, string> = { identifier: "ID", time: "Time", group: "Grouping", possible_target: "Possible outcome" };
 
-function ColumnDrawer({ col, onClose }: { col: ColumnProfile; onClose: () => void }) {
+function ColumnDrawer({ col, onClose, editing }: { col: ColumnProfile; onClose: () => void; editing?: TypeEditing }) {
   const st = col.stats;
   const cats = col.categories;
   return (
     <Drawer title={<span className="mono">{col.name}</span>} subtitle={`${KIND_HELP[col.kind] ?? col.kind} · stored as ${col.dtype}`} onClose={onClose}>
       <div className="stack loose">
+        {editing && <TypeField col={col} editing={editing} />}
         <div className="grid-3">
           <div className="metric"><div className="k">Missing</div><div className="v">{col.pct_missing}%</div><div className="d">{col.n_missing.toLocaleString()} rows</div></div>
           <div className="metric"><div className="k">Distinct values</div><div className="v">{col.n_unique.toLocaleString()}</div></div>
@@ -25,12 +63,12 @@ function ColumnDrawer({ col, onClose }: { col: ColumnProfile; onClose: () => voi
         {!!st?.sentinel_values?.length && <Callout tone="bad" title="Possible missing-data codes">{st.sentinel_values.map((s) => `${s.value} appears ${s.count} times`).join("; ")}. Check the codebook; analysis plans treat these as missing by default.</Callout>}
         {st && (
           <>
-            <Chart spec={{ type: "histogram", id: "h", title: `Distribution of ${col.name}`, x_label: col.name, y_label: "Rows",
+            <Chart spec={{ type: "histogram", id: "h", title: `Distribution of ${col.name}`, x_label: col.name, y_label: "Rows", x_plain: col.kind === "year",
               note: st.histogram.clipped_to_percentiles ? "Range clipped to the 0.5–99.5th percentiles; extreme values are counted in the edge bins" : undefined,
               data: st.histogram.counts.map((c, i) => ({ x0: st.histogram.edges[i], x1: st.histogram.edges[i + 1], count: c })) }} />
             <div className="table-wrap"><table className="table compact"><tbody>
               {([["Mean", st.mean], ["Std. deviation", st.std], ["Minimum", st.min], ["5th percentile", st.p5], ["25th percentile", st.q1], ["Median", st.median], ["75th percentile", st.q3], ["95th percentile", st.p95], ["Maximum", st.max], ["Skewness", st.skew], ["Zeros", st.n_zero], ["Negative values", st.n_negative]] as [string, number | null][]).map(([k, v]) =>
-                <tr key={k}><td>{k}</td><td className="num">{fmtNum(v, 4)}</td></tr>)}
+                <tr key={k}><td>{k}</td><td className="num">{col.kind === "year" && typeof v === "number" && !["Zeros", "Negative values", "Std. deviation", "Skewness"].includes(k) ? String(Number(v.toFixed(1))) : fmtNum(v, 4)}</td></tr>)}
             </tbody></table></div>
             <div className="small muted"><strong>Extreme values</strong> ({st.outliers.rule}): {st.outliers.count.toLocaleString()}{st.outliers.examples.length ? ` — e.g. ${st.outliers.examples.slice(0, 6).map((x) => fmtNum(x)).join(", ")}` : ""}</div>
           </>
@@ -49,8 +87,12 @@ function ColumnDrawer({ col, onClose }: { col: ColumnProfile; onClose: () => voi
   );
 }
 
-export function ProfileView({ profile }: { profile: Profile }) {
-  const [col, setCol] = useState<ColumnProfile | null>(null);
+export function ProfileView({ profile, editing }: { profile: Profile; editing?: TypeEditing }) {
+  // Keep the column name, not the object, so the drawer shows the refreshed profile after a type correction.
+  const [colName, setColName] = useState<string | null>(null);
+  const col = colName ? profile.columns.find((c) => c.name === colName) ?? null : null;
+  const setCol = (c: ColumnProfile | null) => setColName(c?.name ?? null);
+  const corrected = profile.columns.filter((c) => c.kind_source === "user").length;
   const o = profile.overview;
   const sev = { critical: "bad", warning: "warn", info: "info" } as const;
   return (
@@ -80,7 +122,7 @@ export function ProfileView({ profile }: { profile: Profile }) {
       </div>
 
       <div className="stack tight">
-        <div className="row between"><h3>Columns</h3><span className="small subtle">Click a column for its distribution and details. Types are inferred — check them.</span></div>
+        <div className="row between wrap"><h3>Columns</h3><span className="small subtle">{corrected ? `${corrected} type${corrected > 1 ? "s" : ""} corrected by you. ` : ""}Types are inferred — click a column to check its details{editing ? " or correct its type" : ""}.</span></div>
         <div className="table-wrap">
           <table className="table">
             <thead><tr><th>Column</th><th>Type</th><th>Role</th><th>Missing</th><th className="num">Distinct</th><th>Distribution / top values</th><th className="num">Median / mode</th></tr></thead>
@@ -88,7 +130,7 @@ export function ProfileView({ profile }: { profile: Profile }) {
               {profile.columns.map((c) => (
                 <tr key={c.name} className="col-row clickable" onClick={() => setCol(c)}>
                   <td className="mono" style={{ fontWeight: 600 }}>{c.name}</td>
-                  <td><span className="kind-tag" title={KIND_HELP[c.kind]}>{c.kind}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
+                  <td><span className={`kind-tag${c.kind_source === "user" ? " user-set" : ""}`} title={c.kind_source === "user" ? `Corrected by you (inferred: ${c.kind_inferred})` : KIND_HELP[c.kind]}>{c.kind}{c.kind_source === "user" && <Icon name="edit" size={10} />}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
                   <td>{c.roles.map((r) => <span key={r} className="badge sq" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
                   <td className="nowrap"><span className="miss-bar"><span style={{ width: `${Math.min(100, c.pct_missing)}%` }} /></span><span className="num small">{c.pct_missing}%</span></td>
                   <td className="num">{c.n_unique.toLocaleString()}</td>
@@ -103,7 +145,7 @@ export function ProfileView({ profile }: { profile: Profile }) {
       {profile.correlations.length > 0 && (
         <div className="small muted">Strongest pairwise correlations (quick scan, not an analysis): {profile.correlations.slice(0, 4).map((p) => `${p.a} × ${p.b} r = ${p.r.toFixed(2)}`).join(" · ")}</div>
       )}
-      {col && <ColumnDrawer col={col} onClose={() => setCol(null)} />}
+      {col && <ColumnDrawer col={col} onClose={() => setCol(null)} editing={editing} />}
     </div>
   );
 }

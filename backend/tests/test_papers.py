@@ -144,3 +144,31 @@ def test_guide_labels_and_user_edits(sample):
     edited = apply_edits(g, steps)
     assert edited["steps"][0]["edited"] is True and edited["steps"][0]["evidence"] == g["steps"][0]["evidence"]
     assert edited["steps"][-1]["evidence"] == "user"
+
+
+def test_guide_decisions_prefill_plans_and_weights_follow_the_decision(sample):
+    from app.services.papers.reproduction import apply_guide_decisions, weight_column
+
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    g = build_guide(sample["doc"], sample["wt"], sample["profile"], sample["hits"],
+                    {"data": data, "code": [], "codebook": None}, list(targets.values()))
+    steps = [dict(s) for s in g["steps"]]
+    dec_step = next(s for s in steps if (s.get("decision") or {}).get("id", "").startswith("zero_"))
+    # The client cannot invent options; it can only pick one of the system's.
+    dec_step["decision"] = {**dec_step["decision"], "choice": "log1p", "options": [{"value": "rm -rf", "label": "x"}]}
+    edited = apply_edits(g, steps)
+    d = next(s for s in edited["steps"] if s["id"] == dec_step["id"])["decision"]
+    assert d["choice"] == "log1p" and d["user_set"] is True and {o["value"] for o in d["options"]} == {"drop", "log1p"}
+
+    plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    applied = apply_guide_decisions(plan, edited)
+    pd = next(x for x in plan["sample"]["decisions"] if x["id"] == d["id"])
+    assert applied == [d["id"]] and pd["choice"] == "log1p" and pd["evidence"] == "user" and pd["from_guide"]
+
+    # Choosing "weighted" in the weights decision changes the generated code.
+    sample_part = {"weights": {"column": None}, "decisions": [
+        {"id": "weights", "choice": "wt", "options": [{"value": "none"}, {"value": "wt"}]}]}
+    assert weight_column(sample_part) == "wt"
+    sample_part["decisions"][0]["choice"] = "none"
+    assert weight_column(sample_part) is None

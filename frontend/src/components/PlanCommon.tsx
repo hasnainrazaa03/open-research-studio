@@ -41,8 +41,10 @@ export function CodePreview({ plan, label }: { plan: PlanRec; label: string }) {
 }
 
 /** Save / approve / run controls shared by both plan editors. */
-export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone }: {
+export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun }: {
   plan: PlanRec; dirty: boolean; onSave: () => Promise<PlanRec | undefined>; onChanged: (p: PlanRec) => void; runs: RunLite[]; tone: "paper" | "dataset";
+  /** Called with the new run instead of navigating to the run page (keeps the user inside the project). */
+  onRun?: (run: RunLite) => void;
 }) {
   const act = useAsyncAction();
   const nav = useNavigate();
@@ -70,7 +72,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone }: {
         )}
         {!dirty && plan.status === "approved" && (
           <button className={`btn ${tone}`} disabled={act.busy}
-            onClick={() => act.run(async () => { const r = await api.post<RunLite>(`/api/plans/${plan.id}/run`); nav(`/runs/${r.id}`); })}>
+            onClick={() => act.run(async () => { const r = await api.post<RunLite>(`/api/plans/${plan.id}/run`); if (onRun) onRun(r); else nav(`/runs/${r.id}`); })}>
             {act.busy && <Spinner />}<Icon name="play" size={14} />{planRuns.length ? "Run again" : "Run in sandbox"}
           </button>
         )}

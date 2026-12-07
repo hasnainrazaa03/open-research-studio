@@ -537,7 +537,7 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
             errors.append("A 'between' filter needs a lower and an upper bound.")
     for t in plan.get("sample", {}).get("transforms", []):
         need(t.get("column"), "Transformed column")
-    w = plan.get("sample", {}).get("weights", {}).get("column")
+    w = weight_column(plan.get("sample", {}))
     need(w, "Weight column")
     if a.get("type") == "regression":
         if not a.get("outcome"):
@@ -569,6 +569,37 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
 # Code generation
 # ------------------------------------------------------------------------------------------------
 
+def weight_column(sample: dict) -> str | None:
+    """The weight column in effect: the 'weights' decision wins over the drafted default."""
+    dec = next((d for d in sample.get("decisions", []) if d.get("id") == "weights"), None)
+    if dec is not None:
+        return None if dec.get("choice") in (None, "none") else dec["choice"]
+    return (sample.get("weights") or {}).get("column")
+
+
+def apply_guide_decisions(plan: dict, guide: dict | None) -> list[str]:
+    """Pre-fill a new plan with decisions the user already settled in the replication guide ("decide once").
+
+    Returns the ids of the decisions taken from the guide. They stay editable in the plan.
+    """
+    chosen = {}
+    for st in (guide or {}).get("steps", []):
+        d = st.get("decision") or {}
+        if d.get("user_set") and d.get("id"):
+            chosen[d["id"]] = d.get("choice")
+    applied = []
+    for d in plan.get("sample", {}).get("decisions", []):
+        c = chosen.get(d["id"])
+        if c is None or c not in {o["value"] for o in d.get("options", [])}:
+            continue
+        d["evidence_original"] = d.get("evidence")
+        d["user_changed"] = c != d.get("choice") or d.get("evidence") == "inferred"
+        d["choice"], d["evidence"], d["from_guide"] = c, "user", True
+        d["rationale"] = (d.get("rationale", "") + " You chose this in the replication guide.").strip()
+        applied.append(d["id"])
+    return applied
+
+
 def _ev(x: dict) -> str:
     ev = x.get("evidence", "inferred")
     src = (x.get("sources") or [{}])[0] if x.get("sources") else {}
@@ -587,8 +618,8 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
         used_cols.add(f["column"])
     for t in sample.get("transforms", []):
         used_cols.add(t["column"])
-    if sample.get("weights", {}).get("column"):
-        used_cols.add(sample["weights"]["column"])
+    if weight_column(sample):
+        used_cols.add(weight_column(sample))
     if a["type"] == "regression":
         used_cols.add(a["outcome"])
         for m in a["models"]:
@@ -653,7 +684,7 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
             L.append(f"df[{lit(new)}] = np.log(df[{lit(col)}])")
     L += ['log_step("Analytic sample", df)', 'RESULT["values"]["n:sample"] = int(len(df))', ""]
 
-    weight = sample.get("weights", {}).get("column")
+    weight = weight_column(sample)
     if a["type"] == "regression":
         se = sample.get("standard_errors", {})
         se_type = se.get("type", "nonrobust")
@@ -664,7 +695,7 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
         L.append(f"# Outcome: {comment(a['outcome'])} [{a.get('outcome_evidence', 'inferred')}]")
         L.append(f"# Standard errors: {comment(se_type)} {_ev(se) if not decisions.get('se_type') else _ev(decisions['se_type'])}")
         if weight:
-            L.append(f"# Weights: {comment(weight)} {_ev(sample['weights'])}")
+            L.append(f"# Weights: {comment(weight)} {_ev(decisions.get('weights') or sample['weights'])}")
         cat_cols = set()
         for m in a["models"]:
             cat_cols.update(m.get("categorical", []))
@@ -826,7 +857,7 @@ def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
     r2_bad = [r for r in mism if r["kind"] == "r2"]
     decisions = plan.get("sample", {}).get("decisions", [])
     inferred_dec = [d for d in decisions if d.get("evidence") == "inferred"]
-    changed_dec = [d for d in decisions if d.get("evidence") == "supplement" and d.get("user_changed")]
+    changed_dec = [d for d in decisions if d.get("user_changed") and d.get("evidence") != "inferred"]
     if n_bad:
         r = n_bad[0]
         causes.append({"category": "preprocessing", "title": "Different analytic sample",
@@ -836,9 +867,12 @@ def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
                        "evidence": "inferred"})
     for d in inferred_dec + changed_dec:
         if mism:
+            detail = (f"This plan used your choice, '{d['choice']}'. Try the other option to see whether it explains "
+                      "the difference." if d in changed_dec else
+                      f"This plan used '{d['choice']}'. The paper does not settle this choice "
+                      f"({d.get('rationale', '')}). Try the alternative option.")
             causes.append({"category": "ambiguous_method", "title": f"Researcher decision: {d['question'][:90]}",
-                           "detail": f"This plan used '{d['choice']}'. The paper does not settle this choice "
-                                     f"({d.get('rationale', '')}). Try the alternative option.", "evidence": "inferred"})
+                           "detail": detail, "evidence": "inferred"})
     if coef_bad and not n_bad:
         causes.append({"category": "implementation", "title": "Same sample, different estimates",
                        "detail": "The sample size matches, so the difference likely comes from the model "

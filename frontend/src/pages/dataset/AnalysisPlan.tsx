@@ -4,7 +4,7 @@ import { EvidenceBadge } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
 import { Callout } from "../../components/ui";
-import type { DatasetState, PlanRec } from "../../types";
+import type { DatasetState, PlanRec, RunLite } from "../../types";
 
 type Cols = DatasetState["profile"] extends infer P ? P extends { columns: infer C } ? C : never : never;
 
@@ -44,7 +44,7 @@ function MultiColumns({ label, value, onChange, columns, kinds, exclude = [] }: 
 const NUMERIC = ["numeric", "binary", "year"];
 const GROUPS = ["categorical", "binary"];
 
-export default function AnalysisPlanEditor({ initial, state, onChanged }: { initial: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void }) {
+export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }: { initial: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void; onRun?: (r: RunLite) => void }) {
   const [plan, setPlan] = useState(initial);
   const [data, setData] = useState<any>(structuredClone(initial.data));
   const [dirty, setDirty] = useState(false);
@@ -181,7 +181,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged }: { init
         {dirty && <div className="small" style={{ color: "var(--warn)" }}>Save your changes to re-validate the plan and refresh the code preview.</div>}
         <CodePreview plan={plan} label="Generated analysis code" />
       </div>
-      <PlanActions plan={plan} dirty={dirty} onSave={save} onChanged={(p) => { setPlan(p); onChanged(p); }} runs={state.runs} tone="dataset" />
+      <PlanActions plan={plan} dirty={dirty} onSave={save} onChanged={(p) => { setPlan(p); onChanged(p); }} runs={state.runs} tone="dataset" onRun={onRun} />
     </div>
   );
 }

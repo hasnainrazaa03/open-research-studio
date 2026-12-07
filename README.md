@@ -81,17 +81,19 @@ With Docker running, `make worker-image` builds `ors-worker:latest`; the app the
    - **Missing / unclear** — from a generic checklist (standard-error estimator, software versions, seeds for stochastic methods, weights, log of zeros, timing, sample size, missing-data handling, data/code availability, variables absent from the data). Gaps that the supplementary code resolves are shown as resolved, with the code line.
    With a language model, every quote it cites is **verified against the PDF text**; unverifiable "stated" claims are downgraded to *inferred* with a note.
 3. **Explain**: ask about an item, a section, or anything in the paper. Answers separate the paper's words (stated) from general method knowledge (background) and the system's mapping (inferred).
-4. **Replication guide**: ordered steps across five stages (materials, environment, data preparation, analyses, output checks), each with evidence label, status (*ready / decision needed / blocked*), code, expected output and a check. Edit, reorder, add, delete, mark reviewed; edits are versioned; export to Markdown.
+4. **Replication guide**: ordered steps across five stages (materials, environment, data preparation, analyses, output checks), each with evidence label, status (*ready / decision needed / blocked*), code, expected output and a check. Edit, reorder, add, delete, mark reviewed; edits are versioned; export to Markdown. **Decide once:** a choice you make for a researcher decision in the guide pre-fills every new reproduction plan (labeled "From your guide") and can still be changed per plan.
 5. **Reproduce one result**: tables and figures are detected and parsed (regression tables: coefficients, standard errors, N, R²; descriptive tables: group statistics). A **reproduction plan** is drafted with sample construction, **researcher decisions** (e.g. how zeros were handled before a log transform, which robust SE estimator, weights), models or summaries, and the reported values to compare. You review, edit and approve it; generated code runs in the sandbox; the result is compared with the paper with explicit tolerances (*rounds to the printed value*; N exact) and given a verdict: **Matched / Partially matched / Did not match / Could not be checked**, with likely causes of discrepancies. Coverage is shown per result; the app never claims the whole paper was reproduced.
 
 ### Offering 2 — Explore a Dataset
 
-1. **Profile** (sandboxed): types (numeric, categorical, binary, identifier, date, year, text), missingness, duplicates and duplicate IDs, panel structure, distributions, outliers, missing-data codes such as 999, numbers stored as text, inconsistent category spellings, impossible percentages — each warning explains why it matters. Raw rows (first 100 and a random sample) are viewable; the original file is never modified.
+1. **Profile** (sandboxed): types (numeric, categorical, binary, identifier, date, year, text), missingness, duplicates and duplicate IDs, panel structure, distributions, outliers, missing-data codes such as 999, numbers stored as text, inconsistent category spellings, impossible percentages — each warning explains why it matters. Raw rows (first 100 and a random sample) are viewable; the original file is never modified. **Column types can be corrected** (e.g. a 1–5 rating to categories): corrections are stored with the project, labeled as yours, and used by question checks, plan options and generated code; approved plans keep the types they were approved with.
 2. **Question**: type a question or pick a suggestion. Rules decide feasibility (*yes / partly / no*), detect **causal language** and propose an associational reframing, choose the columns and a method with rationale, assumptions, limitations and data that would help.
 3. **Plan**: method, variables, options (seed, test split, k, period…), data-preparation decisions and row filters, validated against the profile, with the exact code shown before approval.
 4. **Results**: plain-language summary generated from the numbers (never causal wording; always "what this does not show"), metrics, charts with table views, tables, data-preparation steps, code, logs, provenance.
 
 Methods: descriptive summaries · group comparisons (Welch t-test / ANOVA + Kruskal–Wallis / chi-square, effect sizes) · correlations (Pearson + Spearman) · regression (OLS with HC1 robust SEs, or logistic with odds ratios and marginal effects; VIF check; residual plot) · prediction/classification (random forest or linear/logistic; held-out test set, 5-fold CV, baseline, permutation importance, leakage warning) · clustering (k-means with silhouette, explicit "not automatically meaningful" warning) · time trends (aggregation by period, linear trend with CI, coverage warnings).
+
+Each project page shows a **next step** bar (the one recommended action plus progress facts), and every finished run ends with **what to do next** (edit the plan and rerun, ask a follow-up, change a decision, reproduce another result). Dataset runs stay inside the project's Results step. Projects can be renamed and described in place.
 
 ### Shared run record
 
@@ -166,7 +168,7 @@ backend/
     services/
       execution/        sandbox.py (backends + policy) · runner.py (run lifecycle) · codegen.py (safe codegen helpers)
       papers/           document · walkthrough · supplements · glossary · assistant · guide · reproduction · service
-      datasets/         methods · questions · codegen · interpret · service
+      datasets/         methods · questions · codegen · interpret · overrides (column-type corrections) · service
       llm/              base (interface) · anthropic_provider · selection
       plans.py, exports.py, common.py
     worker_scripts/     sandboxed profiling and PDF extraction scripts
@@ -177,7 +179,8 @@ frontend/src/
   context.tsx           shared workspace summary, breadcrumbs, local display name, route helpers
   pages/                Home · Projects (paper studies / datasets) · Runs · Workspace · HowItWorks · System (settings)
                         · NewProject · RunPage · paper/* · dataset/*
-  components/           Shell (sidebar, top bar, search, attention menu, start dialog) · ProjectRow · RunsTable
+  components/           Shell (sidebar, top bar, search, attention menu, start dialog) · ProjectHeader (editable title,
+                        next-step bar) · ProjectRow · RunsTable
                         · Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
   styles.css            design tokens and components (DM Sans + Manrope, bundled locally via @fontsource)
 worker/Dockerfile       container image for isolated runs
@@ -185,7 +188,7 @@ worker/Dockerfile       container image for isolated runs
 
 ## Testing
 
-`make test` runs 33 backend tests (upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
+`make test` runs 35 backend tests (column-type corrections and pinning, guide decisions carried into plans, upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
 
 ## Renaming
 

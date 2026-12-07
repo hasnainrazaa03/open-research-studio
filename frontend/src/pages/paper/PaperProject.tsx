@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context";
 import { SourceProvider } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
+import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
 import { ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
 import { useAsyncAction, useDocumentTitle, useResource } from "../../hooks";
@@ -51,6 +52,71 @@ export function ProcessingPanel({ state, onRetry }: { state: PaperState; onRetry
   );
 }
 
+/** The single recommended next action for a paper study, with the progress facts behind it. */
+function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: Tab; planId: string | null; setTab: (t: Tab) => void; openPlan: (id: string) => void }) {
+  const proc = s.project.state.processing;
+  if (proc?.status === "running" || proc?.status === "error" || !s.walkthrough) return null;
+  const g = s.guide?.summary;
+  const gaps = s.walkthrough.counts.missing ?? 0;
+  const targetOf = (planId: string | null | undefined) => s.plans.find((p) => p.id === planId)?.data?.target;
+  const matched = new Set(s.runs.filter((r) => r.verdict === "matched").map((r) => targetOf(r.plan_id)?.id));
+  const supported = s.targets.filter((t) => t.supported);
+  const facts: Fact[] = [];
+  if (gaps) facts.push({ label: `${gaps} detail${gaps > 1 ? "s" : ""} missing from the paper`, tone: "warn" });
+  if (g) facts.push({ label: `${g.reviewed} of ${g.n_steps} guide steps reviewed`, tone: g.reviewed ? "ok" : undefined });
+  if (g?.needs_decision) facts.push({ label: `${g.needs_decision} guide step${g.needs_decision > 1 ? "s" : ""} need${g.needs_decision > 1 ? "" : "s"} a decision`, tone: "warn" });
+  if (g?.blocked) facts.push({ label: `${g.blocked} step${g.blocked > 1 ? "s" : ""} blocked`, tone: "bad" });
+  if (!s.materials.has_data) facts.push({ label: "No dataset attached", tone: "bad" });
+  facts.push({ label: `${matched.size} of ${s.targets.length} results matched`, tone: matched.size ? "ok" : undefined });
+
+  const btn = (label: string, onClick: () => void, primary = true) => <button key={label} className={`btn sm${primary ? " paper" : ""}`} onClick={onClick}>{label}</button>;
+  const planBtn = (label: string, id: string) => (tab === "reproduce" && planId === id ? null : btn(label, () => openPlan(id)));
+  const go = (t: Tab, label: string, primary = true) => (tab === t ? null : btn(label, () => setTab(t), primary));
+  const latestPlan = s.plans[0];
+  const latestRun = s.runs[0];
+  const label = (planId?: string | null) => targetOf(planId)?.label ?? "this result";
+
+  if (latestRun?.status === "failed" && latestRun.plan_id) {
+    return <NextStep facts={facts} title={`The last run for ${label(latestRun.plan_id)} failed — check the plan`} action={planBtn("Open the plan", latestRun.plan_id)}>
+      The run page shows the error and the log. A column choice or filter in the plan is the usual cause.</NextStep>;
+  }
+  if (latestPlan?.status === "draft") {
+    return <NextStep facts={facts} title={`Review and approve the plan for ${label(latestPlan.id)}`} action={planBtn("Review the plan", latestPlan.id)}>
+      Check the sample, the researcher decisions and the values to compare. Nothing runs until you approve it.</NextStep>;
+  }
+  if (latestPlan?.status === "approved" && !s.runs.some((r) => r.plan_id === latestPlan.id)) {
+    return <NextStep facts={facts} title={`Run the approved plan for ${label(latestPlan.id)}`} action={planBtn("Open the plan", latestPlan.id)}>
+      It runs in the sandbox with no network access, then the result is compared with the paper.</NextStep>;
+  }
+  if (!s.materials.has_data) {
+    return <NextStep facts={facts} title="Attach the paper's data to reproduce a result" action={<>{go("walkthrough", "Read the walkthrough", false)}{go("materials", "Add data")}</>}>
+      The walkthrough and the guide work without data. Reproducing a table needs the dataset the authors used.</NextStep>;
+  }
+  if (!s.runs.length) {
+    return <NextStep facts={facts} title="Choose a result to reproduce"
+      action={<>{g?.needs_decision ? go("guide", "Settle open decisions", false) : null}{go("reproduce", "Choose a result")}</>}>
+      {g?.needs_decision ? `The paper leaves ${g.needs_decision} choice${g.needs_decision > 1 ? "s" : ""} open. Settle them in the guide and they pre-fill every reproduction plan.` : "Pick a table or figure. You review the plan before anything runs."}</NextStep>;
+  }
+  const v = latestRun?.verdict;
+  if (latestRun && latestRun.plan_id && (v === "partial" || v === "not_matched")) {
+    return <NextStep facts={facts} title={`${label(latestRun.plan_id)} ${v === "partial" ? "partly matched" : "did not match"} — find what explains it`}
+      action={<><Link className="btn sm" to={`/runs/${latestRun.id}`}>Open the run</Link>{planBtn("Change a decision", latestRun.plan_id)}</>}>
+      The run lists likely causes. Try the other option for a researcher decision, then run the plan again.</NextStep>;
+  }
+  if (latestRun && latestRun.plan_id && v === "could_not_check" && latestRun.status === "succeeded") {
+    return <NextStep facts={facts} title={`Add reported values so ${label(latestRun.plan_id)} can be checked`} action={planBtn("Open the plan", latestRun.plan_id)}>
+      The run finished, but there was nothing to compare it with.</NextStep>;
+  }
+  const left = supported.filter((t) => !matched.has(t.id)).length;
+  if (left > 0) {
+    return <NextStep facts={facts} title={`Reproduce another result (${left} left)`} action={go("reproduce", "Choose a result")}>
+      Only results checked one by one count as reproduced.</NextStep>;
+  }
+  return <NextStep facts={facts} title="Every supported result matched"
+    action={<a className="btn sm paper" href={`/api/projects/${s.project.id}/export`} download>Export the project</a>}>
+    Claims in the text, and results not detected as tables or figures, have not been checked.</NextStep>;
+}
+
 export default function PaperProject() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
@@ -81,8 +147,7 @@ export default function PaperProject() {
         <div className="page-head">
           <div className="grow">
             <div className="eyebrow paper"><Icon name="paperCheck" size={14} />Paper study</div>
-            <h1 title={p.title}>{displayTitle(p)}</h1>
-            {p.description && <p className="lead">{p.description}</p>}
+            <ProjectTitle project={p} onSaved={st.reload} />
             <div className="page-meta">
               {s.document && <span><Icon name="paper" size={13} /> {s.document.file_name} · {s.document.n_pages} pages</span>}
               {s.materials.data && <span><Icon name="table" size={13} /> {s.materials.data.name}</span>}
@@ -98,6 +163,8 @@ export default function PaperProject() {
 
         <ProcessingPanel state={s} onRetry={() => retry.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })} />
         <ErrorBox error={retry.error} />
+
+        <PaperNext s={s} tab={tab} planId={params.get("plan")} setTab={setTab} openPlan={(pid) => setParams((q) => { q.set("tab", "reproduce"); q.set("plan", pid); return q; })} />
 
         <div style={{ marginTop: proc?.status === "running" || proc?.status === "error" ? 18 : 0 }}>
           <Tabs value={tab} onChange={setTab} tabs={[

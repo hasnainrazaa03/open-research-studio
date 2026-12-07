@@ -11,6 +11,7 @@ from ..common import file_ref, latest_artifact, latest_file, save_artifact, set_
 from ..execution.runner import run_system_script
 from ..llm import provider_info
 from .methods import method_catalog
+from .overrides import KINDS, column_overrides, effective_profile
 from .questions import suggestions
 
 
@@ -46,13 +47,15 @@ def dataset_state(db: Session, project: Project) -> dict:
     plans = list(db.scalars(select(Plan).where(Plan.project_id == pid).order_by(Plan.created_at.desc())))
     runs = list(db.scalars(select(Run).where(Run.project_id == pid).order_by(Run.created_at.desc())))
     data = latest_file(db, pid, "data")
+    profile = effective_profile(prof.data, column_overrides(project)) if prof else None
     return {
         "project": project.to_dict(),
         "files": [f.to_dict() for f in files],
         "data_file": file_ref(data),
-        "profile": prof.data if prof else None,
+        "profile": profile,
         "profile_version": prof.version if prof else None,
-        "suggestions": suggestions(prof.data) if prof else [],
+        "suggestions": suggestions(profile) if profile else [],
+        "column_kinds": KINDS,
         "assessments": [{**a.data, "id": a.id, "version": a.version, "provider": a.provider,
                          "created_at": a.to_dict()["created_at"]} for a in assessments],
         "plans": [p.to_dict() for p in plans],

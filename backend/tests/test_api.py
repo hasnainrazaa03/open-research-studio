@@ -106,3 +106,34 @@ def test_bad_upload_is_reported(client):
     r = client.post(f"/api/projects/{p['id']}/files", data={"role": "data"},
                     files={"file": ("evil.exe", b"MZ\x90\x00")})
     assert r.status_code == 400 and "not supported" in r.json()["error"]["message"]
+
+
+def test_column_type_corrections(client, assets):
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Types"}).json()
+    with (assets / "district_indicators.csv").open("rb") as f:
+        client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", f)})
+    _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None)
+    url = f"/api/datasets/{p['id']}/column-types"
+
+    # Approve a plan first: its code must not change when a type is corrected later.
+    a = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "How do graduation rates differ by locale?"}).json()
+    approved = client.post(f"/api/plans/{a['plan']['id']}/approve").json()
+    assert approved["data"]["column_types"] == {"grad_rate": "numeric", "locale": "categorical"}
+    before = client.get(f"/api/plans/{approved['id']}").json()["code_preview"]
+
+    assert client.put(url, json={"column": "year", "kind": "categorical"}).status_code == 200
+    assert client.put(url, json={"column": "grad_rate", "kind": "categorical"}).status_code == 200
+    col = {c["name"]: c for c in client.get(f"/api/datasets/{p['id']}").json()["profile"]["columns"]}
+    assert col["year"]["kind"] == "categorical" and col["year"]["kind_inferred"] == "year"
+    assert col["year"]["kind_source"] == "user" and "time" not in col["year"]["roles"]
+    assert client.get(f"/api/plans/{approved['id']}").json()["code_preview"] == before
+
+    # Rejected corrections
+    assert client.put(url, json={"column": "locale", "kind": "binary"}).status_code == 400
+    assert client.put(url, json={"column": "nope", "kind": "numeric"}).status_code == 400
+    assert client.put(url, json={"column": "year", "kind": "colour"}).status_code == 400
+
+    # Resetting (null or the inferred type) removes the correction
+    assert client.put(url, json={"column": "year", "kind": None}).json()["column_overrides"] == {"grad_rate": "categorical"}
+    assert client.put(url, json={"column": "grad_rate", "kind": "numeric"}).json()["column_overrides"] == {}
+    client.delete(f"/api/projects/{p['id']}")

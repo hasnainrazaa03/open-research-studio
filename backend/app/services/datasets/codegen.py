@@ -30,11 +30,15 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
     cols = {c["name"]: c for c in profile["columns"]}
     used = _used(plan)
     ident = safe_idents(used)
+    # Types are pinned into the plan when it is approved, so later type corrections cannot change the code of an
+    # approved plan; drafts follow the current (possibly user-corrected) profile.
+    pinned = plan.get("column_types") or {}
+    kind_of = {n: pinned.get(n, cols[n]["kind"]) for n in used if n in cols}
     kinds = {}
     for n in used:
         if n not in cols:
             continue
-        k = cols[n]["kind"]
+        k = kind_of[n]
         if k == "binary" and not is_numeric_dtype(cols[n]):
             k = "binary_text"  # e.g. Yes/No: handled as a two-level category
         kinds[ident[n]] = k
@@ -90,7 +94,7 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
               f"_canon = df[{lit(c)}].astype('string').str.strip().groupby(_norm).agg(lambda s: s.value_counts().index[0])",
               f"df[{lit(c)}] = _norm.map(_canon)",
               f"log_step('Standardized category spelling in ' + {lit(col)}, df)"]
-    numeric_like = [n for n in used if cols.get(n, {}).get("kind") in {"numeric", "year"}]
+    numeric_like = [n for n in used if kind_of.get(n) in {"numeric", "year"}]
     if numeric_like:
         L.append("# Convert numeric columns (handles numbers stored as text, e.g. '12,450')")
         for n in numeric_like:

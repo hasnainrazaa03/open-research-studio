@@ -273,6 +273,16 @@ def apply_edits(old: dict, new_steps: list[dict]) -> dict:
             s["sources"] = prev.get("sources", [])
             s["code_evidence"] = "user" if s["code"] != prev.get("code") else prev.get("code_evidence", "")
             s["edited"] = prev.get("edited", False) or changed
+        # Decisions: options come from the system's version, never the client; a changed choice is the user's.
+        pd = (prev or {}).get("decision")
+        if pd:
+            nd = s.get("decision") or {}
+            values = {o["value"] for o in pd.get("options", [])}
+            choice = nd.get("choice") if nd.get("choice") in values else pd.get("choice")
+            s["decision"] = {"id": pd["id"], "options": pd.get("options", []), "choice": choice,
+                             "user_set": bool(pd.get("user_set")) or choice != pd.get("choice")}
+        else:
+            s["decision"] = None
         s["reviewed"] = bool(s.get("reviewed"))
         out.append(s)
     seen = set()

@@ -140,7 +140,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                 <p className="small muted" style={{ marginBottom: 10 }}>Choices the paper does not settle on its own. Each shows where the current choice comes from. Changing one marks it as your decision.</p>
                 {sample.decisions.map((dcs: any, i: number) => (
                   <div key={dcs.id} className="decision">
-                    <div className="row between wrap"><strong>{dcs.question}</strong><EvidenceBadge ev={dcs.evidence as Evidence} compact /></div>
+                    <div className="row between wrap"><strong>{dcs.question}</strong><span className="row" style={{ gap: 6 }}>{dcs.from_guide && <span className="badge outline" title="You chose this in the replication guide">From your guide</span>}<EvidenceBadge ev={dcs.evidence as Evidence} compact /></span></div>
                     <div className="row wrap" style={{ gap: 14, margin: "8px 0" }}>
                       {dcs.options.map((o: any) => (
                         <label key={o.value} className="checkbox"><input type="radio" name={dcs.id} checked={dcs.choice === o.value}

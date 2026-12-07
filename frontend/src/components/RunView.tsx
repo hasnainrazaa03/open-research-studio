@@ -180,6 +180,43 @@ function ResultsBody({ run }: { run: Run }) {
   );
 }
 
+/** What to do after a finished run, so each result leads somewhere. */
+function NextActions({ run }: { run: Run }) {
+  const p = run.project;
+  if (!p || run.status !== "succeeded") return null;
+  const planLink = run.kind === "analysis" ? `/datasets/${p.id}?step=plan&plan=${run.plan_id}` : `/papers/${p.id}?tab=reproduce&plan=${run.plan_id}`;
+  let title: string, detail: string, actions: { to: string; label: string; icon: string }[];
+  if (run.kind === "analysis") {
+    title = "Take it further";
+    detail = "Ask a follow-up question, or change a variable, filter or option and run the plan again. Each run is kept, so you can compare them.";
+    actions = [{ to: `/datasets/${p.id}?step=question`, label: "Ask a follow-up question", icon: "question" }, { to: planLink, label: "Edit the plan and rerun", icon: "edit" }];
+  } else if (run.code_origin === "uploaded") {
+    title = "Compare the printed output with the paper";
+    detail = "The authors' code ran, but its output is not parsed automatically. Check the logs against the paper, or rebuild the analysis from the paper's description to get an automatic comparison.";
+    actions = [{ to: `/papers/${p.id}?tab=reproduce`, label: "Choose a result to reproduce", icon: "target" }];
+  } else if (run.verdict === "matched") {
+    title = "This result matched";
+    detail = "Reproduce another table or figure to cover more of the paper. Only results checked like this one count as reproduced.";
+    actions = [{ to: `/papers/${p.id}?tab=reproduce`, label: "Reproduce another result", icon: "target" }];
+  } else if (run.verdict === "partial" || run.verdict === "not_matched") {
+    title = "Find what explains the difference";
+    detail = "Read the likely causes above, then change a researcher decision, a filter or the model terms and run the plan again.";
+    actions = [{ to: planLink, label: "Change a decision and rerun", icon: "edit" }, { to: `/papers/${p.id}?tab=reproduce`, label: "Reproduce another result", icon: "target" }];
+  } else {
+    title = "Add the paper's values to check this result";
+    detail = "Nothing was compared. Add the reported values from the paper to the plan's comparison table, then run it again.";
+    actions = [{ to: planLink, label: "Add reported values", icon: "edit" }];
+  }
+  return (
+    <div className="card card-pad next-actions-card">
+      <div className="grow"><div className="kicker">What next</div><div className="next-title">{title}</div><div className="small muted">{detail}</div></div>
+      <div className="row wrap">
+        {actions.map((a, i) => <Link key={a.to + a.label} to={a.to} className={`btn ${i === 0 ? (run.kind === "analysis" ? "dataset" : "paper") : ""}`}><Icon name={a.icon} size={14} />{a.label}</Link>)}
+      </div>
+    </div>
+  );
+}
+
 function Provenance({ run }: { run: Run }) {
   const snap = run.plan_snapshot?._plan ?? {};
   const env = run.environment ?? {};
@@ -272,6 +309,7 @@ export function RunView({ run, compact = false }: { run: Run; compact?: boolean 
           ]} />
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :
             <div className="small muted">No results: the run did not complete.</div>)}
+          {tab === "results" && <NextActions run={run} />}
           {tab === "code" && (
             <div className="stack tight">
               <div className="row between wrap small muted">

@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Plan
-from ..services.common import file_ref, latest_artifact, latest_file, save_artifact
+from ..services.common import file_ref, latest_artifact, latest_file, save_artifact, set_state
+from ..services.datasets.overrides import check_override, column_overrides, effective_profile
 from ..services.datasets.questions import assess
 from ..services.datasets.service import dataset_state
 from ..services.plans import plan_view
@@ -34,14 +35,14 @@ class AssessIn(BaseModel):
 
 @router.post("/{project_id}/assess")
 def assess_question(project_id: str, body: AssessIn, db: Session = Depends(get_db)) -> dict:
-    _dataset(db, project_id)
+    project = _dataset(db, project_id)
     prof = latest_artifact(db, project_id, "data_profile")
     if prof is None:
         raise HTTPException(409, "The dataset has not been profiled yet.")
     data = latest_file(db, project_id, "data")
     if data is None:
         raise HTTPException(409, "No dataset has been uploaded.")
-    out, stamp = assess(body.question, prof.data, file_ref(data))
+    out, stamp = assess(body.question, effective_profile(prof.data, column_overrides(project)), file_ref(data))
     plan_dict = None
     if out["plan"]:
         out["plan"]["provider"] = stamp
@@ -54,3 +55,29 @@ def assess_question(project_id: str, body: AssessIn, db: Session = Depends(get_d
     a = save_artifact(db, project_id, "assessment", out["assessment"], stamp)
     db.commit()
     return {"assessment": {**a.data, "id": a.id, "provider": stamp}, "plan": plan_dict}
+
+
+class ColumnTypeIn(BaseModel):
+    column: str = Field(min_length=1, max_length=500)
+    kind: str | None = None  # None (or the inferred type) clears the correction
+
+
+@router.put("/{project_id}/column-types")
+def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(get_db)) -> dict:
+    """Correct (or reset) the inferred type of one column. Approved plans keep the types they were approved with."""
+    project = _dataset(db, project_id)
+    prof = latest_artifact(db, project_id, "data_profile")
+    if prof is None:
+        raise HTTPException(409, "The dataset has not been profiled yet.")
+    err = check_override(prof.data, body.column, body.kind)
+    if err:
+        raise HTTPException(400, err)
+    inferred = next(c["kind"] for c in prof.data["columns"] if c["name"] == body.column)
+    overrides = column_overrides(project)
+    if body.kind is None or body.kind == inferred:
+        overrides.pop(body.column, None)
+    else:
+        overrides[body.column] = body.kind
+    db.close()  # set_state opens its own session
+    set_state(project_id, column_overrides=overrides)
+    return {"column_overrides": overrides}

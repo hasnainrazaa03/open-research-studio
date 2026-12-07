@@ -8,6 +8,7 @@ from ..storage import read_text
 from .common import latest_artifact
 from .datasets import codegen as ds_codegen
 from .datasets.interpret import interpret
+from .datasets.overrides import column_overrides, effective_profile
 from .datasets.questions import validate as ds_validate
 from .execution.codegen import content_hash
 from .execution.runner import POSTPROCESSORS, enqueue_run, input_record
@@ -23,7 +24,12 @@ class PlanError(ValueError):
 
 def _profile(db: Session, project_id: str) -> dict | None:
     a = latest_artifact(db, project_id, "data_profile")
-    return a.data if a else None
+    if a is None:
+        return None
+    project = db.get(Project, project_id)
+    if project is not None and project.kind == "dataset":
+        return effective_profile(a.data, column_overrides(project))
+    return a.data
 
 
 def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
@@ -71,14 +77,16 @@ def plan_view(db: Session, plan: Plan) -> dict:
 def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -> Plan:
     """Editing an approved plan creates a new draft version; drafts are edited in place."""
     data = dict(data)
+    data.pop("column_types", None)  # drafts follow the current profile; types are pinned again on approval
     if plan.kind == "reproduction":
         old = {d["id"]: d for d in plan.data.get("sample", {}).get("decisions", [])}
         for d in data.get("sample", {}).get("decisions", []):
             prev = old.get(d.get("id"))
             if prev and prev.get("choice") != d.get("choice"):
                 d["user_changed"] = True
-                d["evidence"] = "inferred"
-                d["rationale"] = (prev.get("rationale", "") + " Changed by the reviewer from "
+                d["evidence_original"] = prev.get("evidence_original", prev.get("evidence"))
+                d["evidence"] = "user"
+                d["rationale"] = (prev.get("rationale", "") + " Changed by you from "
                                                                f"'{prev.get('choice')}' to '{d.get('choice')}'.").strip()
     if plan.status == "draft":
         plan.data = data
@@ -97,6 +105,12 @@ def approve(db: Session, plan: Plan) -> Plan:
     errors, _ = validate_plan(db, plan)
     if errors:
         raise PlanError("The plan has problems that must be fixed before approval.", errors)
+    if plan.kind == "analysis":
+        # Pin the column types the reviewed code was generated with (see datasets.codegen).
+        profile = _profile(db, plan.project_id) or {}
+        kinds = {c["name"]: c["kind"] for c in profile.get("columns", [])}
+        used = ds_codegen._used(plan.data)
+        plan.data = {**plan.data, "column_types": {n: kinds[n] for n in used if n in kinds}}
     plan.status = "approved"
     plan.approved_at = utcnow()
     plan.content_hash = content_hash(plan.data)
@@ -137,6 +151,8 @@ def start_run(db: Session, plan: Plan) -> Run:
             citations += [s for s in d.get("sources", [])][:1]
             if d.get("evidence") == "inferred":
                 limitations.append(f"Inferred decision: {d['question']} → {d['choice']}.")
+            elif d.get("evidence") == "user":
+                limitations.append(f"Your decision: {d['question']} → {d['choice']}.")
         limitations.insert(0, plan.data.get("scope_statement", ""))
         params = {"seed": plan.data.get("seed", 0), "approach": plan.data.get("approach", "template")}
         if plan.data.get("approach") == "authors_code":

@@ -96,6 +96,8 @@ export interface ChartSpec {
   title: string;
   x_label?: string;
   y_label?: string;
+  /** Print x values without thousands separators (e.g. years). */
+  x_plain?: boolean;
   note?: string;
   error_bars?: string;
   data?: any[];
@@ -294,6 +296,9 @@ export interface PaperState {
 export interface ColumnProfile {
   name: string;
   kind: string;
+  /** Set when the user corrected the inferred type. */
+  kind_inferred?: string;
+  kind_source?: "user";
   dtype: string;
   n_missing: number;
   pct_missing: number;
@@ -367,6 +372,7 @@ export interface DatasetState {
   profile: Profile | null;
   profile_version: number | null;
   suggestions: { question: string; method: string; why: string }[];
+  column_kinds: Record<string, string>;
   assessments: Assessment[];
   plans: PlanRec[];
   runs: RunLite[];

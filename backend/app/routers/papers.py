@@ -146,6 +146,10 @@ def create_repro_plan(project_id: str, body: PlanIn, db: Session = Depends(get_d
     mats = materials(db, project_id)
     data = reproduction.draft_plan(target, doc, wt.data if wt else {}, prof.data if prof else None,
                                    (sup.data if sup else {}).get("code_hits", []), mats["data"], mats["code"])
+    guide = latest_artifact(db, project_id, "paper_guide")
+    if reproduction.apply_guide_decisions(data, guide.data if guide else None):
+        data.setdefault("notes", []).append("Decisions you made in the replication guide were applied; "
+                                            "you can still change them here.")
     if body.approach == "authors_code":
         code = [c for c in mats["code"] if c and c["name"].lower().endswith(".py")]
         data["approach"] = "authors_code"

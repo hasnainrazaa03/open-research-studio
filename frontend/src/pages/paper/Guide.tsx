@@ -152,7 +152,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
                               </label>
                             ))}
                           </div>
-                          <div className="tiny subtle" style={{ marginTop: 6 }}>Recorded in the guide. Reproduction plans ask for this decision again, so you can try both options.</div>
+                          <div className="tiny subtle" style={{ marginTop: 6 }}>Once you save the guide, this choice pre-fills new reproduction plans. You can still change it in each plan to try the other option.</div>
                         </div>
                       )}
                       {s.code && (
