@@ -5,6 +5,7 @@ import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context"
 import { CompareWith } from "../../components/CompareWith";
 import { Icon } from "../../components/Icon";
 import { PlanStatus } from "../../components/PlanCommon";
+import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge } from "../../components/RunView";
 import { ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
@@ -14,7 +15,7 @@ import AnalysisPlanEditor from "./AnalysisPlan";
 import { ProfileView, RawDataView } from "./Profile";
 import QuestionStep from "./Question";
 
-type Step = "profile" | "question" | "plan" | "results";
+type Step = "profile" | "question" | "plan" | "results" | "notes";
 type Go = (k: Step, extra?: Record<string, string>) => void;
 
 function RunPanel({ runId }: { runId: string }) {
@@ -147,7 +148,11 @@ export default function DatasetProject() {
         { key: "question", label: "Question", step: 2, done: s.assessments.length > 0 },
         { key: "plan", label: "Plan", step: 3, done: s.plans.some((x) => x.status === "approved") },
         { key: "results", label: "Results", step: 4, done: s.runs.some((r) => r.status === "succeeded") },
+        { key: "notes", label: "Notes", count: s.n_notes },
       ]} />
+      {step === "notes" && <ProjectNotes projectId={p.id} kind="dataset" onChanged={() => void st.reload()}
+        refs={[...s.runs.map((r) => ({ kind: "run" as const, id: r.id, label: `${r.title} · ${fmtDate(r.created_at)}` })),
+               ...s.plans.map((x) => ({ kind: "plan" as const, id: x.id, label: `${x.title} · v${x.version}` }))]} />}
 
       {!s.profile && proc?.status !== "running" && (
         <div className="card card-pad stack">

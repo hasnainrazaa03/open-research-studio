@@ -285,6 +285,7 @@ export interface Target {
 
 export interface PaperState {
   project: Project;
+  n_notes: number;
   files: FileRec[];
   materials: { data: any; code: any[]; codebook: any; has_data: boolean };
   document: null | {
@@ -375,6 +376,7 @@ export interface MethodInfo {
 
 export interface DatasetState {
   project: Project;
+  n_notes: number;
   files: FileRec[];
   data_file: { file_id: string; name: string; sha256: string; version: number; size_bytes: number } | null;
   profile: Profile | null;

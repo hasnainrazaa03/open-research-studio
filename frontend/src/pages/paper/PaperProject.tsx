@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context";
 import { SourceProvider } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
+import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
 import { ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
@@ -14,7 +15,7 @@ import MaterialsTab from "./Materials";
 import ReproduceTab from "./Reproduce";
 import WalkthroughTab from "./Walkthrough";
 
-type Tab = "materials" | "walkthrough" | "guide" | "reproduce" | "runs";
+type Tab = "materials" | "walkthrough" | "guide" | "reproduce" | "runs" | "notes";
 
 const STAGES = [
   { key: "extract", label: "Extract text from the PDF (sandboxed)" },
@@ -175,17 +176,21 @@ export default function PaperProject() {
             { key: "reproduce", label: "Reproduce", step: 3, done: s.runs.some((r) => r.verdict === "matched") },
             { key: "runs", label: "Runs", count: s.runs.length },
             { key: "materials", label: "Materials", count: s.files.length },
+            { key: "notes", label: "Notes", count: s.n_notes },
           ]} />
         </div>
 
         {tab === "materials" && <MaterialsTab state={s} reload={st.reload} />}
-        {tab !== "materials" && tab !== "runs" && !ready && proc?.status !== "running" && (
+        {tab === "notes" && <ProjectNotes projectId={p.id} kind="paper" onChanged={() => void st.reload()}
+          refs={[...s.runs.map((r) => ({ kind: "run" as const, id: r.id, label: `${r.title} · ${fmtDate(r.created_at)}` })),
+                 ...s.plans.map((x) => ({ kind: "plan" as const, id: x.id, label: `${x.title} · v${x.version}` }))]} />}
+        {tab !== "materials" && tab !== "runs" && tab !== "notes" && !ready && proc?.status !== "running" && (
           <div className="card"><EmptyState icon="paper" title={s.files.some((f) => f.role === "paper") ? "The walkthrough is not ready" : "Add the paper to begin"}
             action={<button className="btn paper" onClick={() => setTab("materials")}>Go to materials</button>}>
             {s.files.some((f) => f.role === "paper") ? "Processing did not finish. Check the message above or re-run processing from Materials." : "Upload the paper PDF under Materials. Supplementary data, code and codebooks are optional but improve the guide."}
           </EmptyState></div>
         )}
-        {tab !== "materials" && tab !== "runs" && !ready && proc?.status === "running" && <Loading label="The walkthrough will appear here when processing finishes…" />}
+        {tab !== "materials" && tab !== "runs" && tab !== "notes" && !ready && proc?.status === "running" && <Loading label="The walkthrough will appear here when processing finishes…" />}
         {tab === "walkthrough" && ready && <WalkthroughTab state={s} onGoTo={(t) => setTab(t as Tab)} />}
         {tab === "guide" && ready && <GuideTab state={s} reload={st.reload} />}
         {tab === "reproduce" && ready && <ReproduceTab state={s} reload={st.reload} planId={params.get("plan")}

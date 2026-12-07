@@ -1,12 +1,12 @@
 """Offering 2 orchestration: profile an uploaded dataset and manage question assessments."""
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ...config import settings
 from ...db import session_scope
-from ...models import Artifact, Plan, Project, Run, StoredFile
+from ...models import Artifact, Note, Plan, Project, Run, StoredFile
 from ..common import file_ref, latest_artifact, latest_file, save_artifact, set_processing
 from ..execution.runner import run_system_script
 from ..llm import provider_info
@@ -50,6 +50,7 @@ def dataset_state(db: Session, project: Project) -> dict:
     profile = effective_profile(prof.data, column_overrides(project)) if prof else None
     return {
         "project": project.to_dict(),
+        "n_notes": db.scalar(select(func.count()).select_from(Note).where(Note.project_id == project.id)) or 0,
         "files": [f.to_dict() for f in files],
         "data_file": file_ref(data),
         "profile": profile,

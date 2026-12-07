@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge, VerdictBadge } from "../components/RunView";
 import { CompareWith } from "../components/CompareWith";
 import { DecisionVariants } from "../components/DecisionVariants";
+import { RunNotes } from "../components/Notes";
 import { ErrorBox, fmtDate, Loading } from "../components/ui";
 import { useDocumentTitle, useResource } from "../hooks";
 import type { Run } from "../types";
@@ -40,6 +41,7 @@ export default function RunPage() {
           </div>
         </div>
         <RunView run={r} extra={<DecisionVariants run={r} />} />
+        {p && <div style={{ marginTop: 20 }}><RunNotes projectId={p.id} kind={p.kind} run={r} /></div>}
       </div>
     </SourceProvider>
   );

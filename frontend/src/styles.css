@@ -789,3 +789,12 @@ ol.clean.variant-list li { padding-left: 4px; }
 .sens-list li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); transform: translateY(-1px); }
 .sens-list li.sens-worse::before, .sens-list li.sens-mixed::before { background: var(--amber); }
 .sens-list li.sens-better::before { background: var(--ok); }
+
+/* research notes */
+.notes { list-style: none; margin: 0; padding: 0; }
+.notes.card > .note { padding: 14px 20px; }
+.notes.card > .note + .note, .notes.flat > .note + .note { border-top: 1px solid var(--border-soft); }
+.notes.flat > .note { padding: 10px 0; }
+.note-head { margin-bottom: 4px; }
+.note-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--ink); line-height: 1.55; }
+.note-composer .textarea { resize: vertical; min-height: 76px; }
