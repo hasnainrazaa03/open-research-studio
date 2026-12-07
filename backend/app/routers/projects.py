@@ -14,6 +14,7 @@ from ..services.common import submit_job
 from ..services.datasets.service import process_dataset
 from ..services.execution.sandbox import sandbox_status
 from ..services.exports import project_bundle
+from ..services.report import build_report, report_markdown
 from ..services.llm import provider_info
 from ..services.papers.service import process_paper
 from ..storage import UploadError, add_link, delete_file, delete_project_files, file_path, save_upload
@@ -192,6 +193,20 @@ def export_project(project_id: str, include_files: bool = True, db: Session = De
     safe = "".join(ch if ch.isalnum() else "_" for ch in p.title)[:40] or "project"
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{safe}_{p.id}.zip"'})
+
+
+@router.get("/projects/{project_id}/report")
+def project_report(project_id: str, db: Session = Depends(get_db)) -> dict:
+    """The project report as sections and blocks (rendered by the app as a printable page)."""
+    return build_report(db, get_project(db, project_id))
+
+
+@router.get("/projects/{project_id}/report.md")
+def project_report_md(project_id: str, db: Session = Depends(get_db)) -> Response:
+    p = get_project(db, project_id)
+    safe = "".join(ch if ch.isalnum() else "_" for ch in p.title)[:60].strip("_") or "project"
+    return Response(report_markdown(build_report(db, p)), media_type="text/markdown",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}_report.md"'})
 
 
 @router.get("/workspace")

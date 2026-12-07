@@ -221,6 +221,9 @@ def project_bundle(db: Session, project: Project, include_files: bool = True) ->
             z.writestr(f"plans/{p.id}_v{p.version}.json", json.dumps(p.to_dict(), indent=1, default=str))
         for r in runs:
             _write_run(z, db, r, project, prefix=f"runs/{r.id}/", include_inputs=False)
+        from .report import build_report, report_markdown  # local import: report reads plans and runs too
+
+        z.writestr("report.md", report_markdown(build_report(db, project)))
         notes = list(db.scalars(select(Note).where(Note.project_id == project.id).order_by(Note.created_at)))
         if notes:
             z.writestr("notes.md", notes_markdown(notes, project.title))

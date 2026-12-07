@@ -116,7 +116,7 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
       Only results checked one by one count as reproduced.</NextStep>;
   }
   return <NextStep facts={facts} title="Every supported result matched"
-    action={<a className="btn sm paper" href={`/api/projects/${s.project.id}/export`} download>Export the project</a>}>
+    action={<Link className="btn sm paper" to={`/papers/${s.project.id}/report`}>Open the project report</Link>}>
     Claims in the text, and results not detected as tables or figures, have not been checked.</NextStep>;
 }
 
@@ -159,7 +159,8 @@ export default function PaperProject() {
             </div>
           </div>
           <div className="row">
-            <a className="btn sm" href={`/api/projects/${p.id}/export`} download><Icon name="download" size={14} />Export project</a>
+            <Link className="btn sm" to={`/papers/${p.id}/report`}><Icon name="paper" size={14} />Report</Link>
+          <a className="btn sm" href={`/api/projects/${p.id}/export`} download><Icon name="download" size={14} />Export project</a>
             <button className="btn sm danger" onClick={() => setDeleting(true)}><Icon name="trash" size={14} />Delete</button>
           </div>
         </div>

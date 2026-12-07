@@ -166,6 +166,11 @@ def test_compare_two_runs(client, assets):
     assert not any(p.startswith("type.") for p in changed)  # types of columns only one run used are noise
     assert cmp["same_data"] and any(v["key"] == "n_used" for v in cmp["values"])
     assert client.get(f"/api/runs/compare?a={r1['id']}&b={r1['id']}").status_code == 400
+    client.post(f"/api/projects/{p['id']}/notes", json={"body": "Region looks stronger than locale."})
+    rep = client.get(f"/api/projects/{p['id']}/report").json()
+    assert rep["headline"].startswith("2 analyses of d.csv")
+    md = client.get(f"/api/projects/{p['id']}/report.md").text
+    assert "Data-quality findings" in md and "Region looks stronger than locale." in md and "cause and effect" in md
     client.delete(f"/api/projects/{p['id']}")
 
 
@@ -230,6 +235,15 @@ def test_decision_variants(client, assets):
     _wait(client, f"/api/runs/{r1['id']}", lambda x: x["status"] not in {"queued", "running"})
     bad = client.get(f"/api/runs/compare?a={run['id']}&b={r1['id']}")
     assert bad.status_code == 400 and "different results" in bad.json()["error"]["message"]
+    rep = client.get(f"/api/projects/{p['id']}/report").json()
+    # Table 2's latest own run is the edited plan (ages 18-64), which partly matched; earlier full matches are named
+    assert rep["kind"] == "paper" and rep["headline"].startswith("1 of 3 detected results reproduced within tolerance; 1 partly")
+    titles = [s["title"] for s in rep["sections"]]
+    assert titles[:2] == ["Summary", "What the study did"] and "Results checked against the paper" in titles
+    md = client.get(f"/api/projects/{p['id']}/report.md")
+    assert md.status_code == 200 and "Sensitivity to researcher decisions" in md.text and "Figure 1" in md.text
+    assert "Not attempted yet." in md.text  # Figure 1 was never run: listed, not hidden
+    assert "sensitivity variants)" in md.text and "**Most values matched:** 8 of 8" in md.text
     lite = {r["id"]: r for r in client.get(f"/api/runs?project_id={p['id']}").json()}
     assert lite[r1["id"]]["target_id"] == "table-1" and lite[run["id"]]["plan_version"] == 1
     client.delete(f"/api/projects/{p['id']}")

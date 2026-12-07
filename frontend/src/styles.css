@@ -800,3 +800,35 @@ ol.clean.variant-list li { padding-left: 4px; }
 .note-composer .textarea { resize: vertical; min-height: 76px; }
 .scroll-hint { display: none; margin: 0; }
 @media (max-width: 600px) { .scroll-hint { display: block; } }
+
+/* project report */
+.report-page { max-width: 980px; }
+.report-actions { margin-bottom: 14px; }
+.report { padding: 34px 40px; }
+.report-head { border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 8px; }
+.report-head h1 { margin: 6px 0 4px; font-size: 28px; }
+.rep-sub { font-size: 15px; color: var(--ink-2); margin-bottom: 6px; }
+.rep-section { padding-top: 22px; }
+.rep-section h2 { font-size: 19px; margin: 0 0 10px; }
+.rep-h3 { font-size: 15.5px; margin: 20px 0 8px; }
+.rep-p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.6; color: var(--ink); }
+.rep-intro { margin: -4px 0 10px; }
+.rep-callout { margin: 6px 0 12px; }
+.rep-facts { margin: 4px 0 12px; }
+.rep-list { margin: 4px 0 12px; }
+.rep-list-title { font-weight: 650; font-size: 13.5px; margin-bottom: 4px; }
+.rep-list ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.rep-li-text { white-space: pre-wrap; }
+.rep-table { margin: 6px 0 14px; }
+@media (max-width: 600px) { .report { padding: 22px 18px; } }
+@media print {
+  .sidebar, .topbar, .no-print, .menu-btn { display: none !important; }
+  .shell, .main { display: block; }
+  body, .main, .page { background: #fff !important; }
+  .page { padding: 0 !important; max-width: none; }
+  .report { box-shadow: none; border: 0; padding: 0; }
+  .rep-table, .rep-facts, .rep-list li, .rep-callout { break-inside: avoid; }
+  .rep-h3, .rep-section h2 { break-after: avoid; }
+  .table-wrap { overflow: visible; box-shadow: none; }
+  a { color: inherit; text-decoration: none; }
+}

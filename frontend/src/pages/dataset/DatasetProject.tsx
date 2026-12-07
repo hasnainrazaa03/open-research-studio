@@ -128,6 +128,7 @@ export default function DatasetProject() {
           {s.data_file && <div className="page-meta"><span><Icon name="table" size={13} />{s.data_file.name}</span><span>v{s.data_file.version} · {fmtBytes(s.data_file.size_bytes)}</span><span className="mono tiny" title={s.data_file.sha256}>sha256 {s.data_file.sha256.slice(0, 12)}…</span><span><Icon name="lock" size={13} />Stored unmodified</span></div>}
         </div>
         <div className="row">
+          <Link className="btn sm" to={`/datasets/${p.id}/report`}><Icon name="paper" size={14} />Report</Link>
           <a className="btn sm" href={`/api/projects/${p.id}/export`} download><Icon name="download" size={14} />Export project</a>
           <button className="btn sm danger" onClick={() => setDeleting(true)}><Icon name="trash" size={14} />Delete</button>
         </div>
