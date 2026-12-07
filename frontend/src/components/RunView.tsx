@@ -337,7 +337,7 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
                 <span>{run.code_origin === "template" ? "This is the exact script that ran. Comments in [brackets] show the evidence behind each step." : "Code supplied with the paper (read-only)."}</span>
                 <button className="btn xs" onClick={() => navigator.clipboard?.writeText(run.code)}>Copy</button>
               </div>
-              <CodeView code={run.code} maxHeight={compact ? 420 : 640} />
+              <CodeView code={run.code} maxHeight={compact ? 420 : 640} label="Code that ran" />
             </div>
           )}
           {tab === "logs" && <pre className="logs">{run.logs || "(no output)"}</pre>}

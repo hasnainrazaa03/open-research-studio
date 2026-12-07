@@ -35,7 +35,7 @@ export function CodePreview({ plan, label }: { plan: PlanRec; label: string }) {
   if (!plan.code_preview) return null;
   return (
     <Disclosure summary={<>{label} <span className="subtle small">({plan.code_preview.split("\n").length} lines — exactly what will run)</span></>}>
-      <CodeView code={plan.code_preview} maxHeight={460} />
+      <CodeView code={plan.code_preview} maxHeight={460} label={label} />
     </Disclosure>
   );
 }

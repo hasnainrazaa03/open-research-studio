@@ -59,8 +59,9 @@ export function Callout({ tone = "info", icon, title, children }: { tone?: "info
 }
 
 /** Keep Tab and Shift+Tab inside an open dialog or drawer (the page behind it is not reachable). */
-export function useTabTrap(ref: RefObject<HTMLElement | null>) {
+export function useTabTrap(ref: RefObject<HTMLElement | null>, active = true) {
   useEffect(() => {
+    if (!active) return;
     const SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const onKey = (e: KeyboardEvent) => {
       const el = ref.current;
@@ -74,7 +75,7 @@ export function useTabTrap(ref: RefObject<HTMLElement | null>) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [ref]);
+  }, [ref, active]);
 }
 
 export function Drawer({ title, subtitle, onClose, children, actions }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; actions?: ReactNode }) {
@@ -219,8 +220,10 @@ export function Disclosure({ summary, children, open = false }: { summary: React
 
 export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: { key: T; label: ReactNode; count?: number; icon?: string; step?: number; done?: boolean }[];
-  value: T; onChange: (k: T) => void;
+  /** byKeys: moved with the arrow keys (pages replace the history entry instead of adding one per press). */
+  value: T; onChange: (k: T, byKeys?: boolean) => void;
 }) {
+  const known = tabs.some((t) => t.key === value);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -234,11 +237,11 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
         : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
       if (j < 0) return;
       e.preventDefault();
-      onChange(tabs[j].key);
+      onChange(tabs[j].key, true);
       requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[j]?.focus());
     }}>
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={value === t.key} tabIndex={value === t.key ? 0 : -1}
+        <button key={t.key} role="tab" aria-selected={value === t.key} tabIndex={value === t.key || (!known && t === tabs[0]) ? 0 : -1}
           className={`tab${value === t.key ? " active" : ""}${t.done ? " done" : ""}`} onClick={() => onChange(t.key)}>
           {t.step !== undefined && <span className="step-n">{t.done && value !== t.key ? <Icon name="check" size={12} stroke={3} /> : t.step}</span>}
           {t.icon && <Icon name={t.icon} size={15} />}

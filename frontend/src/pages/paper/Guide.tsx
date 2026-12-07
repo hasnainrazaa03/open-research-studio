@@ -163,7 +163,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
                       {s.code && (
                         <div className="stack tight">
                           <div className="row small muted" style={{ gap: 6 }}>Code {s.code_evidence && <EvidenceBadge ev={s.code_evidence as Evidence} compact />}{s.code_evidence === "inferred" && <span className="tiny">written by the system from the paper's description</span>}</div>
-                          <CodeView code={s.code} maxHeight={200} />
+                          <CodeView code={s.code} maxHeight={200} label={`Code for step: ${s.title}`} />
                         </div>
                       )}
                       {(s.expected_output || s.check) && (

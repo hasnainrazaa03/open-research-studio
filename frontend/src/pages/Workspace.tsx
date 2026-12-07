@@ -62,7 +62,7 @@ export default function Workspace() {
         <div className="stack">
           <div className="row">
             {(["all", "paper", "dataset"] as const).map((k) => (
-              <button key={k} className={`chip-toggle${filter === k ? " on" : ""}`} onClick={() => setFilter(k)}>
+              <button key={k} className={`chip-toggle${filter === k ? " on" : ""}`} onClick={() => setFilter(k)} aria-pressed={filter === k}>
                 {k === "all" ? "All" : k === "paper" ? "Paper projects" : "Dataset projects"}
               </button>
             ))}
@@ -73,7 +73,7 @@ export default function Workspace() {
               Start a paper or dataset project, or restore the samples to see a complete example.</EmptyState></div>
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table" aria-label="Projects">
                 <thead><tr><th>Project</th><th>Type</th><th>Status</th><th>Last run</th><th className="num">Files</th><th className="num">Runs</th><th>Updated</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {projects.map((p) => {
@@ -125,7 +125,7 @@ export default function Workspace() {
       {tab === "plans" && (
         d.plans.length === 0 ? <div className="card"><EmptyState icon="list" title="No plans yet">Analysis and reproduction plans are created from a question or a selected paper result.</EmptyState></div> : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table" aria-label="Plans">
               <thead><tr><th>Plan</th><th>Project</th><th>Kind</th><th>Status</th><th>Version</th><th>Created</th></tr></thead>
               <tbody>
                 {d.plans.map((p) => (

@@ -41,7 +41,7 @@ function useScrollableRegions() {
           el.tabIndex = 0;
           el.setAttribute("role", "region");
           // Name it after its own table, then the section it is in, then what it is; keep names unique.
-          const own = el.querySelector("table")?.getAttribute("aria-label") || el.querySelector("caption")?.textContent?.trim();
+          const own = el.dataset.label || el.querySelector("table")?.getAttribute("aria-label") || el.querySelector("caption")?.textContent?.trim();
           const caption = el.closest("section, .card, .stack")?.querySelector("h2, h3")?.textContent?.trim();
           const kind = el.classList.contains("logs") ? "Run log" : el.classList.contains("code-view") ? "Code"
             : el.classList.contains("page-pane-text") ? "Page text" : "Table";

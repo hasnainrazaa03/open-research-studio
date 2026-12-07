@@ -92,7 +92,8 @@ def _minimal_env(job_dir: Path) -> dict:
         "MPLBACKEND": "Agg",
         "PYTHONHASHSEED": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONUNBUFFERED": "1",  # progress lines reach the log even when a run is stopped at its time limit
+        # (Runs start Python with -I, which ignores PYTHON* variables: "-u" in the command keeps output unbuffered,
+        # so progress lines reach the log even when a run is stopped at its time limit.)
         "OMP_NUM_THREADS": "1",
         "OPENBLAS_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
@@ -236,7 +237,7 @@ class MacSandboxBackend(Backend):
     def run(self, job_dir: Path, argv: list[str], limits: Limits) -> ExecResult:
         profile_path = job_dir / ".sandbox.sb"
         profile_path.write_text(self._profile(job_dir))
-        cmd = ["/usr/bin/sandbox-exec", "-f", str(profile_path), sys.executable, "-I", *argv]
+        cmd = ["/usr/bin/sandbox-exec", "-f", str(profile_path), sys.executable, "-I", "-u", *argv]
         return _run_local(cmd, job_dir, limits, use_rlimit_as=False)
 
 
@@ -264,7 +265,7 @@ class ProcessBackend(Backend):
         )
 
     def run(self, job_dir: Path, argv: list[str], limits: Limits) -> ExecResult:
-        cmd = [sys.executable, "-I", *argv]
+        cmd = [sys.executable, "-I", "-u", *argv]
         unshare = self._unshare()
         if unshare:
             cmd = [unshare, "--net", "--map-root-user", *cmd]
@@ -323,7 +324,7 @@ class DockerBackend(Backend):
             "-v", f"{job}/code:/job/code:ro",
             "-v", f"{job}/outputs:/job/outputs:rw",
             "-w", "/job",
-            settings.docker_image, "python", "-I", *argv,
+            settings.docker_image, "python", "-I", "-u", *argv,
         ]
         start = time.monotonic()
         try:

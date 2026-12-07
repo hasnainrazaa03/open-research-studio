@@ -206,3 +206,29 @@ def test_question_does_not_add_identifiers_or_unasked_variables(profile):
     used = set(v.get("predictors", []) + v.get("variables", []) + [v.get("group")])
     assert "pct_low_income" in used
     assert "district_id" not in used and "student_teacher_ratio" not in used
+
+
+def test_high_cardinality_columns_never_become_predictors():
+    rows = ["school_name,outcome"] + [f"School {i % 120},{i % 7}" for i in range(600)]  # 120 schools, repeated
+    prof = _profile_csv("highcard", "\n".join(rows) + "\n")
+    for q in ("What is the average outcome for each school_name?", "How does outcome differ by school_name?"):
+        out, _ = assess(q, prof, {"file_id": "h", "name": "highcard.csv", "sha256": "x"})
+        plan = out.get("plan") or {}
+        v = plan.get("variables", {})
+        assert "school_name" not in (v.get("predictors", []) + v.get("features", []) + [v.get("group")]), q
+        assert any("too many" in w for w in out["assessment"].get("warnings", []) + [r["text"] for r in out["assessment"]["reasons"]]), q
+
+
+def test_column_names_with_punctuation_and_accents_are_matched():
+    import random
+    rnd = random.Random(2)
+    rows = ['Score (%),Group / arm (assigned),Âge']
+    for i in range(120):
+        rows.append(f"{rnd.randint(0, 100)},{'abc'[i % 3]},{rnd.randint(18, 70)}")
+    prof = _profile_csv("odd", "\n".join(rows) + "\n")
+    for s in suggestions(prof):
+        out, _ = assess(s["question"], prof, {"file_id": "o", "name": "odd.csv", "sha256": "x"})
+        assert out["assessment"]["answerable"] != "no", s["question"]
+    out, _ = assess("Is age associated with score?", prof, {"file_id": "o", "name": "odd.csv", "sha256": "x"})
+    used = set(sum((v if isinstance(v, list) else [v] for v in out["plan"]["variables"].values()), []))
+    assert {"Score (%)", "Âge"} <= used

@@ -36,7 +36,7 @@ function MultiColumns({ label, value, onChange, columns, kinds, exclude = [] }: 
       <div className="chips">
         {opts.map((c) => {
           const on = value.includes(c.name);
-          return <button type="button" key={c.name} className={`chip-toggle${on ? " on" : ""}`} title={`${c.kind}${c.kind === "identifier" ? " — identifiers are rarely meaningful predictors" : ""}`}
+          return <button type="button" key={c.name} className={`chip-toggle${on ? " on" : ""}`} aria-pressed={on} title={`${c.kind}${c.kind === "identifier" ? " — identifiers are rarely meaningful predictors" : ""}`}
             onClick={() => onChange(on ? value.filter((x) => x !== c.name) : [...value, c.name])}>{c.name}</button>;
         })}
       </div>
@@ -96,7 +96,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
       <div className="plan-section stack">
         <h3>Method</h3>
         <div className="row wrap" style={{ gap: 6 }}>
-          {state.methods.map((m) => <button key={m.key} className={`chip-toggle${data.method === m.key ? " on" : ""}`} onClick={() => switchMethod(m.key)}>{m.label}</button>)}
+          {state.methods.map((m) => <button key={m.key} className={`chip-toggle${data.method === m.key ? " on" : ""}`} aria-pressed={data.method === m.key} onClick={() => switchMethod(m.key)}>{m.label}</button>)}
         </div>
         {method && <div className="small muted"><strong>When to use:</strong> {method.when}</div>}
       </div>

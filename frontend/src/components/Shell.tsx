@@ -27,22 +27,23 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
   const aside = useRef<HTMLElement>(null);
   // Opening the menu on a narrow screen moves focus into it; closing it returns focus to the menu button.
   const wasOpen = useRef(false);
-  const { pathname } = useLocation();
-  const openedAt = useRef(pathname);
+  const chosePage = useRef(false);  // set when a link in the open menu is followed
+  useTabTrap(aside, open);          // while open on a narrow screen, Tab stays in the menu
   useEffect(() => {
     if (open) {
-      openedAt.current = pathname;
+      chosePage.current = false;
       aside.current?.querySelector<HTMLElement>(".nav-item")?.focus();
-    } else if (wasOpen.current && aside.current?.contains(document.activeElement)) {
+    } else if (wasOpen.current) {
       // Closed after choosing a page: continue in the new page's content; otherwise back on the menu button.
-      document.querySelector<HTMLElement>(openedAt.current !== pathname ? "#main" : ".menu-btn")?.focus();
+      const target = chosePage.current ? "#main" : ".menu-btn";
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(target)?.focus());
     }
     wasOpen.current = open;
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open]);
 
   return (
     <aside id="main-menu" ref={aside} className={`sidebar${open ? " open" : ""}`} aria-label="Main"
-      onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate()}>
+      onClick={(e) => { if ((e.target as HTMLElement).closest("a")) { chosePage.current = open; onNavigate(); } }}>
       <Link to="/" className="brand">
         <BrandMark size={34} />
         <span><span className="brand-name">{line1}</span> <span className="brand-sub">{line2}</span><span className="sr-only"> (home)</span></span>

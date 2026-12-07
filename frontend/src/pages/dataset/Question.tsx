@@ -98,7 +98,7 @@ export default function QuestionStep({ state, onAssessed, onOpenPlan }: { state:
             <div className="grid-2">
               {state.suggestions.map((s) => (
                 <button key={s.question} className="card card-pad" style={{ textAlign: "left", cursor: "pointer", padding: "12px 14px" }} disabled={act.busy} onClick={() => ask(s.question)}>
-                  <div style={{ fontWeight: 600 }}>{s.question}</div>
+                  <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{s.question}</div>
                   <div className="small muted" style={{ marginTop: 2 }}>{s.why}</div>
                   <div style={{ marginTop: 6 }}><span className="badge dataset">{state.methods.find((m) => m.key === s.method)?.label ?? s.method}</span></div>
                 </button>

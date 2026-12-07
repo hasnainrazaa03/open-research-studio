@@ -65,7 +65,7 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
         <div className="card card-pad stack">
           <h3>Add materials</h3>
           <div className="chips">
-            {ROLES.map((ro) => <button key={ro.key} className={`chip-toggle${role === ro.key ? " on" : ""}`} onClick={() => setRole(ro.key)}>{ro.label}</button>)}
+            {ROLES.map((ro) => <button key={ro.key} className={`chip-toggle${role === ro.key ? " on" : ""}`} aria-pressed={role === ro.key} onClick={() => setRole(ro.key)}>{ro.label}</button>)}
           </div>
           <Dropzone accept={r.accept} multiple={role !== "paper"} title={up.busy ? "Uploading…" : `Drop ${r.label.toLowerCase()} file${role !== "paper" ? "s" : ""} here`} help={r.help} disabled={up.busy}
             onFiles={(files) => up.run(async () => {

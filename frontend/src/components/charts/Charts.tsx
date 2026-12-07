@@ -258,7 +258,7 @@ function Scatter({ spec, w, setTip }: { spec: ChartSpec; w: number; setTip: (t: 
   const colorOf = (g?: string) => {
     if (!g) return SERIES[0];
     const i = groups.indexOf(g);
-    return i >= 0 && i < 3 ? SERIES[i] : OTHER;
+    return i >= 0 && i < SERIES.length ? SERIES[i] : OTHER;  // up to 8 groups (e.g. clusters) get their own colour
   };
   const xT = niceTicks(Math.min(...raw.map((d) => d.x)), Math.max(...raw.map((d) => d.x)));
   const yT = niceTicks(Math.min(...raw.map((d) => d.y)), Math.max(...raw.map((d) => d.y)));
@@ -452,8 +452,8 @@ function Legend({ spec }: { spec: ChartSpec }) {
     const groups = Array.from(new Set((spec.data ?? []).map((d: any) => d.group).filter(Boolean)));
     if (groups.length >= 2) {
       return <div className="chart-legend">
-        {groups.slice(0, 3).map((g, i) => <span key={g}><span className="sw" style={{ background: SERIES[i], borderRadius: 5 }} />{g}</span>)}
-        {groups.length > 3 && <span><span className="sw" style={{ background: OTHER, borderRadius: 5 }} />Other ({groups.length - 3})</span>}
+        {groups.slice(0, SERIES.length).map((g, i) => <span key={g}><span className="sw" style={{ background: SERIES[i], borderRadius: 5 }} />{g}</span>)}
+        {groups.length > SERIES.length && <span><span className="sw" style={{ background: OTHER, borderRadius: 5 }} />Other ({groups.length - SERIES.length})</span>}
       </div>;
     }
   }

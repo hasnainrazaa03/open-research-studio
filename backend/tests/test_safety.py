@@ -95,9 +95,10 @@ def test_time_limit_is_enforced():
     from app.services.execution.sandbox import Limits
 
     job = new_job_dir("test")
-    (job / "code" / "main.py").write_text("while True:\n    pass\n")
+    (job / "code" / "main.py").write_text("print('[20,000 rows] Loaded data')\nwhile True:\n    pass\n")
     sel, res = execute(job, "template", limits=Limits(timeout_s=2, cpu_s=30))
     assert res.exit_code != 0 and "time limit" in res.killed_reason
+    assert "Loaded data" in res.stdout  # what it printed before the stop is kept (unbuffered output)
     shutil.rmtree(job)
 
 

@@ -160,12 +160,12 @@ export default function DatasetProject() {
   // "data" was a separate step before raw rows moved into the profile; keep old links working.
   const step: Step = raw === "data" ? "profile" : (raw as Step) || (planId ? "plan" : s.runs.length ? "results" : "profile");
   const view = raw === "data" || params.get("view") === "raw" ? "raw" : "summary";
-  const go: Go = (k, extra) => setParams((q) => {
+  const go = (k: Step, extra?: Record<string, string>, replace = false) => setParams((q) => {
     q.set("step", k);
     for (const key of ["view", "run", ...(k === "plan" ? [] : ["plan"])]) if (!extra || !(key in extra)) q.delete(key);
     for (const [a, b] of Object.entries(extra ?? {})) q.set(a, b);
     return q;
-  });
+  }, { replace });
   const activePlan = planId ? s.plans.find((x) => x.id === planId) : s.plans[0];
   const runId = params.get("run") ?? s.runs[0]?.id;
 
@@ -198,7 +198,7 @@ export default function DatasetProject() {
 
       <DatasetNext s={s} step={step} planId={planId} go={go} />
 
-      <Tabs value={step} onChange={(k) => go(k)} tabs={[
+      <Tabs value={step} onChange={(k, byKeys) => go(k, undefined, byKeys)} tabs={[
         { key: "profile", label: "Profile", step: 1, done: !!s.profile },
         { key: "question", label: "Question", step: 2, done: s.assessments.length > 0 },
         { key: "plan", label: "Plan", step: 3, done: s.plans.some((x) => x.status === "approved") },
@@ -246,7 +246,7 @@ export default function DatasetProject() {
               <div className="row wrap" style={{ gap: 6 }}>
                 <span className="small muted">Plans:</span>
                 {s.plans.slice(0, 8).map((x) => (
-                  <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} onClick={() => go("plan", { plan: x.id })} title={x.title}>
+                  <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>
                     {x.title.length > 48 ? x.title.slice(0, 47) + "…" : x.title} · v{x.version}
                   </button>
                 ))}

@@ -204,7 +204,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                       <div className="chips">
                         {columns.filter((c) => c !== a.outcome).map((c) => {
                           const on = m.terms.includes(c);
-                          return <button key={c} className={`chip-toggle${on ? " on" : ""}`} onClick={() => change((d) => {
+                          return <button key={c} className={`chip-toggle${on ? " on" : ""}`} aria-pressed={on} onClick={() => change((d) => {
                             const mm = d.analysis.models[mi];
                             mm.terms = on ? mm.terms.filter((x: string) => x !== c) : [...mm.terms, c];
                             mm.squared = (mm.squared ?? []).filter((x: string) => mm.terms.includes(x));

@@ -131,7 +131,7 @@ export default function PaperProject() {
   useCrumbs([{ label: "Paper studies", to: "/papers" }, { label: st.data ? displayTitle(st.data.project) : st.error ? "Not available" : "Loading…" }]);
   const tab = (params.get("tab") as Tab) || (params.get("plan") ? "reproduce" : "walkthrough");
   // Choosing a tab opens its main view (on Reproduce: the list of results, not the plan that was open).
-  const setTab = (t: Tab) => setParams((p) => { p.set("tab", t); p.delete("plan"); return p; });
+  const setTab = (t: Tab, byKeys = false) => setParams((p) => { p.set("tab", t); p.delete("plan"); return p; }, { replace: byKeys });
   const [deleting, setDeleting] = useState(false);
   const del = useAsyncAction();
   const retry = useAsyncAction();

@@ -118,8 +118,14 @@ def interpret(plan: dict, result: dict | None) -> dict:
         not_shown.append("That the important features cause the target. Importance reflects what the model uses "
                          "for prediction.")
     elif m == "clustering":
-        headline = (f"k-means with k = {v.get('k')} clusters gives a silhouette score of {_f(v.get('silhouette'))} "
-                    + ("(chosen by you)." if v.get("k_fixed") else f"(the best of the k values tried)."))
+        if v.get("k_fixed"):
+            why = "(chosen by you)."
+        elif v.get("top_k") is not None and v.get("top_k") != v.get("k"):
+            why = (f"(the smallest k within sampling noise of the best score: k = {v.get('top_k')} scored "
+                   f"{_f(v.get('top_silhouette'))}, a difference the samples cannot tell apart).")
+        else:
+            why = "(the best of the k values tried)."
+        headline = f"k-means with k = {v.get('k')} clusters gives a silhouette score of {_f(v.get('silhouette'))} " + why
         s = v.get("silhouette") or 0
         findings.append("This indicates " + ("weak or no real group structure — the clusters may simply split a "
                                              "continuous cloud of points." if s < 0.25 else

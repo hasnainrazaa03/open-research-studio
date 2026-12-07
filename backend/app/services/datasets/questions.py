@@ -7,6 +7,7 @@ columns and then goes through the same rules.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from ..llm import ProviderError, get_provider, provider_stamp
 from .methods import METHODS
@@ -87,10 +88,18 @@ def suggestions(profile: dict) -> list[dict]:
     return out[:6]
 
 
+def _tokens(text: str) -> list[str]:
+    """Words of a question or a column name, compared alike: accents folded ("Âge" -> "age"), "%" read as "percent",
+    and punctuation such as "(assigned)" or "/" ignored, so "Score (%)" matches "score percent" or "score (%)"."""
+    t = unicodedata.normalize("NFKD", text)
+    t = "".join(ch for ch in t if not unicodedata.combining(ch)).lower().replace("%", " percent ")
+    return re.findall(r"[a-z0-9]+", re.sub(r"[_\-.]+", " ", t))
+
+
 def _aliases(c: dict) -> list[str]:
     name = c["name"]
-    base = name.lower()
-    spaced = re.sub(r"[_\-.]+", " ", base).strip()
+    spaced = " ".join(_tokens(name))
+    base = spaced
     al = {base, spaced}
     words = spaced.split()
     expansions = {"pct": "percent", "num": "number", "avg": "average", "rate": "rate"}
@@ -114,7 +123,7 @@ def _distinctive_words(profile: dict) -> dict[str, list[str]]:
     """Words of 5+ letters that appear in exactly one column name (e.g. 'spending' -> per_pupil_spending)."""
     owners: dict[str, set[str]] = {}
     for c in _cols(profile):
-        for w in re.split(r"[_\-.\s]+", c["name"].lower()):
+        for w in _tokens(c["name"]):
             if len(w) >= 5 and w not in GENERIC_WORDS:
                 owners.setdefault(w, set()).add(c["name"])
     out: dict[str, list[str]] = {}
@@ -143,14 +152,13 @@ def strong_mentions(question: str, profile: dict) -> set[str]:
     """Columns the question names by (most of) their name, e.g. "low income" for pct_low_income. Unlike
     map_columns this ignores single distinctive words ("students" for student_teacher_ratio), so it can be used
     to tell the user that part of their question was left out without inventing parts they never asked about."""
-    q = " " + re.sub(r"[_\-]+", " ", question.lower()) + " "
-    tokens = re.findall(r"[a-z0-9%]+", q.replace("%", " percent "))
+    tokens = _tokens(question)
     return {c["name"] for c in _cols(profile) if any(_token_match(a, tokens) >= 0 for a in _aliases(c))}
 
 
 def map_columns(question: str, profile: dict) -> list[tuple[int, dict]]:
     q = " " + re.sub(r"[_\-]+", " ", question.lower()) + " "
-    tokens = re.findall(r"[a-z0-9%]+", q.replace("%", " percent "))
+    tokens = _tokens(question)
     distinct = _distinctive_words(profile)
     hits: dict[str, tuple[int, dict]] = {}
     for c in _cols(profile):
@@ -292,6 +300,12 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         g = cols.get(llm.get("group") or "") or g
         xs = [cols[p] for p in llm.get("predictors", []) if p in cols] or xs
     xs = [c for c in xs if c["kind"] != "identifier"]  # an ID number is never an explanatory variable
+    too_many = [c for c in xs if c["kind"] in {"categorical", "text"} and c["n_unique"] > 25]
+    # A name with tens of thousands of values cannot be a predictor or a group; say so instead of a plan that fails.
+    too_many_msg = (" ".join(f"'{c['name']}' has {c['n_unique']:,} different values, too many to use as a predictor "
+                             "or to compare as groups (at most 25)." for c in too_many)
+                    + " It is left out of the analysis.") if too_many else ""
+    xs = [c for c in xs if c not in too_many]
     strong = strong_mentions(question, profile)
     if not llm and any(c["name"] in strong for c in xs):
         # Explanatory variables are columns the question names outright ("low-income" -> pct_low_income). A word
@@ -315,9 +329,16 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         # The same rule for columns left over after the outcome and group are chosen.
         cand = [c for c in rest if c is not y and c is not g and c is not time_col and c["kind"] != "identifier"]
         xs = [c for c in cand if c["name"] in strong] or ([] if any(c["name"] in strong for c in rest) else cand)
+        late = [c for c in xs if c["kind"] in {"categorical", "text"} and c["n_unique"] > 25]
+        if late:
+            too_many += late
+            too_many_msg = (" ".join(f"'{c['name']}' has {c['n_unique']:,} different values, too many to use as a "
+                                     "predictor or to compare as groups (at most 25)." for c in too_many)
+                            + " It is left out of the analysis.")
+            xs = [c for c in xs if c not in late]
 
     reasons: list[dict] = []
-    warnings: list[str] = []
+    warnings: list[str] = [too_many_msg] if too_many_msg else []
     method = None
     variables: dict = {}
     if intent == "cluster":
@@ -331,7 +352,8 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
     elif intent == "predict" and (y or g):
         target = y or g
         feats = [c for c in xs if c is not target] or [
-            c for c in _cols(profile) if _usable(c) and c is not target and "time" not in c["roles"]][:15]
+            c for c in _cols(profile) if _usable(c) and c is not target and "time" not in c["roles"]
+            and not (c["kind"] == "categorical" and c["n_unique"] > 25)][:15]  # thousands of names: not a default
         method, variables = "prediction", {"target": target["name"], "features": [c["name"] for c in feats]}
     elif y and g and _groupable(g):
         method, variables = "group_comparison", {"outcome": y["name"], "group": g["name"]}
@@ -344,7 +366,7 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
             method, variables = "correlation", {"variables": [xs[0]["name"], y["name"]]}
         else:
             method, variables = "regression", {"outcome": y["name"], "predictors": [c["name"] for c in xs]}
-    elif y and intent == "associate":
+    elif y and intent == "associate" and not too_many:
         preds = [c for c in _cols(profile) if _usable(c) and c is not y and c["kind"] in {"numeric", "binary",
                                                                                            "categorical"}
                  and "time" not in c["roles"] and (c["kind"] != "categorical" or c["n_unique"] <= 12)][:8]
@@ -354,7 +376,8 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
     elif len([c for c in mentioned if c["kind"] == "numeric"]) >= 2:
         method, variables = "correlation", {"variables": [c["name"] for c in mentioned if c["kind"] == "numeric"]}
     elif mentioned or y:
-        vs = [c["name"] for c in (mentioned or [y]) if c is not g]
+        vs = [c["name"] for c in (mentioned or [y]) if c is not g and c["kind"] != "identifier"
+              and not (c["kind"] in {"categorical", "text"} and c["n_unique"] > 25)]
         if g and not _groupable(g):
             # Too many categories to compare (e.g. a school name with thousands of values): describe without it.
             warnings.append(f"'{g['name']}' has {g['n_unique']:,} different values, too many to compare as groups "
@@ -383,7 +406,10 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
                                                         f"{'it' if len(unused) == 1 else 'them'}. Ask about "
                                                         f"{'it' if len(unused) == 1 else 'them'} separately, or change the "
                                                         "method in the plan to one that includes "
-                                                        f"{'it' if len(unused) == 1 else 'them'} (e.g. a regression)."})
+                                                        f"{'it' if len(unused) == 1 else 'them'}"
+                                                        + (" (e.g. a regression)." if all(
+                                                            not (cols[u]["kind"] in {"categorical", "text"}
+                                                                 and cols[u]["n_unique"] > 25) for u in unused) else ".")})
         for name in used:
             c = cols.get(name)
             if not c:
@@ -635,6 +661,13 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
         t = col(v.get("target"), "a target", ["numeric", "binary", "categorical"])
         if t and t["kind"] == "categorical" and t["n_unique"] > 10:
             errors.append("Classification targets are limited to 10 classes.")
+        if t and t["kind"] in {"categorical", "binary"}:
+            small = [x for x in (t.get("categories") or {}).get("top_values", []) if x.get("count", 99) < 5]
+            if small:
+                warnings.append("Class " + ", ".join(f"'{x['value']}' ({x['count']} row{'s' if x['count'] != 1 else ''})"
+                                                     for x in small)
+                                + " of the target has fewer than 5 rows, so the run will stop. Merge it with a similar "
+                                  "class in the data, or choose another target.")
         if not v.get("features"):
             errors.append("Choose at least one feature.")
         for n in v.get("features") or []:

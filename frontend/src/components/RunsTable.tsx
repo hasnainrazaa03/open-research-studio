@@ -8,7 +8,7 @@ export function RunsTable({ runs, showProject = true }: { runs: RunLite[]; showP
   const nav = useNavigate();
   return (
     <div className="table-wrap">
-      <table className="table">
+      <table className="table" aria-label="Runs">
         <thead><tr><th>Run</th>{showProject && <th>Project</th>}<th>Status</th><th>Result</th><th>Sandbox</th><th className="num">Duration</th><th>Started</th></tr></thead>
         <tbody>
           {runs.map((r) => (

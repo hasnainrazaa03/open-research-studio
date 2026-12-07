@@ -880,3 +880,5 @@ main:focus { outline: none; }
 .ws-dot.bad { background: var(--bad, #d1242f); }
 .t-warn-text { color: var(--warn); }
 .chip-count { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 2px; }  /* same colour as the chip text: full contrast */
+/* Header actions (Report, Export, Delete) wrap instead of overflowing on narrow phones. */
+.page-head > .row { flex-wrap: wrap; }
