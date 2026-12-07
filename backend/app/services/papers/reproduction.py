@@ -490,7 +490,13 @@ def draft_plan(target: dict, document: dict, walkthrough: dict, profile: dict | 
     else:
         body, notes = draft_figure(target, document, walkthrough, profile)
     if body["analysis"].get("type") != "regression":
-        sample["decisions"] = [d for d in sample["decisions"] if d["kind"] != "se_type"]
+        # The summary templates compute unweighted statistics with no standard errors, so these decisions would
+        # change nothing; offering them would suggest the result was tested against them.
+        if any(d["kind"] == "weights" for d in sample["decisions"]):
+            notes.append("This result is computed unweighted: weighted summaries are not supported yet, so the "
+                         "weights decision does not apply here.")
+        sample["decisions"] = [d for d in sample["decisions"] if d["kind"] not in {"se_type", "weights"}]
+        sample["weights"] = {**sample.get("weights", {}), "column": None}
     blockers = []
     if not data_file:
         blockers.append("No dataset is attached to this project. Add the data the paper used under Materials.")

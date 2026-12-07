@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ApiError } from "../api";
 import { Icon } from "./Icon";
 
@@ -84,12 +84,22 @@ export function ConfirmDialog({ title, children, confirmLabel = "Confirm", dange
   title: string; children: ReactNode; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
+  const titleId = useId();
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+  useEffect(() => {
+    // Focus Cancel, close on Escape, and give focus back to whatever opened the dialog.
+    const opener = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); cancel.current(); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => { window.removeEventListener("keydown", onKey, true); if (opener?.isConnected) opener.focus(); };
+  }, []);
   return (
     <>
       <div className="modal-scrim" onClick={onCancel} />
-      <div className="modal" role="alertdialog" aria-modal="true">
-        <h2 style={{ marginBottom: 8 }}>{title}</h2>
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
+        <h2 id={titleId} style={{ marginBottom: 8 }}>{title}</h2>
         <div className="muted" style={{ marginBottom: 18 }}>{children}</div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button className="btn" onClick={onCancel} ref={ref}>Cancel</button>

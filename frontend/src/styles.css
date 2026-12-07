@@ -787,7 +787,7 @@ ol.clean.variant-list li { padding-left: 4px; }
 .sens-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
 .sens-list li { display: flex; gap: 8px; align-items: baseline; }
 .sens-list li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); transform: translateY(-1px); }
-.sens-list li.sens-worse::before, .sens-list li.sens-mixed::before { background: var(--amber); }
+.sens-list li.sens-worse::before, .sens-list li.sens-mixed::before, .sens-list li.sens-changes_unchecked::before { background: var(--amber); }
 .sens-list li.sens-better::before { background: var(--ok); }
 
 /* research notes */

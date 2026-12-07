@@ -78,6 +78,9 @@ def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -
     """Editing an approved plan creates a new draft version; drafts are edited in place."""
     data = dict(data)
     data.pop("column_types", None)  # drafts follow the current profile; types are pinned again on approval
+    if plan.data.get("variant_of"):  # an edited variant is the user's own plan from now on
+        data.pop("variant_of", None)
+        data.pop("variant", None)
     if plan.kind == "reproduction":
         old = {d["id"]: d for d in plan.data.get("sample", {}).get("decisions", [])}
         for d in data.get("sample", {}).get("decisions", []):
@@ -151,10 +154,15 @@ def start_run(db: Session, plan: Plan) -> Run:
             citations += [s for s in d.get("sources", [])][:1]
             if d.get("evidence") == "inferred":
                 limitations.append(f"Inferred decision: {d['question']} → {d['choice']}.")
+            elif d.get("variant_choice"):
+                limitations.append(f"Sensitivity variant (not the paper's or the authors' choice): {d['question']} → "
+                                   f"{d['choice']}.")
             elif d.get("evidence") == "user":
                 limitations.append(f"Your decision: {d['question']} → {d['choice']}.")
         limitations.insert(0, plan.data.get("scope_statement", ""))
         params = {"seed": plan.data.get("seed", 0), "approach": plan.data.get("approach", "template")}
+        if plan.data.get("variant_of"):
+            params["variant_of"] = plan.data["variant_of"]
         if plan.data.get("approach") == "authors_code":
             ac = plan.data["authors_code"]
             code_files = [c["file_id"] for c in plan.data.get("materials", {}).get("code", [])]

@@ -239,7 +239,8 @@ function Provenance({ run }: { run: Run }) {
         <div className="card card-pad">
           <h3 style={{ marginBottom: 10 }}>Plan & parameters</h3>
           <dl className="kv">
-            <dt>Plan</dt><dd>{snap.title} <span className="subtle">v{snap.version}</span></dd>
+            <dt>Plan</dt><dd>{snap.title} <span className="subtle">v{snap.version}</span>
+              {typeof run.params?.variant_of === "string" && <div className="small muted">Sensitivity variant of plan <span className="mono">{run.params.variant_of}</span>: its changed decisions are tests, not the paper's or the authors' choices.</div>}</dd>
             <dt>Plan hash</dt><dd className="mono small" title={run.plan_hash}>{run.plan_hash?.slice(0, 20)}…</dd>
             <dt>Seed</dt><dd>{String(run.params?.seed ?? (run.params?.options as Record<string, unknown> | undefined)?.seed ?? "not applicable (deterministic)")}</dd>
             <dt>Language model</dt><dd>{run.provider?.name ? `${run.provider.name} / ${run.provider.model}` : "none"}</dd>

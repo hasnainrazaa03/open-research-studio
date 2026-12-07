@@ -192,16 +192,39 @@ def test_decision_variants(client, assets):
         _wait(client, f"/api/runs/{rid}", lambda x: x["status"] not in {"queued", "running"}, timeout=120)
     v = client.get(f"/api/plans/{plan['id']}/variants").json()
     assert len(v["rows"]) == 6 and v["proposed"] == []
-    assert v["rows"][0]["is_root"] and v["rows"][0]["n_matched"] == 8   # the drafted choices match the paper
+    assert v["rows"][0]["is_base"] and v["rows"][0]["n_matched"] == 8   # the drafted choices match the paper
     zero = next(r for r in v["rows"] if r["changed"] == [d["id"] for d in v["decisions"] if d["id"].startswith("zero_")])
     assert zero["n_matched"] < 8
     effect = {x["id"]: x["effect"] for x in v["sensitivity"]}
-    assert effect[zero["changed"][0]] == "worse" and effect["se_type"] == "none"   # SEs agree within rounding
+    assert effect[zero["changed"][0]] == "worse" and effect["se_type"] == "within_rounding"  # SEs move, still round
+    assert v["best"] == {"n_matched": 8, "n_checked": 8, "n_combinations": 4}   # HC0-HC3 all match: a tie, not "the" answer
     # A variant's own summary points back to the same family; running again creates nothing new
-    assert client.get(f"/api/plans/{zero['plan_id']}/variants").json()["root_id"] == plan["id"]
+    assert client.get(f"/api/plans/{zero['plan_id']}/variants").json()["base_id"] == plan["id"]
     assert client.post(f"/api/plans/{zero['plan_id']}/variants").json()["run_ids"] == []
+    # A hand-made rerun that only changes a decision belongs to the same family, rooted at the drafted plan
+    hand = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-2"}).json()
+    hd = hand["data"]
+    for d in hd["sample"]["decisions"]:
+        if d["kind"] == "se_type":
+            d["choice"] = "HC0"
+    hand = client.put(f"/api/plans/{hand['id']}", json={"data": hd}).json()
+    client.post(f"/api/plans/{hand['id']}/approve")
+    assert client.get(f"/api/plans/{hand['id']}/variants").json()["base_id"] == plan["id"]
+    # A variant edited outside its decisions is the user's own plan, not part of the family
+    weighted = next(r for r in v["rows"] if r["changed"] == ["weights"])
+    wd = client.get(f"/api/plans/{weighted['plan_id']}").json()["data"]
+    wd["sample"]["filters"][0]["value"] = [18, 64]
+    edited = client.put(f"/api/plans/{weighted['plan_id']}", json={"data": wd}).json()
+    assert "variant_of" not in edited["data"]
+    client.post(f"/api/plans/{edited['id']}/approve")
+    er = client.post(f"/api/plans/{edited['id']}/run").json()
+    _wait(client, f"/api/runs/{er['id']}", lambda x: x["status"] not in {"queued", "running"})
+    after = client.get(f"/api/plans/{plan['id']}/variants").json()
+    assert edited["id"] not in {r["plan_id"] for r in after["rows"]}
+    assert next(r for r in after["rows"] if r["changed"] == ["weights"])["n_matched"] == weighted["n_matched"]
     # runs of different tables are not comparable
     t1 = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-1"}).json()
+    assert {d["kind"] for d in t1["data"]["sample"]["decisions"]} & {"weights", "se_type"} == set()
     client.post(f"/api/plans/{t1['id']}/approve")
     r1 = client.post(f"/api/plans/{t1['id']}/run").json()
     _wait(client, f"/api/runs/{r1['id']}", lambda x: x["status"] not in {"queued", "running"})
