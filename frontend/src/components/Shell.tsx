@@ -13,7 +13,7 @@ import { timeAgo } from "./ui";
 
 /* ---------------- Sidebar ---------------- */
 export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
-  const { ws, projects } = useWorkspace();
+  const { ws, projects, offline } = useWorkspace();
   const health = useHealth();
   const name = useDisplayName();
   const appName = useAppName();
@@ -22,7 +22,7 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
   const attention = ws?.attention ?? [];
   const attBad = attention.some((a) => a.severity === "error");
   const tmpl = health?.sandbox.template.backend;
-  const execLabel = health ? (tmpl ? health.sandbox.backends[tmpl]?.label : "Demo mode — nothing executes") : "Checking…";
+  const execLabel = offline ? "Server not responding" : health ? (tmpl ? health.sandbox.backends[tmpl]?.label : "Demo mode — nothing executes") : "Checking…";
   const [line1, line2] = appName === BRAND.name ? BRAND.wordmark : [appName, "Research workbench"];
 
   return (
@@ -36,7 +36,7 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
       <Link to="/settings" className="ws-card" title={health ? `Files are stored on this computer. Approved code runs in: ${execLabel}.` : undefined}>
         <span className="ws-icon"><Icon name="folder" size={15} /></span>
         <span className="ws-label"><strong>Local workspace</strong><span>{execLabel}</span></span>
-        {health && <span className={`ws-dot${tmpl ? "" : " warn"}`} aria-hidden="true" />}
+        {(health || offline) && <span className={`ws-dot${offline ? " bad" : tmpl ? "" : " warn"}`} aria-hidden="true" />}
       </Link>
 
       <div className="nav-label">Research</div>

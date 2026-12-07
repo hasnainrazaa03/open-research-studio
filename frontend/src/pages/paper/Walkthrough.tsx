@@ -107,7 +107,7 @@ export default function WalkthroughTab({ state, onGoTo }: { state: PaperState; o
         <div className="card card-pad stack">
           <form className="row" onSubmit={(e) => { e.preventDefault(); if (q.trim()) setExplain({ question: q.trim() }); }}>
             <Icon name="search" />
-            <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask how something was done, e.g. “How were standard errors computed?”" />
+            <input className="input" maxLength={1000} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask how something was done, e.g. “How were standard errors computed?”" />
             <button className="btn primary">Ask</button>
           </form>
           <div className="row wrap between">
@@ -116,7 +116,7 @@ export default function WalkthroughTab({ state, onGoTo }: { state: PaperState; o
                 <span key={e} className={`ev ev-${e}`} title={EVIDENCE[e].help}><Icon name={EVIDENCE[e].icon} size={12} stroke={2.2} />{counts[e] ?? 0} {EVIDENCE[e].short.toLowerCase()}</span>
               ))}
             </div>
-            <a className="btn sm" href={`/api/papers/${state.project.id}/walkthrough/export`} download><Icon name="download" size={14} />Export (.md)</a>
+            <a className="btn sm" href={`/api/papers/${state.project.id}/walkthrough/export`}><Icon name="download" size={14} />Export (.md)</a>
           </div>
           {wt.provider?.fallback_reason && <Callout tone="warn">{wt.provider.fallback_reason}</Callout>}
           {!!wt.provider?.unverified_quotes_downgraded && <Callout tone="info">{wt.provider.unverified_quotes_downgraded} model statement(s) cited passages that could not be found in the PDF; they are shown as inferences.</Callout>}

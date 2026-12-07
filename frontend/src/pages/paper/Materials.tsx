@@ -86,7 +86,7 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
           {up.busy && !uploading && <div className="row small"><Spinner />Re-processing the paper…</div>}
           <ErrorBox error={up.error} />
           <form className="row" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void up.run(async () => { await api.post(`/api/projects/${state.project.id}/links`, { url: link.trim() }); setLink(""); await reload(); }); }}>
-            <input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/… (reference only)" />
+            <input className="input" maxLength={500} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/… (reference only)" />
             <button className="btn">Add link</button>
           </form>
         </div>

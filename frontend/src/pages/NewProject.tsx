@@ -42,6 +42,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
 
   const add = (list: File[]) => {
     const next = [...files];
+    setError(undefined); // a new choice replaces the message about the previous one
     for (const f of list) {
       if (f.size > limit * 1024 * 1024) { setError(new ApiError(400, `${f.name} is larger than ${limit} MB.`, "Upload a smaller extract.")); continue; }
       next.push({ file: f, role: guessRole(f, kind) });
@@ -137,7 +138,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
           {kind === "paper" && (
             <div className="field">
               <label htmlFor="link">Public repository link <span className="subtle">(optional)</span></label>
-              <input id="link" className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/…" />
+              <input id="link" className="input" maxLength={500} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/…" />
               <span className="help">Saved as a reference only; nothing is downloaded. To use the code, upload the files (or a .zip) above.</span>
             </div>
           )}

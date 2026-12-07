@@ -170,3 +170,38 @@ def test_profile_handles_text_dates_codes_and_duplicate_rows():
     assert prof["overview"]["structure"]["type"] == "cross-section"    # duplicates alone do not make a panel
     dup = next(w for w in prof["warnings"] if "duplicated row" in w["message"])
     assert all("⟨row⟩" in r for r in dup["rows"])
+
+
+def test_profile_handles_several_codes_infinity_placeholders_and_empty_files():
+    import random
+    rnd = random.Random(1)
+    lines = ["id,hours_worked,temp_change,x,score"]
+    for i in range(200):
+        hours = rnd.choice([-1, -9]) if i % 15 == 0 else rnd.randint(0, 60)   # two survey codes in one column
+        score = "-" if i % 10 == 0 else ("1,200" if i % 7 == 0 else str(i))
+        x = "Inf" if i == 5 else f"{rnd.random():.2f}"
+        lines.append(f"{i},{hours},{rnd.randint(-6, 6)},{x},\"{score}\"")
+    prof = _profile_csv("codes", "\n".join(lines) + "\n")
+    cols = {c["name"]: c for c in prof["columns"]}
+    assert sorted(cols["hours_worked"]["stats"]["codes_excluded"]) == [-9.0, -1.0]
+    assert cols["hours_worked"]["stats"]["min"] >= 0
+    assert not cols["temp_change"]["stats"].get("codes_excluded")      # a change can be negative
+    assert cols["x"]["kind"] == "numeric" and cols["x"]["stats"]["max"] < 1  # Inf is missing, not a crash
+    msgs = [w["message"] for w in prof["warnings"]]
+    assert any("infinite value" in m for m in msgs)
+    text = next(w for w in prof["warnings"] if "numbers stored as text" in w["message"])
+    assert "e.g. -" not in text["message"] and all(r["score"] != "-" for r in text["rows"])
+    assert cols["score"]["kind"] == "numeric"                          # placeholders do not make it text
+    assert any("placeholder" in m for m in msgs)
+    codes = next(w for w in prof["warnings"] if "missing-data codes" in w["message"])
+    assert all(r["hours_worked"] in {"-1", "-9"} for r in codes["rows"])   # shown as in the file, not "-1.0"
+    with pytest.raises(AssertionError, match="no data rows"):
+        _profile_csv("empty", "a,b,c\n")
+
+
+def test_question_does_not_add_identifiers_or_unasked_variables(profile):
+    out, _ = assess("Do districts with more low-income students have lower graduation rates?", profile, DATA)
+    v = out["plan"]["variables"] if "plan" in out else out["assessment"].get("variables", {})
+    used = set(v.get("predictors", []) + v.get("variables", []) + [v.get("group")])
+    assert "pct_low_income" in used
+    assert "district_id" not in used and "student_teacher_ratio" not in used

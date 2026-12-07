@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAppName, useCrumbs } from "../context";
 import { EvidenceBadge } from "../components/Evidence";
 import { Icon } from "../components/Icon";
-import { ErrorBox, Loading } from "../components/ui";
+import { Loading, LoadError } from "../components/ui";
 import { useDocumentTitle, useResource } from "../hooks";
 import type { Evidence, Kind } from "../types";
 
@@ -65,14 +65,14 @@ export default function ReportPage({ kind: routeKind }: { kind: Kind }) {
   useDocumentTitle(r ? `Report · ${r.title}` : "Report", useAppName());
   const base = kind === "paper" ? "/papers" : "/datasets";
   useCrumbs([{ label: kind === "paper" ? "Paper studies" : "Datasets", to: base }, ...(r ? [{ label: r.title, to: `${base}/${id}` }] : []), { label: "Report" }]);
-  if (rep.error) return <div className="page"><ErrorBox error={rep.error} onRetry={rep.reload} /></div>;
+  if (rep.error) return <div className="page"><LoadError error={rep.error} onRetry={rep.reload} back={{ to: base, label: kind === "paper" ? "Back to paper studies" : "Back to datasets" }} /></div>;
   if (!r) return <div className="page"><Loading label="Building the report…" /></div>;
   return (
     <div className={`page report-page ${kind}-ctx`}>
       <div className="row between wrap no-print report-actions">
         <Link to={`${base}/${id}`} className="btn sm ghost"><Icon name="chevleft" size={14} />Back to the project</Link>
         <div className="row wrap">
-          <a className="btn sm" href={`/api/projects/${id}/report.md`} download><Icon name="download" size={14} />Download Markdown</a>
+          <a className="btn sm" href={`/api/projects/${id}/report.md`}><Icon name="download" size={14} />Download Markdown</a>
           <button className={`btn sm ${kind}`} onClick={() => window.print()}><Icon name="paper" size={14} />Print or save as PDF</button>
         </div>
       </div>

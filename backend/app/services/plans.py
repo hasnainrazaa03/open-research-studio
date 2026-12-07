@@ -60,7 +60,8 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
         raise PlanError("The project has no data file.")
     # One draft per plan and data version: clicking twice (or from two tabs) returns the same draft; any other
     # newer version (e.g. edited in another tab) is opened instead of creating a diverging one.
-    newer = newer_version(db, plan) if plan.status == "approved" else None
+    # A superseded version has a newer one by definition: never branch a second line of versions off it.
+    newer = newer_version(db, plan) if plan.status in {"approved", "superseded"} else None
     if newer is not None:
         if newer.status == "draft" and (plan_data_ref(newer) or {}).get("file_id") == latest.id:
             return newer
@@ -77,12 +78,25 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
     return update_plan(db, plan, data)
 
 
+def _no_profile_reason(db: Session, plan: Plan) -> str:
+    """Why the plan's data file has no profile: still being profiled, or profiling it failed (and why)."""
+    project = db.get(Project, plan.project_id)
+    proc = ((project.state or {}).get("processing") or {}) if project else {}
+    ref = plan_data_ref(plan) or {}
+    latest = latest_file(db, plan.project_id, "data")
+    if proc.get("status") == "error" and latest is not None and ref.get("file_id") == latest.id:
+        err = proc.get("error") or {}
+        return (f"Profiling this data version failed: {err.get('message', 'unknown error')} Replace the file with "
+                "a corrected version on the project page before planning.")
+    return "The dataset has not been profiled yet. Wait for profiling to finish on the project page."
+
+
 def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
     profile = _profile(db, plan)
     stale = data_version_warning(db, plan)
     if plan.kind == "analysis":
         if profile is None:
-            return ["The dataset has not been profiled yet."], []
+            return [_no_profile_reason(db, plan)], []
         errors, warnings = ds_validate(plan.data, profile)
         kinds = {c["name"]: c["kind"] for c in profile.get("columns", [])}
         for col, was in (plan.data.get("previous_column_types") or {}).items():
@@ -155,7 +169,7 @@ def newer_version(db: Session, plan: Plan) -> Plan | None:
 
 def check_fresh(db: Session, plan: Plan, if_match: str | None) -> None:
     """Refuse to save or approve a plan that changed since the editor loaded it, or that has a newer version."""
-    newer = newer_version(db, plan) if plan.status == "approved" else None
+    newer = newer_version(db, plan) if plan.status in {"approved", "superseded"} else None
     if newer is not None:
         raise StaleEdit(f"A newer version of this plan already exists (version {newer.version}, "
                         f"{'approved' if newer.status == 'approved' else 'draft'}). Open it to keep working, so the "

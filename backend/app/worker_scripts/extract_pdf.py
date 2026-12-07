@@ -158,7 +158,8 @@ def main() -> None:
     try:
         pdf = pdfplumber.open(path)
     except Exception as exc:  # noqa: BLE001 - report any parser failure to the user
-        fail(f"The PDF could not be opened ({type(exc).__name__}).",
+        print(f"open failed: {type(exc).__name__}: {exc}", file=sys.stderr)  # details for the log, not the user
+        fail("The PDF could not be opened.",
              "The file may be damaged or password-protected. Try re-exporting it as a PDF.", "pdf_error")
         return
     with pdf:

@@ -7,7 +7,8 @@ export interface Processing {
   status: "running" | "done" | "error";
   stage: string;
   detail?: string;
-  error?: { message?: string; hint?: string };
+  /** type: "runtime_error", "resource_limit" or "internal" can be retried; other types are problems in the file. */
+  error?: { message?: string; hint?: string; type?: string };
   updated_at?: string;
 }
 

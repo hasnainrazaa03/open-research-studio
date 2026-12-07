@@ -332,7 +332,13 @@ export default function ReproduceTab({ state, reload, planId, setPlanId }: { sta
   const matched = { size: statuses.filter((x) => x.verdict === "matched").length };
 
   if (planId) {
-    if (plan.error) return <ErrorBox error={plan.error} onRetry={plan.reload} />;
+    if (plan.error) {
+      const gone = (plan.error as { status?: number }).status === 404;
+      return <div className="stack">
+        <ErrorBox error={plan.error} onRetry={gone ? undefined : plan.reload} />
+        <div><button className="btn" onClick={() => setPlanId(null)}><Icon name="chevleft" size={14} />Back to the results</button></div>
+      </div>;
+    }
     if (!plan.data) return <Loading label="Loading plan…" />;
     return <ReproPlanEditor initial={plan.data} state={state} onBack={() => setPlanId(null)}
       onChanged={(p) => { plan.setData(p); if (p.id !== planId) setPlanId(p.id); void reload(); }} />;

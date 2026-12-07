@@ -291,6 +291,12 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         y = cols.get(llm.get("outcome") or "") or y
         g = cols.get(llm.get("group") or "") or g
         xs = [cols[p] for p in llm.get("predictors", []) if p in cols] or xs
+    xs = [c for c in xs if c["kind"] != "identifier"]  # an ID number is never an explanatory variable
+    strong = strong_mentions(question, profile)
+    if not llm and any(c["name"] in strong for c in xs):
+        # Explanatory variables are columns the question names outright ("low-income" -> pct_low_income). A word
+        # that merely appears in a column name ("students" -> student_teacher_ratio) adds nothing it did not ask.
+        xs = [c for c in xs if c["name"] in strong]
     time_col = next((c for c in mentioned if "time" in c["roles"]), None)
     if llm and llm.get("time") in cols:
         time_col = cols[llm["time"]]
@@ -306,7 +312,9 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         g = next((c for c in rest if _groupable(c)), None)
         rest = [c for c in rest if c is not g]
     if not xs:
-        xs = [c for c in rest if c is not y and c is not g and c is not time_col]
+        # The same rule for columns left over after the outcome and group are chosen.
+        cand = [c for c in rest if c is not y and c is not g and c is not time_col and c["kind"] != "identifier"]
+        xs = [c for c in cand if c["name"] in strong] or ([] if any(c["name"] in strong for c in rest) else cand)
 
     reasons: list[dict] = []
     warnings: list[str] = []
@@ -649,6 +657,10 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
             c = col(v["group"], "grouping variable")
             if c and c["n_unique"] > 8:
                 errors.append("Trends can be split by at most 8 groups.")
+    if m in {"prediction", "clustering"}:
+        seed = (plan.get("options") or {}).get("seed", 42)
+        if isinstance(seed, bool) or not isinstance(seed, (int, float)) or seed != int(seed) or not 0 <= seed <= 4294967295:
+            errors.append("The random seed must be a whole number from 0 to 4294967295.")
     for f in (plan.get("preprocessing") or {}).get("filters", []):
         if f.get("column") not in cols:
             errors.append(f"Filter column '{f.get('column')}' is not in the data.")

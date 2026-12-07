@@ -45,7 +45,7 @@ async function handle<T>(res: Response): Promise<T> {
   } catch {
     /* non-JSON error body */
   }
-  if (res.status === 0 || res.status >= 502) hint ||= "The server may not be running. Start it with `make dev`.";
+  if (res.status === 0 || res.status >= 502) hint ||= "The app's server may have stopped. Check the terminal it was started from (or run make dev in the project folder), then try again.";
   throw new ApiError(res.status, message, hint, errors, data);
 }
 
@@ -58,7 +58,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "Cannot reach the server.", "Check that the backend is running (make dev), then retry.");
+    throw new ApiError(0, "The app's server is not responding.", "Check the terminal it was started from (or run make dev in the project folder), then try again.");
   }
   return handle<T>(res);
 }
@@ -84,7 +84,7 @@ export const api = {
         const res = new Response(xhr.responseText, { status: xhr.status, headers: { "content-type": xhr.getResponseHeader("content-type") ?? "" } });
         handle<T>(res).then(resolve, reject);
       };
-      xhr.onerror = () => reject(new ApiError(0, "Cannot reach the server.", "Check that the backend is running (make dev), then retry."));
+      xhr.onerror = () => reject(new ApiError(0, "The app's server is not responding.", "Check the terminal it was started from (or run make dev in the project folder), then try again."));
       xhr.onabort = () => reject(new ApiError(0, "The upload was cancelled. Nothing was stored."));
       if (signal) {
         if (signal.aborted) { reject(new ApiError(0, "The upload was cancelled. Nothing was stored.")); return; }

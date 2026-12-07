@@ -6,7 +6,8 @@ import { HealthContext } from "./hooks";
 import type { Kind, Project, Workspace } from "./types";
 
 /* ---------- workspace ---------- */
-interface WorkspaceCtx { ws: Workspace | undefined; projects: Project[]; reload: () => void }
+/** offline: the server stopped answering (the workspace summary is polled every few seconds). */
+interface WorkspaceCtx { ws: Workspace | undefined; projects: Project[]; reload: () => void; offline?: boolean }
 export const WorkspaceContext = createContext<WorkspaceCtx>({ ws: undefined, projects: [], reload: () => undefined });
 export const useWorkspace = () => useContext(WorkspaceContext);
 export function useProjects() {

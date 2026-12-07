@@ -24,6 +24,11 @@ COUNT_NAME = re.compile(r"(count|^n_|num_|number_of|enrollment|population|age$|^
                         r"spending|income|size)", re.I)
 BOOL_STRINGS = {"yes", "no", "true", "false", "y", "n", "t", "f", "0", "1"}
 SENTINELS = {-999, -99, -9, -1, 99, 999, 9999, 99999, -9999}
+# Negative values surveys use for "refused", "don't know", "not asked"...: several can appear in one column.
+NEGATIVE_CODES = {-1, -2, -3, -4, -5, -6, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -999, -9999}
+SIGNED_NAME = re.compile(r"change|diff|delta|growth|net_|_net|balance|temp|lat|lon|score_z|z_score|_z$|gap|margin",
+                         re.I)
+PLACEHOLDERS = {"", "NA", "N/A", "na", "n/a", "null", "NULL", "None", "-", "."}
 
 
 def _numeric_from_text(s: pd.Series) -> tuple[pd.Series, float]:
@@ -69,10 +74,12 @@ def infer_kind(name: str, s: pd.Series) -> tuple[str, dict]:
     lowered = nn.astype(str).str.strip().str.lower()
     if n_unique <= 2 and set(lowered.unique()) <= BOOL_STRINGS:
         return "binary", notes
-    num, rate = _numeric_from_text(nn)
-    if rate >= 0.95 and n_unique > 2:
+    real = nn[~nn.astype(str).str.strip().isin(PLACEHOLDERS)]  # "-" or "NA" says nothing about the type
+    num, rate = _numeric_from_text(real) if len(real) else (nn, 0.0)
+    notes["numeric_share"] = round(float(rate), 3)  # lets a "treat as numeric" correction be checked later
+    if rate >= 0.95 and real.nunique() > 2:
         notes["numbers_stored_as_text"] = True
-        notes["non_numeric_examples"] = nn[num.isna()].astype(str).unique()[:5].tolist()
+        notes["non_numeric_examples"] = real[num.isna()].astype(str).unique()[:5].tolist()
         return "numeric", notes
     if DATE_NAME.search(name) or nn.astype(str).str.match(r"^\d{4}-\d{1,2}(-\d{1,2})?").mean() > 0.8:
         parsed, drate = _date_from_text(nn)
@@ -105,7 +112,7 @@ def numeric_series(s: pd.Series, notes: dict) -> pd.Series:
 def profile_numeric(name: str, x: pd.Series) -> dict:
     """Statistics of a numeric column. Values that look like missing-data codes (999, -1, ...) are detected first
     and excluded from the statistics, so a mean or maximum is not computed from codes."""
-    first = _numeric_stats(x.dropna().astype(float))
+    first = _numeric_stats(x.dropna().astype(float), signed=bool(SIGNED_NAME.search(name)))
     hits = first.get("sentinel_values") or []
     if not hits:
         return first
@@ -120,7 +127,7 @@ def profile_numeric(name: str, x: pd.Series) -> dict:
     return st
 
 
-def _numeric_stats(x: pd.Series, detect: bool = True) -> dict:
+def _numeric_stats(x: pd.Series, detect: bool = True, signed: bool = False) -> dict:
     if x.empty:
         return {}
     q = x.quantile([0.0, 0.005, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995, 1.0]).tolist()
@@ -133,11 +140,18 @@ def _numeric_stats(x: pd.Series, detect: bool = True) -> dict:
     counts, edges = np.histogram(x.clip(rng_lo, rng_hi), bins=24 if x.nunique() > 24 else max(1, x.nunique()),
                                  range=(rng_lo, rng_hi))
     vc = x.value_counts()
+    # Negative codes (-1 refused, -9 not asked ...) are codes together when every negative value in the column is
+    # one of a few such codes and everything else is non-negative. Columns whose name says they can be negative
+    # (changes, differences, temperatures) keep their negative values.
+    negs = [float(v) for v in vc.index if v < 0]
+    neg_codes = (not signed and 0 < len(negs) <= 4 and all(v in NEGATIVE_CODES for v in negs)
+                 and float((x >= 0).mean()) >= 0.5)
+
     def _is_code(v: float, c: int) -> bool:
+        if v < 0:
+            return neg_codes and c >= 3
         if v not in SENTINELS or c < 3:
             return False
-        if v < 0:  # -1, -9, -99 ... are codes when every other value is non-negative
-            return bool((x[x != v] >= 0).all())
         return v > hi or v < lo  # 99, 999, 9999 ... far outside the bulk of the data
     sentinel_hits = [{"value": float(v), "count": int(c)} for v, c in vc.items() if _is_code(float(v), int(c))] \
         if detect else []
@@ -177,7 +191,18 @@ def main() -> None:
         fail("No input file was provided.")
     df, read_info = read_table(path, args.get("max_rows", 1_000_000), args.get("max_cols", 300), args.get("sheet"))
     n_rows, n_cols = df.shape
+    if n_rows == 0:
+        fail("The file has column names but no data rows.",
+             "Add the data rows to the file (or export it again from its source) and upload it again.", "no_rows")
     warnings: list[dict] = []
+    # Infinite values ("Inf" from R, "inf" from Python) cannot be summarised or modelled: they are missing here.
+    infinite: dict[str, pd.Series] = {}
+    for name in df.columns:
+        if pd.api.types.is_float_dtype(df[name]):
+            mask = pd.Series(np.isinf(df[name].to_numpy()), index=df.index)
+            if mask.any():
+                infinite[name] = mask
+                df[name] = df[name].where(~mask)
 
     def warn(severity: str, message: str, why: str, suggestion: str = "", column: str | None = None,
              mask: pd.Series | None = None) -> None:
@@ -198,7 +223,7 @@ def main() -> None:
         kinds[name] = kind
         n_missing = int(s.isna().sum())
         if _is_text(s):
-            blank = s.astype(str).str.strip().isin(["", "NA", "N/A", "na", "n/a", "null", "NULL", "None", "-", "."])
+            blank = s.astype(str).str.strip().isin(PLACEHOLDERS)
             blank &= s.notna()
             n_blank = int(blank.sum())
         else:
@@ -254,6 +279,12 @@ def main() -> None:
             warn("warning", f"'{name}' is {pct:.0f}% missing.",
                  "Dropping incomplete rows may bias results if values are not missing at random.",
                  "Check which rows are missing before relying on this column.", name)
+        if name in infinite:
+            n_inf = int(infinite[name].sum())
+            warn("warning", f"'{name}' has {n_inf} infinite value{'s' if n_inf != 1 else ''} (Inf).",
+                 "Infinite values usually come from a division by zero or a log of zero before export.",
+                 "They are treated as missing here and in analyses. Fix them at the source if they should be "
+                 "numbers.", name, infinite[name])
         if n_blank:
             warn("warning", f"'{name}' has {n_blank} placeholder values such as 'NA' or blanks stored as text.",
                  "They are not recognized as missing and can distort counts.", "Treat them as missing.", name, blank)
@@ -261,11 +292,15 @@ def main() -> None:
             warn("info", f"'{name}' has a single value.", "A constant column carries no information for analysis.",
                  "Exclude it from analyses.", name)
         if notes.get("numbers_stored_as_text"):
-            ex = ", ".join(map(str, notes.get("non_numeric_examples", [])))
-            warn("warning", f"'{name}' contains numbers stored as text" + (f" (e.g. {ex})" if ex else "") + ".",
-                 "Formatting like thousands separators or symbols must be removed before analysis.",
-                 "The analysis will convert these values to numbers; unconvertible values become missing.", name,
-                 s.notna() & s.astype(str).str.contains(r"[^0-9.\-]", regex=True))
+            # Placeholders ("-", "NA") are reported above; this is about formatted numbers ("1,200", "$5").
+            fmt = s.notna() & s.astype(str).str.contains(r"[^0-9.\-]", regex=True) & \
+                ~s.astype(str).str.strip().isin(PLACEHOLDERS)
+            if fmt.any():
+                ex = ", ".join(map(str, notes.get("non_numeric_examples", [])))
+                warn("warning", f"'{name}' contains numbers stored as text" + (f" (e.g. {ex})" if ex else "") + ".",
+                     "Formatting like thousands separators or symbols must be removed before analysis.",
+                     "The analysis will convert these values to numbers; unconvertible values become missing.",
+                     name, fmt)
         st = col.get("stats") or {}
         if st.get("sentinel_values"):
             vals = ", ".join(f"{int(v['value']) if float(v['value']).is_integer() else v['value']} (×{v['count']})"
@@ -355,9 +390,17 @@ def main() -> None:
     def rows(frame: pd.DataFrame) -> list[dict]:
         return [{"_row": int(i) + 1, **{c: v for c, v in r.items()}} for i, r in frame.iterrows()]
 
+    def as_read(v) -> str | None:
+        """A value as it appears in the file: whole numbers without the ".0" a float column adds."""
+        if pd.isna(v):
+            return None
+        if isinstance(v, (float, np.floating)) and float(v).is_integer() and abs(v) < 1e15:
+            return str(int(v))
+        return str(v)
+
     def evidence_rows(frame: pd.DataFrame) -> list[dict]:
-        # Values as text exactly as read; the data-row number (header not counted) under a key no column can use.
-        return [{"\u27e8row\u27e9": int(i) + 1, **{c: (None if pd.isna(v) else str(v)) for c, v in r.items()}}
+        # Values as text; the data-row number (header not counted) under a key no column can use.
+        return [{"\u27e8row\u27e9": int(i) + 1, **{c: as_read(v) for c, v in r.items()}}
                 for i, r in frame.iterrows()]
 
     head = df.head(100)

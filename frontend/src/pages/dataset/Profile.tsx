@@ -139,7 +139,7 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
                   const cols = [...(w.column ? [w.column] : []), ...profile.preview.columns.filter((c) => c !== w.column)];
                   return <DataTable columns={["Row", ...cols]} rows={w.rows.map((r) => [r[ROW_KEY], ...cols.map((c) => visible(r[c]))])} maxHeight={320} compact rowLabel="Rows" />;
                 })()}
-                <div className="tiny subtle">Values as text, exactly as read from the file (␠ marks a space at the start or end). “Row” counts data rows; the header row is not counted.{w.column ? ` The column this finding is about comes first.` : ""}</div>
+                <div className="tiny subtle">Values as read from the file (␠ marks a space at the start or end). “Row” counts data rows; the header row is not counted.{w.column ? ` The column this finding is about comes first.` : ""}</div>
               </div>
             )}
             </Fragment>

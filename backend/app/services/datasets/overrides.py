@@ -8,6 +8,8 @@ plan options, validation and code generation) sees the same corrected profile.
 """
 from __future__ import annotations
 
+import re
+
 import copy
 
 KINDS = {
@@ -38,7 +40,26 @@ def check_override(profile: dict, column: str, kind: str | None) -> str | None:
     if kind == "binary" and col.get("n_unique", 0) > 2:
         return (f"'{column}' has {col['n_unique']} distinct values, so it cannot be treated as a two-value "
                 f"column. Use 'categorical' instead.")
+    if kind == "numeric" and col.get("kind") not in {"numeric", "year", "binary"}:
+        share = (col.get("notes") or {}).get("numeric_share")
+        examples = [str(e) for e in col.get("examples", [])]
+        if share is None:  # profiles made before the share was recorded: judge from the examples
+            share = sum(1 for e in examples if _reads_as_number(e)) / len(examples) if examples else 1.0
+        if share < 0.5:
+            bad = next((e for e in examples if not _reads_as_number(e)), None)
+            return (f"Only {share:.0%} of the values in '{column}' can be read as numbers"
+                    + (f" (for example '{bad}')" if bad else "") + ", so it cannot be treated as numeric: the "
+                    "other values would all become missing. Fix the values in the file, or keep it as "
+                    f"{col.get('kind', 'it is')}.")
     return None
+
+
+def _reads_as_number(text: str) -> bool:
+    try:
+        float(re.sub(r"[,$%\s]", "", text))
+        return True
+    except ValueError:
+        return False
 
 
 def _roles(col: dict, kind: str, original_roles: list[str]) -> list[str]:

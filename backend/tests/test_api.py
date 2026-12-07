@@ -375,3 +375,35 @@ def test_concurrent_edits_are_refused_not_lost(client, assets):
     late = client.put(f"/api/plans/{plan['id']}", json={"data": approved["data"]})
     assert late.status_code == 409 and late.json()["error"]["latest_id"] == v2["id"]
     client.delete(f"/api/projects/{p['id']}")
+
+
+def test_errors_are_plain_and_links_get_a_page(client):
+    p = client.post("/api/projects", json={"kind": "paper"}).json()
+    r = client.post(f"/api/projects/{p['id']}/links", json={"url": "https://example.org/" + "a" * 600})
+    assert r.status_code == 422
+    err = r.json()["error"]
+    assert err["message"] == "The link is too long (at most 500 characters)." and "Shorten it" in err["hint"]
+    # A deleted file opened in a browser tab gets a readable page with a way back, not raw JSON
+    r = client.get("/api/files/doesnotexist/content", headers={"accept": "text/html,application/xhtml+xml,*/*"})
+    assert r.status_code == 404 and r.headers["content-type"].startswith("text/html") and "href='/'" in r.text
+    assert client.get("/api/files/doesnotexist/content").json()["error"]["message"]  # API callers still get JSON
+    # The wrong kind of project says where it belongs
+    r = client.get(f"/api/datasets/{p['id']}")
+    assert r.status_code == 400 and r.json()["error"]["open"] == f"/papers/{p['id']}"
+
+
+def test_plan_options_and_type_corrections_are_checked_up_front():
+    from app.services.datasets.overrides import check_override
+    from app.services.datasets.questions import validate
+    prof = {"columns": [{"name": "y", "kind": "numeric", "n_unique": 50, "pct_missing": 0, "roles": []},
+                        {"name": "x", "kind": "numeric", "n_unique": 50, "pct_missing": 0, "roles": []},
+                        {"name": "school", "kind": "categorical", "n_unique": 4, "pct_missing": 0, "roles": [],
+                         "examples": ["school_0", "school_1"], "notes": {"numeric_share": 0.0}}]}
+    plan = {"method": "prediction", "variables": {"target": "y", "features": ["x"]},
+            "options": {"model": "linear", "test_size": 0.25, "seed": -5}}
+    errors, _ = validate(plan, prof)
+    assert any("random seed" in e for e in errors)
+    plan["options"]["seed"] = 7
+    assert not any("random seed" in e for e in validate(plan, prof)[0])
+    msg = check_override(prof, "school", "numeric")
+    assert msg and "can be read as numbers" in msg and "school_0" in msg

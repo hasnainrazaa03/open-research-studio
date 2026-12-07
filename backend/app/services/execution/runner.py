@@ -92,8 +92,12 @@ ERROR_HINTS: list[tuple[str, str, str]] = [
      "This workbench's sandbox includes pandas, numpy, scipy, statsmodels and scikit-learn only."),
     (r"EmptyDataError|No columns to parse", "The data file has no rows or columns to read.",
      "Upload a file that contains a header row and data, then update the plan to the new data version."),
+    (r"Expected (\d+) fields in line (\d+), saw (\d+)", "Line {1} of the file has {2} values, but the header has {0} "
+     "columns.", "This is usually a comma inside a value that is not in quotes. Fix that line in a spreadsheet or "
+     "text editor, save it as CSV, and upload it again."),
     (r"ParserError|Error tokenizing data", "The file could not be read as a table (inconsistent columns or quoting).",
-     "Open the file in a spreadsheet, check the rows the error mentions, and re-save it as CSV."),
+     "Open the file in a spreadsheet, check that every row has the same columns and that values containing commas "
+     "are in quotes, then re-save it as CSV and upload it again."),
     (r"could not convert string to float: ['\"]?([^'\"\n]*)", "A column used as a number contains text ({0}).",
      "Correct the column's type in the profile, or treat such values as missing in the plan."),
     (r"(?i)Input (X|y) contains NaN|contains NaN, infinity", "Missing or infinite values reached the model.",
@@ -105,7 +109,9 @@ ERROR_HINTS: list[tuple[str, str, str]] = [
 ]
 
 
-def explain_failure(res: ExecResult, outputs_dir: Path) -> dict:
+def explain_failure(res: ExecResult, outputs_dir: Path, system: bool = False) -> dict:
+    """What went wrong, in words the user can act on. ``system`` jobs (profiling, PDF extraction) have no plan or
+    Logs tab, so their fallback hint points at the file instead."""
     err = _read_json(outputs_dir / "error.json")
     if err and err.get("message"):
         return {"message": str(err["message"])[:1000], "hint": str(err.get("hint", ""))[:1000],
@@ -121,6 +127,10 @@ def explain_failure(res: ExecResult, outputs_dir: Path) -> dict:
         if m:
             return {"message": message.format(*(g for g in m.groups() if g)), "hint": hint, "type": "runtime_error"}
     last = tail[-1] if tail else "The process exited without producing results."
+    if system:
+        return {"message": f"The file could not be processed ({scrub(last)[:300]}).",
+                "hint": "Check that the file opens correctly in another program, then upload it again. If it keeps "
+                        "failing, the details are in the server log.", "type": "runtime_error"}
     return {"message": scrub(last)[:500], "hint": "Open the Logs tab for details. Edit the plan and run again.",
             "type": "runtime_error"}
 
@@ -165,7 +175,7 @@ def run_system_script(script: str, files: list[StoredFile], args: dict, timeout_
         info = sel.backend.info(Limits(timeout_s=timeout_s)).to_dict()
         if res.exit_code == 0 and result is not None:
             return {"ok": True, "result": result, "sandbox": info}
-        return {"ok": False, "error": explain_failure(res, job_dir / "outputs"), "sandbox": info,
+        return {"ok": False, "error": explain_failure(res, job_dir / "outputs", system=True), "sandbox": info,
                 "logs": scrub((res.stderr or "")[-4000:])}
     finally:
         shutil.rmtree(job_dir, ignore_errors=True)

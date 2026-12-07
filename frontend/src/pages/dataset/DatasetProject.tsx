@@ -143,7 +143,7 @@ export default function DatasetProject() {
   const st = useResource<DatasetState>(`/api/datasets/${id}`, (d) => d.project.state.processing?.status === "running" ||
     d.runs.some((r) => r.status === "queued" || r.status === "running"));
   useDocumentTitle(st.data?.project.title, useAppName());
-  useCrumbs([{ label: "Datasets", to: "/datasets" }, { label: st.data ? displayTitle(st.data.project) : "Loading…" }]);
+  useCrumbs([{ label: "Datasets", to: "/datasets" }, { label: st.data ? displayTitle(st.data.project) : st.error ? "Not available" : "Loading…" }]);
   const [deleting, setDeleting] = useState(false);
   const del = useAsyncAction();
   const up = useAsyncAction();
@@ -180,7 +180,7 @@ export default function DatasetProject() {
         </div>
         <div className="row">
           <Link className="btn sm" to={`/datasets/${p.id}/report`}><Icon name="paper" size={14} />Report</Link>
-          <a className="btn sm" href={`/api/projects/${p.id}/export`} download><Icon name="download" size={14} />Export project</a>
+          <a className="btn sm" href={`/api/projects/${p.id}/export`}><Icon name="download" size={14} />Export project</a>
           <button className="btn sm danger" onClick={() => setDeleting(true)}><Icon name="trash" size={14} />Delete</button>
         </div>
       </div>
@@ -188,8 +188,11 @@ export default function DatasetProject() {
       {proc?.status === "error" && (
         <div className="callout bad" style={{ marginBottom: 16 }} role="alert"><Icon name="alert" className="ic" /><div className="grow">
           <strong>{proc.error?.message}</strong><div className="small">{proc.error?.hint}</div>
-          <div className="small" style={{ marginTop: 6 }}>Upload a corrected file below, or retry.</div>
-          <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Retry</button></div>
+          {/* A problem in the file fails the same way every time: only a stopped or crashed worker is worth retrying. */}
+          {["runtime_error", "resource_limit", "internal"].includes(proc.error?.type ?? "") ? <>
+            <div className="small" style={{ marginTop: 6 }}>Use “Replace file” above to upload a corrected version, or try again.</div>
+            <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Try again</button></div>
+          </> : <div className="small" style={{ marginTop: 6 }}>Use “Replace file” above to upload a corrected version.</div>}
         </div></div>
       )}
 

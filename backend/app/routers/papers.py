@@ -23,7 +23,9 @@ router = APIRouter(prefix="/api/papers")
 def _paper(db: Session, project_id: str):
     p = get_project(db, project_id)
     if p.kind != "paper":
-        raise HTTPException(400, {"message": "This is not a paper project.", "hint": "Open it from Datasets instead."})
+        raise HTTPException(400, {"message": "This is a dataset project, not a paper study.",
+                                  "hint": "Open it as a dataset project.", "kind": p.kind,
+                                  "open": f"/datasets/{p.id}"})
     return p
 
 

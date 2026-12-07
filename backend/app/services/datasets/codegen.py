@@ -95,10 +95,22 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
               f"df[{lit(c)}] = _norm.map(_canon)",
               f"log_step('Standardized category spelling in ' + {lit(col)}, df)"]
     numeric_like = [n for n in used if kind_of.get(n) in {"numeric", "year"}]
+    L.append("UNREADABLE = {}  # column -> values that could not be read as numbers")
     if numeric_like:
-        L.append("# Convert numeric columns (handles numbers stored as text, e.g. '12,450')")
+        L.append("# Convert numeric columns (handles numbers stored as text, e.g. '12,450'). Values that cannot be")
+        L.append("# read as numbers become missing; how many, and examples, are reported.")
         for n in numeric_like:
-            L.append(f"df[{lit(ident[n])}] = to_number(df[{lit(ident[n])}])")
+            c = ident[n]
+            L += [f"_raw = df[{lit(c)}]",
+                  f"df[{lit(c)}] = to_number(_raw)",
+                  f"_bad = _raw.notna() & df[{lit(c)}].isna()",
+                  "if _bad.any():",
+                  "    _ex = ', '.join(repr(x) for x in _raw[_bad].astype(str).unique()[:3])",
+                  f"    UNREADABLE[{lit(n)}] = int(_bad.sum())",
+                  f"    RESULT['warnings'].append(f'{{int(_bad.sum())}} values of ' + {lit(n)} + f' could not be read "
+                  f"as numbers (e.g. {{_ex}}) and were treated as missing.')",
+                  f"    print(f'{{int(_bad.sum())}} values of ' + {lit(n)} + f' could not be read as numbers "
+                  f"(e.g. {{_ex}}); treated as missing')"]
     for f in pre.get("filters") or []:
         c = ident.get(f["column"])
         if not c:
@@ -129,8 +141,14 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
               "df = df.dropna(subset=list(LABEL))",
               'log_step(f"Dropped {n_before - len(df)} rows with missing values", df)']
     L += ["if len(df) < 10:",
+          "    _why = '; '.join(f'{n} values of {k} could not be read as numbers' for k, n in UNREADABLE.items())",
+          "    if _why:",
+          '        fail(f"Fewer than 10 rows remain after preparation ({_why}).", '
+          '"A column used as a number contains text. Correct its type in the profile, or fix those values in the '
+          'file.")',
           '    fail("Fewer than 10 rows remain after preparation.", '
-          '"Check the filters and the missing-value pattern of the chosen columns.")',
+          '"Check the filters and the missing values of the chosen columns; the Logs tab lists how many rows '
+          'each step removed.")',
           "RESULT['values']['n_used'] = int(len(df))", ""]
     L += ["# %% [markdown]", f"# ## 3. {comment(meta['label'])}", "# %%"]
     gen = {"descriptive": _descriptive, "group_comparison": _group_comparison, "correlation": _correlation,

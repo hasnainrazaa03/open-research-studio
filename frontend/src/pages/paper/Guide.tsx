@@ -92,7 +92,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
             <div className="small muted">An ordered, editable plan for reproducing the study by hand or in this workbench. v{guide.version}{dirty ? " · unsaved changes" : ""}</div>
           </div>
           <div className="row wrap">
-            <a className="btn sm" href={`/api/papers/${state.project.id}/guide/export`} download><Icon name="download" size={14} />Export (.md)</a>
+            <a className="btn sm" href={`/api/papers/${state.project.id}/guide/export`}><Icon name="download" size={14} />Export (.md)</a>
             <button className="btn sm" onClick={() => setRegen(true)}><Icon name="refresh" size={14} />Regenerate</button>
           </div>
         </div>

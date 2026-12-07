@@ -20,7 +20,8 @@ router = APIRouter(prefix="/api/datasets")
 def _dataset(db: Session, project_id: str):
     p = get_project(db, project_id)
     if p.kind != "dataset":
-        raise HTTPException(400, {"message": "This is not a dataset project.", "hint": "Open it from Paper studies instead."})
+        raise HTTPException(400, {"message": "This is a paper study, not a dataset project.",
+                                  "hint": "Open it as a paper study.", "kind": p.kind, "open": f"/papers/{p.id}"})
     return p
 
 

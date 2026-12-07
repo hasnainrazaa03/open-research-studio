@@ -230,11 +230,17 @@ export function UploadProgress({ name, fraction, index, total }: { name: string;
 
 /** Page-level load failure: retry for temporary problems; a way back when the thing no longer exists. */
 export function LoadError({ error, onRetry, back }: { error: ApiError | Error; onRetry: () => void; back: { to: string; label: string } }) {
-  const gone = (error as ApiError).status === 404;
+  // Not found or the wrong kind of page: trying again cannot help, so only the ways out are offered.
+  const status = (error as ApiError).status;
+  const gone = status === 404 || status === 400;
+  const open = (error as ApiError).data?.open;
   return (
     <div className="stack">
       <ErrorBox error={error} onRetry={gone ? undefined : onRetry} />
-      {gone && <div><Link className="btn" to={back.to}>{back.label}</Link></div>}
+      <div className="row wrap" style={{ gap: 8 }}>
+        {typeof open === "string" && open.startsWith("/") && <Link className="btn" to={open}>Open it there</Link>}
+        <Link className={`btn${gone && !open ? "" : " ghost"}`} to={back.to}>{back.label}</Link>
+      </div>
     </div>
   );
 }

@@ -59,6 +59,9 @@ export default function App() {
   const health = useResource<Health>("/api/health", () => false);
   // One workspace summary feeds the sidebar counts, search, attention menu and home page.
   const ws = useResource<WS>("/api/workspace", () => true, 5000);
+  // The server stopped answering (it was running before, or never started): say so everywhere, since pages keep
+  // showing what they last loaded.
+  const offline = (!!ws.error && [0, 502, 503, 504].includes(ws.error.status)) || (!!health.error && !health.data);
   const [crumbs, setCrumbs] = useState<Crumb[] | null>(null);
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
@@ -72,7 +75,7 @@ export default function App() {
 
   return (
     <HealthContext.Provider value={health.data}>
-      <WorkspaceContext.Provider value={{ ws: ws.data, projects: ws.data?.projects ?? [], reload: () => void ws.reload() }}>
+      <WorkspaceContext.Provider value={{ ws: ws.data, projects: ws.data?.projects ?? [], reload: () => void ws.reload(), offline }}>
         <CrumbsContext.Provider value={{ crumbs, set: setCrumbs }}>
           <div className="shell">
             <a className="skip-link" href="#main">Skip to content</a>
@@ -80,9 +83,10 @@ export default function App() {
             <Sidebar open={menu} onNavigate={() => setMenu(false)} />
             <div className="main">
               <Topbar crumbs={crumbs} onMenu={() => setMenu(true)} />
-              {health.error && !health.data && (
+              {offline && (
                 <div className="callout bad server-down" role="alert"><Icon name="alert" className="ic" />
-                  <div><strong>Cannot reach the server.</strong> Start the backend with <code>make dev</code> (see the README). This page reconnects automatically.</div>
+                  <div><strong>The app's server is not responding.</strong> What you see may be out of date, and changes cannot be saved until it is back. This page reconnects by itself.
+                    <div className="small" style={{ marginTop: 4 }}>If you started the app from a terminal, check that it is still running there; to start it again, run <code>make dev</code> in the project folder.</div></div>
                 </div>
               )}
               <main id="main" tabIndex={-1}>

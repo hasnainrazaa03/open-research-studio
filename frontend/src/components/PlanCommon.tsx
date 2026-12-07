@@ -63,7 +63,9 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
     requestAnimationFrame(() => confirmRef.current?.focus());
   });
   return (
-    <div className="stack tight">
+    // The whole block sticks to the bottom of the plan (not just the bar inside it), so errors and the refusal
+    // box stay next to the buttons while the plan scrolls.
+    <div className="stack tight approve-dock">
       {!stale && <ErrorBox error={act.error} />}
       <div className="approve-bar">
         {stale && latestId && (
@@ -106,6 +108,8 @@ export function NewDataBanner({ plan, planFile, current, onChanged }: {
   current?: { file_id?: string; name?: string; version?: number } | null; onChanged: (p: PlanRec) => void;
 }) {
   const act = useAsyncAction();
+  const stale = isStale(act.error);
+  const latestId = stale ? String((act.error as ApiError).data.latest_id ?? "") : null;
   if (!planFile?.file_id || !current?.file_id || planFile.file_id === current.file_id) return null;
   return (
     <div className="callout warn" style={{ marginTop: 10 }}>
@@ -114,11 +118,18 @@ export function NewDataBanner({ plan, planFile, current, onChanged }: {
         <strong>Made for an earlier data file</strong>
         <div className="small">This plan uses {planFile.name} (version {planFile.version ?? "?"}); the project's current data is {current.name} (version {current.version ?? "?"}). Runs of this plan keep using the file it names, so its results stay reproducible.</div>
         <div className="row" style={{ marginTop: 8 }}>
-          <button className="btn sm" disabled={act.busy} onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-latest-data`)))}>
-            {act.busy && <Spinner />}Use the new data version{plan.status === "approved" ? " (new draft)" : ""}
-          </button>
+          {stale && latestId ? (
+            // A newer version exists (e.g. this one was superseded): continue there instead of branching off.
+            <button className="btn sm" disabled={act.busy} onClick={() => act.run(async () => onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`)))}>
+              <Icon name="refresh" size={13} />Open the newer version
+            </button>
+          ) : (
+            <button className="btn sm" disabled={act.busy} onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-latest-data`)))}>
+              {act.busy && <Spinner />}Use the new data version{plan.status === "approved" ? " (new draft)" : ""}
+            </button>
+          )}
         </div>
-        <ErrorBox error={act.error} />
+        {stale ? <div className="small" role="alert" style={{ marginTop: 6 }}>{(act.error as ApiError).message}</div> : <ErrorBox error={act.error} />}
       </div>
     </div>
   );

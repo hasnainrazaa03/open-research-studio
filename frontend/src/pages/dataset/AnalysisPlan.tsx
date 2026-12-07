@@ -124,7 +124,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
             <div className="field"><label htmlFor="opt-model">Model</label><select id="opt-model" className="select" value={o.model} onChange={(e) => setOpt("model", e.target.value)}>
               <option value="random_forest">Random forest (flexible)</option><option value="linear">Linear / logistic (interpretable)</option></select></div>
             <div className="field"><label htmlFor="opt-test">Held-out test share</label><input id="opt-test" className="input" type="number" min={0.1} max={0.5} step={0.05} value={o.test_size} onChange={(e) => setOpt("test_size", Number(e.target.value))} /></div>
-            <div className="field"><label htmlFor="opt-seed">Random seed</label><input id="opt-seed" className="input" type="number" value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} /></div>
+            <div className="field"><label htmlFor="opt-seed">Random seed</label><input id="opt-seed" className="input" type="number" min={0} max={4294967295} step={1} value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} aria-describedby="opt-seed-help" /><div id="opt-seed-help" className="tiny subtle">A whole number from 0 to 4294967295.</div></div>
           </div>
         </>}
         {data.method === "clustering" && <>
@@ -132,7 +132,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           <div className="grid-3">
             <div className="field"><label htmlFor="opt-k">Number of clusters</label><select id="opt-k" className="select" value={o.k ?? ""} onChange={(e) => setOpt("k", e.target.value ? Number(e.target.value) : null)}>
               <option value="">Choose by silhouette score</option>{[2, 3, 4, 5, 6, 7, 8].map((k) => <option key={k} value={k}>{k}</option>)}</select></div>
-            <div className="field"><label>Random seed</label><input className="input" type="number" value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} /></div>
+            <div className="field"><label htmlFor="opt-cseed">Random seed</label><input id="opt-cseed" className="input" type="number" min={0} max={4294967295} step={1} value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} aria-describedby="opt-cseed-help" /><div id="opt-cseed-help" className="tiny subtle">A whole number from 0 to 4294967295.</div></div>
           </div>
           <Callout tone="warn">Clusters are not automatically meaningful: k-means always returns the number of groups you ask for. Treat them as a description to investigate.</Callout>
         </>}

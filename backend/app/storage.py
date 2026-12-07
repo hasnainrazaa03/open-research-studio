@@ -98,12 +98,14 @@ def _zip_listing(path: Path) -> dict:
             for i in infos:
                 name = i.filename
                 if name.startswith("/") or ".." in Path(name).parts:
-                    raise UploadError("The archive contains unsafe paths.")
+                    raise UploadError("The archive contains unsafe paths (files outside its own folder).",
+                                      "Re-create the zip from the project folder itself and upload it again.")
                 if not i.is_dir():
                     members.append({"name": name, "size": i.file_size})
             return {"archive_members": members[:500], "archive_total_bytes": total}
     except zipfile.BadZipFile as exc:
-        raise UploadError("The zip archive could not be read.") from exc
+        raise UploadError("The zip archive could not be read.",
+                          "It may be damaged or not really a zip. Re-create it, or upload the files one by one.") from exc
 
 
 def save_upload(db: Session, project: Project, role: str, filename: str, stream: BinaryIO,
@@ -146,7 +148,7 @@ def save_upload(db: Session, project: Project, role: str, filename: str, stream:
                 hasher.update(chunk)
                 out.write(chunk)
         if size == 0:
-            raise UploadError("The file is empty.")
+            raise UploadError("The file is empty.", "Choose the file again: it may not have finished saving or downloading.")
         with dest.open("rb") as f:
             f.seek(max(0, size - 8))
             tail = f.read()

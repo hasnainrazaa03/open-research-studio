@@ -109,11 +109,12 @@ def load_table(path):
 
 
 def to_number(series):
-    """Convert numbers stored as text ('12,450', '$3', '45%') to floats; other values become missing."""
+    """Convert numbers stored as text ('12,450', '$3', '45%') to floats; other values become missing, and so do
+    infinite values ('Inf'), which no statistic or model can use."""
     if pd.api.types.is_numeric_dtype(series):
-        return series.astype(float)
+        return series.astype(float).replace([np.inf, -np.inf], np.nan)
     cleaned = series.astype(str).str.strip().str.replace(r"[,$%\s]", "", regex=True)
-    return pd.to_numeric(cleaned, errors="coerce")
+    return pd.to_numeric(cleaned, errors="coerce").replace([np.inf, -np.inf], np.nan)
 
 
 def log_step(description, frame):

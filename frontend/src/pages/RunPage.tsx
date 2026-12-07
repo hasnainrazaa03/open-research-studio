@@ -19,7 +19,7 @@ export default function RunPage() {
     { label: rp?.kind === "paper" ? "Paper studies" : rp ? "Datasets" : "Run history", to: rp?.kind === "paper" ? "/papers" : rp ? "/datasets" : "/runs" },
     ...(rp ? [{ label: displayTitle(rp), to: `/${rp.kind === "paper" ? "papers" : "datasets"}/${rp.id}` }] : []),
     { label: `Run ${run.data.id}` },
-  ] : [{ label: "Run history", to: "/runs" }, { label: "Loading…" }]);
+  ] : [{ label: "Run history", to: "/runs" }, { label: run.error ? "Not available" : "Loading…" }]);
   if (run.error) return <div className="page"><LoadError error={run.error} onRetry={run.reload} back={{ to: "/runs", label: "Back to run history" }} /></div>;
   if (!run.data) return <div className="page"><Loading /></div>;
   const r = run.data;

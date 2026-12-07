@@ -1,13 +1,14 @@
 """FastAPI application entry point."""
 from __future__ import annotations
 
+import html
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import REPO_ROOT, settings
@@ -47,22 +48,60 @@ def restore_samples() -> dict:
     return {"created": seed_samples(only_missing=True)}
 
 
+def _error_page(status: int, detail: dict) -> HTMLResponse:
+    """A readable page for links the browser opens directly (files, exports) when the target is gone."""
+    msg = html.escape(str(detail.get("message", "Something went wrong.")))
+    hint = html.escape(str(detail.get("hint", "")))
+    name = html.escape(settings.app_name)
+    body = (f"<!doctype html><html lang=en><head><meta charset=utf-8><title>{msg} · {name}</title>"
+            "<meta name=viewport content='width=device-width, initial-scale=1'><style>body{font:16px/1.5 system-ui,"
+            "sans-serif;max-width:36rem;margin:12vh auto;padding:0 1.25rem;color:#1f2328}a{color:#0b5cad}"
+            "p.h{color:#57606a}</style></head><body>"
+            f"<h1 style='font-size:1.4rem'>{msg}</h1>" + (f"<p class=h>{hint}</p>" if hint else "") +
+            f"<p><a href='/'>Back to {name}</a></p></body></html>")
+    return HTMLResponse(body, status_code=status)
+
+
 @app.exception_handler(HTTPException)
-async def http_error(_request: Request, exc: HTTPException):
+async def http_error(request: Request, exc: HTTPException):
     detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+    # A file or export link opened in a browser tab gets a page with a way back, not raw JSON.
+    accept = request.headers.get("accept", "")
+    if request.method == "GET" and "text/html" in accept and "application/json" not in accept:
+        return _error_page(exc.status_code, detail)
     return JSONResponse(status_code=exc.status_code, content={"error": detail})
+
+
+FIELD_NAMES = {"url": "The link", "question": "The question", "title": "The title", "text": "The note",
+               "name": "The name", "label": "The label", "description": "The description", "body": "The text"}
+
+
+def _plain_error(e: dict) -> tuple[str, str]:
+    """One validation error as a sentence the user can act on, and what to do about it."""
+    loc = [str(x) for x in e.get("loc", []) if x not in {"body", "query", "path"}]
+    field = FIELD_NAMES.get(loc[-1] if loc else "", f"'{loc[-1]}'" if loc else "A value")
+    ctx = e.get("ctx") or {}
+    kind = e.get("type", "")
+    if kind == "string_too_long":
+        return (f"{field} is too long (at most {ctx.get('max_length')} characters).",
+                f"Shorten it to {ctx.get('max_length')} characters and try again.")
+    if kind == "string_too_short":
+        return f"{field} is empty or too short.", "Fill it in and try again."
+    if kind == "missing":
+        return f"{field} is missing.", "Fill it in and try again."
+    if kind in {"less_than_equal", "greater_than_equal", "less_than", "greater_than"}:
+        return f"{field} is out of range ({e.get('msg', '')}).", "Enter a value in the allowed range."
+    return (f"{field}: {e.get('msg', 'invalid')}.",
+            "Correct it and try again. If it keeps happening, reload the page: it may be out of date with the server.")
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_request: Request, exc: RequestValidationError):
-    # Readable validation errors: which field, what was wrong (not a raw pydantic dump).
-    parts = []
-    for e in exc.errors()[:5]:
-        field = " → ".join(str(x) for x in e.get("loc", []) if x not in {"body", "query", "path"})
-        parts.append(f"{field}: {e.get('msg', 'invalid')}" if field else str(e.get("msg", "invalid")))
+    # Readable validation errors: which field, what was wrong and what to do (not a raw pydantic dump).
+    errs = [_plain_error(e) for e in exc.errors()[:5]]
     return JSONResponse(status_code=422, content={"error": {
-        "message": "Some of the information sent was not valid (" + "; ".join(parts) + ").",
-        "hint": "Reload the page and try again. If it keeps happening, the page may be out of date with the server."}})
+        "message": " ".join(m for m, _ in errs) or "Some of the information sent was not valid.",
+        "hint": errs[0][1] if errs else "Correct it and try again."}})
 
 
 @app.exception_handler(Exception)
