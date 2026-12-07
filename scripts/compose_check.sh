@@ -29,6 +29,9 @@ check() { ORS_BASE="http://127.0.0.1:$PORT" python3 "$ROOT/e2e/container_check.p
 
 echo "== Building and starting $PROJECT on port $PORT"
 dc up -d --build --wait --wait-timeout 300
+# No ORS_PASSWORD is set, so the app generated one on first start (as on a new server); read it as the app's user.
+ORS_E2E_PASSWORD="$(dc exec -T -u ors app cat /data/.access-password)"
+export ORS_E2E_PASSWORD
 check --snapshot "$WORK/ids.json"
 E2E_PY="${ORS_E2E_PYTHON:-python3}"  # a Python with Playwright installed
 if "$E2E_PY" -c "import playwright" 2>/dev/null; then

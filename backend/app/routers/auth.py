@@ -1,0 +1,129 @@
+"""Signing in and out (password mode), and what the access settings are (app/access.py)."""
+from __future__ import annotations
+
+import html
+import json
+
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import cookie_parser
+
+from .. import access
+from ..config import settings
+from ..ratelimit import SlidingWindow
+
+router = APIRouter()
+
+# Wrong passwords: at most 5 per address and 30 in all per 15 minutes. While either is used up, even the right
+# password is refused, so guessing cannot continue.
+FAILED_PER_CLIENT = SlidingWindow(5, 900)
+FAILED_IN_ALL = SlidingWindow(30, 900)
+
+
+def _login_page(next_url: str, error: str = "", status: int = 200, retry_after: int = 0) -> HTMLResponse:
+    cfg = access.config()
+    name = html.escape(settings.app_name)
+    where = ""
+    if cfg.password_source == "generated":
+        where = ("<details><summary>Where is the password?</summary><p>This server generated it when it first started, "
+                 "because none was set. Whoever runs the server can read it with "
+                 "<code>docker compose exec -u ors app cat /data/.access-password</code> (or from the file "
+                 "<code>.access-password</code> in the app's data folder), or choose one by setting "
+                 "<code>ORS_PASSWORD</code>.</p></details>")
+    err = f"<p class=err role=alert id=err>{html.escape(error)}</p>" if error else ""
+    body = (
+        "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport "
+        "content='width=device-width, initial-scale=1'>"
+        f"<title>Sign in · {name}</title><link rel=icon href=/favicon.svg><style>"
+        "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;"
+        "background:#f6f7f9;color:#1f2328}main{background:#fff;border:1px solid #d8dee4;border-radius:12px;"
+        "padding:2rem;width:min(26rem,calc(100vw - 2.5rem));box-sizing:border-box}h1{font-size:1.35rem;margin:0 0 .25rem}"
+        "p{margin:.25rem 0 1rem;color:#57606a}label{display:block;font-weight:600;margin-bottom:.35rem}"
+        "input{width:100%;box-sizing:border-box;font:inherit;padding:.6rem .7rem;border:1px solid #8c959f;"
+        "border-radius:8px}input:focus{outline:3px solid #0b5cad55;border-color:#0b5cad}"
+        "button{margin-top:1rem;width:100%;font:inherit;font-weight:600;padding:.65rem;border:0;border-radius:8px;"
+        "background:#0b5cad;color:#fff;cursor:pointer}button:focus-visible{outline:3px solid #0b5cad55;"
+        "outline-offset:2px}.err{color:#b42318;font-weight:600;margin:.75rem 0 0}details{margin-top:1.25rem;"
+        "font-size:.9rem;color:#57606a}code{font-size:.85em;background:#f0f2f4;padding:.05rem .3rem;border-radius:4px;"
+        "overflow-wrap:anywhere}</style></head><body><main>"
+        f"<h1>Sign in to {name}</h1><p>This installation is protected by a password.</p>"
+        "<form method=post action=/api/auth/login>"
+        f"<input type=hidden name=next value='{html.escape(next_url, quote=True)}'>"
+        "<label for=password>Password</label>"
+        "<input id=password name=password type=password autocomplete=current-password required autofocus "
+        + ("aria-invalid=true aria-describedby=err " if error else "") + ">"
+        f"{err}<button type=submit>Sign in</button></form>{where}</main></body></html>")
+    headers = {"Retry-After": str(retry_after)} if retry_after else None
+    return HTMLResponse(body, status_code=status, headers=headers)
+
+
+@router.get("/login", include_in_schema=False)
+def login_page(request: Request, next: str = "/") -> Response:  # noqa: A002 - the query parameter's name
+    target = access.safe_next(next)
+    if access.config().mode != "password" or access.session_id(request.cookies.get(access.COOKIE)):
+        return RedirectResponse(target, status_code=303)
+    return _login_page(target)
+
+
+def _blocked(client: str) -> int:
+    return max(FAILED_PER_CLIENT.retry_after(client), FAILED_IN_ALL.retry_after("all"))
+
+
+@router.post("/api/auth/login", include_in_schema=False)
+async def login(request: Request) -> Response:
+    is_form = "json" not in request.headers.get("content-type", "")
+    if is_form:
+        form = await request.form()
+        password, target = str(form.get("password") or ""), access.safe_next(str(form.get("next") or "/"))
+    else:
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            body = {}
+        password, target = str(body.get("password") or ""), "/"
+    if access.config().mode != "password":
+        return JSONResponse({"error": {"message": "This installation does not use a password.", "hint": "",
+                                       "code": "no_password"}}, status_code=400)
+    client = request.client.host if request.client else "unknown"
+    if wait := _blocked(client):
+        minutes = max(1, round(wait / 60))
+        msg = f"Too many wrong passwords. Try again in about {minutes} minute{'s' if minutes != 1 else ''}."
+        if is_form:
+            return _login_page(target, msg, status=429, retry_after=wait)
+        return JSONResponse({"error": {"message": msg, "hint": "", "code": "too_many_attempts"}}, status_code=429,
+                            headers={"Retry-After": str(wait)})
+    if not await run_in_threadpool(access.check_password, password):
+        FAILED_PER_CLIENT.hit(client)
+        FAILED_IN_ALL.hit("all")
+        msg = "That password is not right."
+        if is_form:
+            return _login_page(target, msg, status=401)
+        return JSONResponse({"error": {"message": msg, "hint": "", "code": "wrong_password"}}, status_code=401)
+    FAILED_PER_CLIENT.reset(client)
+    response: Response = RedirectResponse(target, status_code=303) if is_form else JSONResponse({"ok": True})
+    response.set_cookie(access.COOKIE, access.new_session(), max_age=max(1, settings.session_days) * 86400,
+                        path="/", httponly=True, samesite="strict", secure=request.url.scheme == "https")
+    return response
+
+
+@router.post("/api/auth/logout", include_in_schema=False)
+def logout(request: Request) -> Response:
+    is_form = "json" not in request.headers.get("content-type", "")
+    response: Response = RedirectResponse("/login", status_code=303) if is_form else JSONResponse({"ok": True})
+    response.delete_cookie(access.COOKIE, path="/", httponly=True, samesite="strict",
+                           secure=request.url.scheme == "https")
+    return response
+
+
+@router.get("/api/auth/status")
+def status(request: Request) -> dict:
+    """How this installation is protected, and whether this browser is signed in. Never includes a password."""
+    cfg = access.config()
+    signed_in = {"local": True, "password": access.session_id(cookie_parser(request.headers.get("cookie", ""))
+                                                              .get(access.COOKIE)) is not None,
+                 "proxy": bool((request.scope.get("state") or {}).get("user"))}[cfg.mode]
+    return {"mode": cfg.mode, "signed_in": signed_in,
+            "user": (request.scope.get("state") or {}).get("user") if cfg.mode == "proxy" else None,
+            "password_source": cfg.password_source or None,
+            "session_days": settings.session_days if cfg.mode == "password" else None}

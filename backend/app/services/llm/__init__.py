@@ -17,8 +17,9 @@ def get_provider() -> JSONProvider | None:
     if _provider is None and _error is None:
         try:
             from .anthropic_provider import AnthropicProvider
+            from .limits import LimitedProvider
 
-            _provider = AnthropicProvider()
+            _provider = LimitedProvider(AnthropicProvider())
         except ProviderError as exc:
             _error = str(exc)
     return _provider
@@ -37,6 +38,7 @@ def provider_info() -> dict:
             "data_sent": "Paper text, supplementary text you upload, and dataset column names/summary statistics "
                          "are sent to the Anthropic API when you use features that call the model. Raw data rows "
                          "are not sent.",
+            "limits": _limits(),
         }
     return {
         "name": "mock", "model": "offline-heuristics-v1", "mode": "offline", "ready": True,
@@ -44,6 +46,12 @@ def provider_info() -> dict:
                 "that quote the paper directly. No data leaves this machine.",
         "data_sent": "Nothing is sent to any external service.",
     }
+
+
+def _limits() -> dict:
+    from .limits import budget
+
+    return budget.describe()
 
 
 def provider_stamp(used_model: bool, fallback_reason: str | None = None) -> dict:

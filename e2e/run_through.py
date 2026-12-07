@@ -9,6 +9,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+import signin  # e2e/signin.py: signs in first when ORS_E2E_PASSWORD is set
+
 B = os.environ.get("ORS_BASE", "http://127.0.0.1:8765")
 OUT = os.environ.get("ORS_SHOTS", "/tmp/ors-shots") + "/"
 Path(OUT).mkdir(parents=True, exist_ok=True)
@@ -16,6 +18,8 @@ A = str(Path(__file__).resolve().parents[1] / "backend" / "app" / "samples" / "a
 with sync_playwright() as pw:
     br = pw.chromium.launch(channel="chrome", headless=True)
     pg = br.new_page(viewport={"width": 1400, "height": 950})
+    COOKIE = signin.session_cookie(B)
+    signin.add_to(pg.context, B, COOKIE)
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
@@ -107,7 +111,7 @@ with sync_playwright() as pw:
     pg.goto(B + "/"); pg.wait_for_load_state("networkidle"); pg.keyboard.press("/"); pg.keyboard.type("broadband"); expect(pg.get_by_role("option").first).to_be_visible(); pg.keyboard.press("Enter")
     pg.wait_for_url("**/papers/**"); print("20 search + Enter navigates")
     pg.goto(B + "/nope"); expect(pg.get_by_role("heading", name="Page not found")).to_be_visible(); print("21 404 page")
-    m = br.new_page(viewport={"width": 390, "height": 844}); m.goto(B + "/"); m.get_by_label("Open menu").click()
+    m = br.new_page(viewport={"width": 390, "height": 844}); signin.add_to(m.context, B, COOKIE); m.goto(B + "/"); m.get_by_label("Open menu").click()
     m.locator(".sidebar").get_by_role("link", name="Run history").click(); m.wait_for_url("**/runs")
     expect(m.locator(".sidebar.open")).to_have_count(0); print("22 mobile menu navigates and closes")
     pg.request.delete(f"{B}/api/projects/{paper_id}")  # leave the workspace as we found it

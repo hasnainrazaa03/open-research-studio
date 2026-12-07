@@ -4,8 +4,8 @@ import { Icon } from "../components/Icon";
 import { api } from "../api";
 import { Callout, ErrorBox, Loading } from "../components/ui";
 import { initials, setDisplayName, useAppName, useDisplayName } from "../context";
-import { useAsyncAction, useDocumentTitle, useHealth } from "../hooks";
-import type { Health, IsolationCheck } from "../types";
+import { useAsyncAction, useDocumentTitle, useHealth, useResource } from "../hooks";
+import type { AuthStatus, Health, IsolationCheck } from "../types";
 
 const USED_FOR = { system: "profiling and PDF text", template: "analyses and reproductions", uploaded: "authors' code" };
 
@@ -104,6 +104,41 @@ function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
   );
 }
 
+const PASSWORD_FROM = {
+  env: "set by ORS_PASSWORD",
+  file: "read from the file named by ORS_PASSWORD_FILE",
+  generated: "generated when the server first started, and stored in the data folder's .access-password file (set ORS_PASSWORD to choose your own)",
+};
+
+function AccessCard() {
+  const st = useResource<AuthStatus>("/api/auth/status");
+  const { busy, error, run } = useAsyncAction();
+  const s = st.data;
+  if (!s) return null;
+  const signOut = () => void run(async () => { await api.post("/api/auth/logout"); window.location.assign("/login"); });
+  return (
+    <section className="card card-pad stack" aria-labelledby="access-title">
+      <div className="row wrap"><Icon name="shieldCheck" /><h3 id="access-title">Who can use this app</h3>
+        <span className="badge ok">{s.mode === "local" ? "This computer only" : s.mode === "password" ? "Password protected" : "Signed in through a proxy"}</span></div>
+      {s.mode === "local" && <p className="muted" style={{ margin: 0 }}>No password is needed: the app answers only requests made on this computer, at <code>localhost</code> or <code>127.0.0.1</code>. To open it from other machines, give it a password (<code>ORS_PASSWORD</code>) or put it behind a proxy that signs people in (README → Access protection).</p>}
+      {s.mode === "password" && <>
+        <p className="muted" style={{ margin: 0 }}>Everyone who opens the app signs in with this installation's password, {PASSWORD_FROM[s.password_source ?? "env"]}. This browser stays signed in for up to {s.session_days} days; changing the password signs everyone out.</p>
+        <div className="row"><button className="btn sm" onClick={signOut} aria-disabled={busy}><Icon name="lock" size={14} />{busy ? "Signing out…" : "Sign out"}</button></div>
+      </>}
+      {s.mode === "proxy" && <p className="muted" style={{ margin: 0 }}>The proxy in front of this app signed you in{s.user ? <> as <strong>{s.user}</strong></> : null}. Signing out happens there.</p>}
+      {error && <ErrorBox error={error} title="Could not sign out" />}
+      <p className="small subtle" style={{ margin: 0 }}>Whatever the setting, changes requested by pages on other websites are refused, so a site you visit cannot create, change or delete anything here through your browser.</p>
+    </section>
+  );
+}
+
+function modelLimits(l: NonNullable<Health["provider"]["limits"]>) {
+  const parts = [l.per_minute > 0 && `${l.per_minute.toLocaleString()} calls a minute`,
+    l.per_person_minute > 0 && `${l.per_person_minute.toLocaleString()} a minute per person`,
+    l.per_day > 0 && `${l.per_day.toLocaleString()} a day`].filter(Boolean);
+  return parts.length ? `At most ${parts.join(", ")}. Beyond that the offline assistant answers, and says why.` : "No limits are set (ORS_LLM_MAX_PER_* are 0).";
+}
+
 function ProfileCard() {
   const name = useDisplayName();
   const [draft, setDraft] = useState(name);
@@ -150,6 +185,7 @@ export default function SettingsPage() {
       </div>
       <div className="stack loose">
         <ProfileCard />
+        <AccessCard />
         <section className="card card-pad stack">
           <div className="row"><Icon name="lock" /><h3>Your files</h3></div>
           <p className="muted" style={{ margin: 0 }}>{h.storage.note}</p>
@@ -160,7 +196,8 @@ export default function SettingsPage() {
         <section className="card card-pad stack">
           <div className="row"><Icon name="spark" /><h3>Language model</h3><span className={`badge ${h.provider.ready ? "ok" : "warn"}`}>{h.provider.ready ? "Ready" : "Not ready"}</span></div>
           <dl className="kv"><dt>Provider</dt><dd>{h.provider.name === "mock" ? "Offline assistant (no model)" : h.provider.name}</dd><dt>Model</dt><dd className="mono">{h.provider.model}</dd>
-            <dt>Data sent</dt><dd>{h.provider.data_sent}</dd></dl>
+            <dt>Data sent</dt><dd>{h.provider.data_sent}</dd>
+            {h.provider.limits && <><dt>Limits</dt><dd>{modelLimits(h.provider.limits)}</dd></>}</dl>
           {h.provider.note && <Callout tone={h.provider.ready ? "neutral" : "warn"}>{h.provider.note}</Callout>}
           <p className="small subtle" style={{ margin: 0 }}>Model output never decides what code runs: executed code always comes from reviewed templates, and every quote a model cites is checked against the PDF text.</p>
         </section>

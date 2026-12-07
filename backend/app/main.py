@@ -17,7 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from .config import REPO_ROOT, settings
 from .db import init_db
 from .schema import SchemaError
-from .routers import datasets, notes, papers, projects, runs
+from .access import AccessControl
+from .access import config as access_config
+from .routers import auth, datasets, notes, papers, projects, runs
 from .services import plans as _plans  # noqa: F401  (registers run post-processors)
 from .services.execution.runner import recover_interrupted_runs
 from .services.execution.sandbox import prepare_docker
@@ -39,6 +41,7 @@ def _not_dumpable() -> None:
 
 async def lifespan(_app: FastAPI):
     _not_dumpable()
+    access_config()  # settle who may use the app (and generate a password if one is needed) before serving
     try:
         init_db()
     except SchemaError as exc:  # a database this version must not use: say why, and do not start
@@ -60,7 +63,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"],
                    allow_headers=["*"])
+app.add_middleware(AccessControl)  # who may use the app (app/access.py); runs before everything but the headers
 app.add_middleware(SecurityHeaders)
+app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(papers.router)
 app.include_router(datasets.router)

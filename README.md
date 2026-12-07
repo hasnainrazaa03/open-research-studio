@@ -65,14 +65,16 @@ With Docker running, `make worker-image` (also run by `make setup`) builds the w
 The repository's `Dockerfile` builds one image holding the built web app and the API, served with production settings (one process, no auto-reload, no `Server` header). `compose.yaml` runs it with a persistent data volume. Only Docker (Engine with Compose v2.24+, or Docker Desktop) is needed on the machine:
 
 ```bash
-cp .env.example .env            # optional: language model, limits; keys stay in the container's environment
+cp .env.example .env            # optional: language model, limits, ORS_PASSWORD; keys stay in the container
 docker compose up -d --build    # or: make up
-# open http://127.0.0.1:8000
+docker compose exec -u ors app cat /data/.access-password   # the sign-in password, if you did not set ORS_PASSWORD
+# open http://127.0.0.1:8000 and sign in
 ```
 
 - **Runs still use disposable containers.** The app's container gets the host's Docker socket and starts a separate worker container for every run, exactly as on a laptop (no network, read-only, limits). On the first start it builds the worker image itself if it is missing (a few minutes; Settings & privacy shows "Preparing Docker isolation", and the sample projects wait for it). Whatever can use the Docker socket controls the host's Docker, so: only the app's service gets it; the app runs as an unprivileged user (uid 10001; the entrypoint starts as root only to grant the socket's group) with every capability dropped, `no-new-privileges` and a read-only filesystem; and the port is published on `127.0.0.1` only. Remove the socket line in `compose.yaml` to run without Docker: template code then runs in a separate process inside the app's container (the network is not blocked there, and Settings says so) and code supplied with papers is never executed.
 - **Data** (database, uploads, run outputs) lives in the `ors-data` volume, which survives `docker compose restart`, `down` and image rebuilds; only `docker compose down -v` deletes it. To keep it in a host folder instead, replace `ors-data:/data` with a bind mount and give the folder to uid 10001 (`sudo chown -R 10001:10001 <folder>`); the entrypoint stops with that hint if it cannot write there. Run containers mount the run folders by their path on the host, which the app reads from `docker inspect` of its own container (or `ORS_HOST_DATA_DIR`).
-- **Reaching it from other machines.** Leave the port on `127.0.0.1` and put a reverse proxy with HTTPS in front (Caddy, nginx, Traefik). Set `ORS_TRUSTED_PROXIES` to the proxy's address as the container sees it (for a proxy on the host, the Docker network's gateway, e.g. `172.18.0.1`) so client addresses and HTTPS are recognised.
+- **Signing in.** The container listens beyond its own loopback address, so the app always asks for a password there (see [Access protection](#access-protection)): set `ORS_PASSWORD` in `.env`, or use the one generated on first start (command above; it is never written to the log).
+- **Reaching it from other machines.** Leave the port on `127.0.0.1` and put a reverse proxy with HTTPS in front (Caddy, nginx, Traefik). Set `ORS_TRUSTED_PROXIES` to the proxy's address as the container sees it (for a proxy on the host, the Docker network's gateway, e.g. `172.18.0.1`) so client addresses and HTTPS (and with it the cookie's `Secure` flag) are recognised. Keep the password on, or let the proxy sign people in (`ORS_AUTH_PROXY_HEADER`). Caddy's `reverse_proxy 127.0.0.1:8000` sends the needed headers as is; for nginx add `proxy_set_header Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme;` (or `X-Forwarded-Host $host` if it must rewrite `Host`), and `client_max_body_size 60m;` for uploads.
 - **Updating:** `git pull && docker compose up -d --build`. If the update changes the worker recipe, the app builds the new worker image on start.
 - `ORS_PUBLISH_ADDRESS` / `ORS_PUBLISH_PORT` change where it is published, `ORS_IMAGE` the image name, `ORS_ENV_FILE` the settings file.
 - **Upgrades keep your projects.** The database schema is versioned with Alembic (`backend/app/migrations`), and on every start the server brings the database to the version it expects: a new database gets every migration; one made before migrations existed is checked and recorded as the baseline (any baseline table it lacks is added); an older one is upgraded after a consistent copy is saved in `data/backups/` (the newest five automatic copies are kept); and one written by a newer version of the app is refused with an explanation and left unchanged.
@@ -133,6 +135,20 @@ Each project page shows a **next step** bar (the one recommended action plus pro
 Every run stores: input files with version and SHA-256, the approved plan snapshot and hash, the exact code, command, sandbox type and limits, library versions, seed and parameters, provider/model (if any), logs, outputs (tables, charts, metrics, values), comparison or interpretation, sources and known limitations. Exports: **notebook (.ipynb)**, **Python script**, **run summary (.md)**, **results (.json)**, **zip bundle** (optionally with inputs). The zip runs standalone: `python reproduction.py` with the inputs in `./inputs/`. Whole projects export as a zip too.
 
 ---
+
+## Access protection
+
+There are no user accounts. Who may use an installation depends on where it listens:
+
+| Mode | When | What it takes |
+|---|---|---|
+| **This computer only** | `make dev`, `make run` (listening on `127.0.0.1`) with no password set | Nothing. Only requests made on the same computer are answered, and only under `localhost` / `127.0.0.1` (`ORS_ALLOWED_HOSTS` adds names), so a web page cannot reach the app by pointing its own domain at 127.0.0.1 (DNS rebinding). A request that came through a reverse proxy is refused, since it may come from anywhere. |
+| **Password** | `ORS_PASSWORD` (or `ORS_PASSWORD_FILE`, e.g. a Docker secret) is set, or the server listens on any other address, such as the container | A shared password. With none set, one is generated on first start and stored in the data folder's `.access-password` (readable only by the server's user, never logged). Signing in sets a signed, `HttpOnly`, `SameSite=Strict` cookie for `ORS_SESSION_DAYS` days (14), `Secure` over HTTPS; changing the password signs everyone out. After 5 wrong passwords from an address (or 30 in all) within 15 minutes, signing in is refused for a while, even with the right one. |
+| **Sign-in proxy** | `ORS_AUTH_PROXY_HEADER` is set (e.g. `X-Forwarded-User` from oauth2-proxy, Authelia, Cloudflare Access) | The proxy signs people in and names them in that header, which is believed only on requests from `ORS_TRUSTED_PROXIES`. |
+
+In every mode, a change (POST, PUT, PATCH, DELETE) that a page on another website started is refused (judged by the browser's `Origin` / `Sec-Fetch-Site`), so a site you visit cannot create or delete projects through your browser. `X-Forwarded-For` / `X-Forwarded-Proto` are applied only from `ORS_TRUSTED_PROXIES`. Health checks (`/api/health/live`, `/api/health/ready`) answer without signing in and reveal nothing about projects. **Settings & privacy → Who can use this app** shows the mode, and signs out.
+
+**Language-model limits.** With a model configured, every call counts against the installation (`ORS_LLM_MAX_PER_MINUTE`, 20; `ORS_LLM_MAX_PER_DAY`, 500) and the person making the request (`ORS_LLM_MAX_PER_PERSON_MINUTE`, 10; the session, proxy user or address). A call over a limit is not made: the offline assistant answers and the page says why. 0 turns a limit off.
 
 ## Safety, privacy and execution
 
@@ -199,7 +215,7 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 - Only Python reproductions are generated; Stata/R scripts can be read as evidence but not executed.
 - Supported reproduction models: OLS / linear probability, logit, group summaries. No fixed-effects panel estimators, IV, DiD or survey-design variance estimation yet.
 - The offline assistant answers by locating passages and explaining recognized methods; it does not write free-form prose. A language model improves explanations but is optional.
-- No user accounts or sharing: this is a single-user local application.
+- No user accounts or sharing: one shared password (or a sign-in proxy) protects an installation, and everyone who signs in sees every project.
 - Possible next steps: authors'-code output parsing for automatic comparison, more estimators, OCR, multi-sheet Excel, guide-to-plan linking for whole-paper reproduction as a sequence of runs.
 
 ---
@@ -211,9 +227,10 @@ backend/
   app/
     main.py, config.py, db.py, models.py, storage.py
     serve.py            production server (python -m app.serve) · web.py (security headers) · healthcheck.py
+    access.py           who may use the app (this computer / password / sign-in proxy) · ratelimit.py
     schema.py           upgrades the database on start (Alembic) · migrations/ (env.py, versions/0001_baseline.py …)
     routers/            projects (workspace, files, report) · papers · datasets · runs (plans, runs, compare,
-                        variants, exports) · notes
+                        variants, exports) · notes · auth (sign-in page, sign in/out, status)
     services/
       execution/        sandbox.py (backends + policy) · runner.py (run lifecycle) · codegen.py (safe codegen helpers)
                         · selfcheck.py (the isolation check in Settings & privacy)
@@ -222,7 +239,7 @@ backend/
       compare.py        run-vs-run diff of plan settings and values
       variants.py       decision variants (sensitivity runs) and their effects
       report.py         project report (sections → printable page and Markdown)
-      llm/              base (interface) · anthropic_provider · selection
+      llm/              base (interface) · anthropic_provider · selection · limits (call budgets)
       plans.py, exports.py, common.py
     worker_scripts/     sandboxed profiling, PDF extraction and isolation-probe scripts
     samples/            seed.py + assets (fictional paper, simulated data, codebook, script)

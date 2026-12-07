@@ -26,5 +26,6 @@ def client():
 
     from app.main import app
 
-    with TestClient(app) as c:
+    # A browser on this computer: the app answers only local requests unless it has a password (app/access.py).
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as c:
         yield c

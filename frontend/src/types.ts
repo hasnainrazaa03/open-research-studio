@@ -238,6 +238,17 @@ export interface ProviderInfo {
   ready: boolean;
   note: string;
   data_sent: string;
+  /** Language-model call limits (0 = no limit); only with a real model. */
+  limits?: { per_minute: number; per_person_minute: number; per_day: number };
+}
+
+/** How this installation is protected (GET /api/auth/status). */
+export interface AuthStatus {
+  mode: "local" | "password" | "proxy";
+  signed_in: boolean;
+  user: string | null;
+  password_source: "env" | "file" | "generated" | null;
+  session_days: number | null;
 }
 
 export interface Health {

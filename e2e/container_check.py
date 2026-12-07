@@ -15,13 +15,16 @@ import time
 import urllib.error
 import urllib.request
 
+import signin  # e2e/signin.py
+
 B = os.environ.get("ORS_BASE", "http://127.0.0.1:8790").rstrip("/")
+COOKIE: str | None = None
 
 
 def call(method: str, path: str, body: dict | None = None, timeout: float = 120):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(B + path, method=method, data=data,
-                                 headers={"Content-Type": "application/json"} if data else {})
+                                 headers=({"Content-Type": "application/json"} if data else {}) | signin.headers(COOKIE))
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, dict(r.headers), r.read()
 
@@ -57,6 +60,23 @@ def main() -> None:
 
     print(f"Container check against {B}")
     wait("server answers", lambda: (call("GET", "/api/health/live")[0] == 200, "starting"), 120, 1)
+
+    # The container listens beyond loopback, so it must require signing in (a password is generated if none is set).
+    global COOKIE
+    try:
+        call("GET", "/api/workspace")
+        expect(False, "the API refuses requests that have not signed in")
+    except urllib.error.HTTPError as exc:
+        expect(exc.code == 401, f"the API refuses requests that have not signed in ({exc.code})")
+    try:
+        call("POST", "/api/auth/login", {"password": "not-the-password"})
+        expect(False, "a wrong password is refused")
+    except urllib.error.HTTPError as exc:
+        expect(exc.code == 401, f"a wrong password is refused ({exc.code})")
+    COOKIE = signin.session_cookie(B)
+    expect(COOKIE is not None, "signing in with the password works")
+    status = get("/api/auth/status")
+    expect(status["mode"] == "password" and status["signed_in"], f"signed in ({status})")
     wait("Docker isolation ready", lambda: (lambda d: (d["available"], f"{d['state']}: {d['reason'][:120]}"))(
         get("/api/health")["sandbox"]["docker"]), 1200, 5)
 

@@ -15,14 +15,18 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import signin  # e2e/signin.py: signs in first when ORS_E2E_PASSWORD is set
+
 B = os.environ.get("ORS_BASE", "http://127.0.0.1:8765")
+COOKIE = signin.session_cookie(B)
 AXE = Path(__file__).resolve().parents[1] / "frontend" / "node_modules" / "axe-core" / "axe.min.js"
 
 
 def wait_for_samples() -> dict:
     for _ in range(90):
         try:
-            ws = json.load(urllib.request.urlopen(B + "/api/workspace"))
+            ws = json.load(urllib.request.urlopen(urllib.request.Request(B + "/api/workspace",
+                                                                         headers=signin.headers(COOKIE))))
             if (len([p for p in ws["projects"] if p["is_sample"]]) >= 2 and ws["runs"]
                     and all(r["status"] not in ("queued", "running") for r in ws["runs"])):
                 return ws
@@ -35,7 +39,8 @@ def wait_for_samples() -> dict:
 
 def api(method: str, path: str, body: dict | None = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
-    r = urllib.request.Request(B + path, method=method, data=data, headers={"Content-Type": "application/json"} if data else {})
+    r = urllib.request.Request(B + path, method=method, data=data,
+                               headers=({"Content-Type": "application/json"} if data else {}) | signin.headers(COOKIE))
     return json.load(urllib.request.urlopen(r))
 
 
@@ -87,7 +92,9 @@ def _check(ws: dict) -> int:
     with sync_playwright() as pw:
         br = pw.chromium.launch(channel="chrome", headless=True)
         for device, viewport in (("desktop", {"width": 1400, "height": 900}), ("phone", {"width": 390, "height": 844})):
-            ctx = br.new_context(viewport=viewport)
+            # bypass_csp: axe-core is injected as a script, which the app's Content-Security-Policy rightly blocks.
+            ctx = br.new_context(viewport=viewport, bypass_csp=True)
+            signin.add_to(ctx, B, COOKIE)
             for name, url, action in pages:
                 pg = ctx.new_page()
                 pg.goto(B + url)

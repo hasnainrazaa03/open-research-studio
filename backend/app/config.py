@@ -82,7 +82,23 @@ class Settings:
     host: str = field(default_factory=lambda: os.environ.get("ORS_HOST", "127.0.0.1").strip())
     port: int = field(default_factory=lambda: _int("ORS_PORT", 8000))
     # Reverse proxies whose X-Forwarded-For / X-Forwarded-Proto headers are believed (comma-separated IPs or CIDRs).
-    trusted_proxies: str = field(default_factory=lambda: os.environ.get("ORS_TRUSTED_PROXIES", "127.0.0.1").strip())
+    trusted_proxies: str = field(default_factory=lambda: os.environ.get("ORS_TRUSTED_PROXIES", "127.0.0.1,::1").strip())
+
+    # Access protection (app/access.py, README → "Access protection").
+    password: str = field(default_factory=lambda: os.environ.get("ORS_PASSWORD", ""))
+    password_file: str = field(default_factory=lambda: os.environ.get("ORS_PASSWORD_FILE", "").strip())
+    # Header in which a trusted reverse proxy names the signed-in person (e.g. X-Forwarded-User, Remote-User).
+    auth_proxy_header: str = field(default_factory=lambda: os.environ.get("ORS_AUTH_PROXY_HEADER", "").strip())
+    secret_key: str = field(default_factory=lambda: os.environ.get("ORS_SECRET_KEY", ""))
+    session_days: int = field(default_factory=lambda: _int("ORS_SESSION_DAYS", 14))
+    # Extra host names the app answers to when it needs no password (it always answers to localhost / 127.0.0.1).
+    allowed_hosts: tuple[str, ...] = field(default_factory=lambda: tuple(
+        h.strip().lower() for h in os.environ.get("ORS_ALLOWED_HOSTS", "").split(",") if h.strip()))
+
+    # Language-model call limits (0 = no limit). Beyond them the offline assistant answers, and says why.
+    llm_max_per_minute: int = field(default_factory=lambda: _int("ORS_LLM_MAX_PER_MINUTE", 20))
+    llm_max_per_person_minute: int = field(default_factory=lambda: _int("ORS_LLM_MAX_PER_PERSON_MINUTE", 10))
+    llm_max_per_day: int = field(default_factory=lambda: _int("ORS_LLM_MAX_PER_DAY", 500))
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             o.strip()

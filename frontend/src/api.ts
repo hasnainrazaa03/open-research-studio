@@ -45,6 +45,10 @@ async function handle<T>(res: Response): Promise<T> {
   } catch {
     /* non-JSON error body */
   }
+  // Signed out (password protection, app/access.py): go to the sign-in page, then come back here.
+  if (res.status === 401 && data.code === "auth_required" && typeof window !== "undefined") {
+    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }
   if (res.status === 0 || res.status >= 502) hint ||= "The app's server may have stopped. Check the terminal it was started from (or run make dev in the project folder), then try again.";
   throw new ApiError(res.status, message, hint, errors, data);
 }

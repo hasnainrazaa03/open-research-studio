@@ -175,8 +175,8 @@ def test_production_server_settings(monkeypatch):
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw, app=app))
     serve.main()
     assert seen["app"] == "app.main:app" and seen["workers"] == 1 and "reload" not in seen
-    assert seen["server_header"] is False and seen["proxy_headers"] is True
-    assert seen["forwarded_allow_ips"] == settings.trusted_proxies
+    assert seen["server_header"] is False
+    assert seen["proxy_headers"] is False  # forwarded headers are applied by app/access.py, from trusted proxies only
 
 
 def test_image_build_context_leaves_out_data_and_secrets():
