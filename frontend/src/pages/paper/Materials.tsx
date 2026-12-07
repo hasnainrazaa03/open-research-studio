@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../../api";
 import { Icon } from "../../components/Icon";
-import { Callout, ConfirmDialog, Dropzone, ErrorBox, fmtBytes, fmtDate, Spinner } from "../../components/ui";
+import { Callout, ConfirmDialog, Dropzone, ErrorBox, fmtBytes, fmtDate, Spinner, UploadProgress } from "../../components/ui";
 import { useAsyncAction } from "../../hooks";
 import type { FileRec, PaperState } from "../../types";
 
@@ -18,6 +18,7 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
   const [link, setLink] = useState("");
   const [toDelete, setToDelete] = useState<FileRec | null>(null);
   const up = useAsyncAction();
+  const [uploading, setUploading] = useState<{ name: string; fraction: number; index: number; total: number } | null>(null);
   const del = useAsyncAction();
   const r = ROLES.find((x) => x.key === role)!;
   const byRole = (k: string) => state.files.filter((f) => f.role === k);
@@ -67,11 +68,18 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
           </div>
           <Dropzone accept={r.accept} multiple={role !== "paper"} title={up.busy ? "Uploading…" : `Drop ${r.label.toLowerCase()} file${role !== "paper" ? "s" : ""} here`} help={r.help} disabled={up.busy}
             onFiles={(files) => up.run(async () => {
-              for (const f of files) await api.upload(state.project.id, role, f, false);
+              try {
+                for (let i = 0; i < files.length; i++) {
+                  const f = files[i];
+                  setUploading({ name: f.name, fraction: 0, index: i, total: files.length });
+                  await api.upload(state.project.id, role, f, false, (fraction) => setUploading({ name: f.name, fraction, index: i, total: files.length }));
+                }
+              } finally { setUploading(null); }
               await api.post(`/api/projects/${state.project.id}/process`);
               await reload();
             })} />
-          {up.busy && <div className="row small"><Spinner />Uploading and re-processing…</div>}
+          {uploading && <UploadProgress name={uploading.name} fraction={uploading.fraction} index={uploading.index} total={uploading.total} />}
+          {up.busy && !uploading && <div className="row small"><Spinner />Re-processing the paper…</div>}
           <ErrorBox error={up.error} />
           <form className="row" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void up.run(async () => { await api.post(`/api/projects/${state.project.id}/links`, { url: link.trim() }); setLink(""); await reload(); }); }}>
             <input className="input" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://github.com/… (reference only)" />

@@ -77,6 +77,7 @@ def _candidates(db: Session, plan: Plan) -> list[Plan]:
     from .compare import plan_diff
 
     target = plan.data.get("target", {}).get("id")
+    data_id = ((plan.data.get("materials") or {}).get("data") or {}).get("file_id")  # variants share one data file
     plans = db.scalars(select(Plan).where(Plan.project_id == plan.project_id, Plan.kind == "reproduction")
                        .order_by(Plan.created_at)).all()
     out = []
@@ -85,6 +86,7 @@ def _candidates(db: Session, plan: Plan) -> list[Plan]:
             out.append(p)
         elif (p.status == "approved" and p.data.get("approach") != "authors_code"
               and p.data.get("target", {}).get("id") == target
+              and ((p.data.get("materials") or {}).get("data") or {}).get("file_id") == data_id
               and all(r["path"].startswith("decision.") for r in plan_diff(plan.data, p.data))):
             out.append(p)
     return out

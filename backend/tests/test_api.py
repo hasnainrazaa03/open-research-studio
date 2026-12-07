@@ -274,3 +274,31 @@ def test_project_notes(client, assets):
     assert client.delete(f"/api/projects/{p['id']}").status_code == 200
     assert client.patch(f"/api/notes/{a['id']}", json={"body": "gone"}).status_code == 404   # deleted with the project
     client.delete(f"/api/projects/{other['id']}")
+
+
+def test_new_data_version_flags_and_updates_plans(client, assets):
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Versions"}).json()
+    src = (assets / "district_indicators.csv").read_bytes()
+    client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", src)})
+    _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None)
+    plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "How do graduation rates differ by locale?"}).json()["plan"]
+    client.post(f"/api/plans/{plan['id']}/approve")
+    assert not any("was made for" in w for w in client.get(f"/api/plans/{plan['id']}").json()["warnings"])
+
+    # Replace the file: same name, fewer rows -> version 2, re-profiled
+    smaller = b"\n".join(src.split(b"\n")[:1500]) + b"\n"
+    v2 = client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", smaller)}).json()
+    assert v2["version"] == 2
+    st = _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None and s["profile"]["file_id"] == v2["id"]
+               and (s["project"]["state"].get("processing") or {}).get("status") == "done")
+    assert st["data_file"]["version"] == 2
+    view = client.get(f"/api/plans/{plan['id']}").json()
+    assert any("version 1" in w and "version 2" in w for w in view["warnings"])
+    # Runs of the old plan still use the file it names (reproducible), and the plan can move to the new version
+    run = client.post(f"/api/plans/{plan['id']}/run").json()
+    run = _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"})
+    assert run["inputs"][0]["version"] == 1
+    new = client.post(f"/api/plans/{plan['id']}/use-latest-data").json()
+    assert new["id"] != plan["id"] and new["status"] == "draft" and new["data"]["data"]["file_id"] == v2["id"]
+    assert not any("was made for" in w for w in new["warnings"])
+    client.delete(f"/api/projects/{p['id']}")

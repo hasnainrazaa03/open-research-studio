@@ -210,3 +210,14 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
     </div>
   );
 }
+
+/** Upload progress for one file: name, percentage and a bar. */
+export function UploadProgress({ name, fraction, index, total }: { name: string; fraction: number; index?: number; total?: number }) {
+  const pct = Math.round(Math.min(1, Math.max(0, fraction)) * 100);
+  return (
+    <div className="upload-progress" role="status" aria-live="polite">
+      <div className="row between small"><span className="ellipsis">Uploading {name}{total && total > 1 ? ` (${(index ?? 0) + 1} of ${total})` : ""}</span><span className="num">{pct < 100 ? `${pct}%` : "Processing…"}</span></div>
+      <div className="upload-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+}

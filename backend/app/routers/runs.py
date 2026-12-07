@@ -74,6 +74,17 @@ def run_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     return run.to_dict(full=False)
 
 
+@router.post("/plans/{plan_id}/use-latest-data")
+def plan_use_latest_data(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    """Point a plan at the project's current data file (a new draft version when the plan was approved)."""
+    try:
+        new = plan_service.use_latest_data(db, _plan(db, plan_id))
+    except plan_service.PlanError as exc:
+        raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+    db.commit()
+    return plan_service.plan_view(db, new)
+
+
 @router.get("/plans/{plan_id}/variants")
 def get_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
     """The decision variants of a reproduction plan: which were run, how each compared, and which could still run."""

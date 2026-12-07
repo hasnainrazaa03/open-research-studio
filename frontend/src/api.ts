@@ -61,12 +61,25 @@ export const api = {
   put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
   patch: <T,>(path: string, body: unknown) => request<T>("PATCH", path, body),
   del: <T,>(path: string) => request<T>("DELETE", path),
-  upload: <T,>(projectId: string, role: string, file: File, process = true) => {
+  /** Upload one file. Uses XMLHttpRequest so the caller can show real progress (fetch cannot report it). */
+  upload: <T,>(projectId: string, role: string, file: File, process = true, onProgress?: (fraction: number) => void) => {
     const fd = new FormData();
     fd.append("role", role);
     fd.append("process", String(process));
     fd.append("file", file);
-    return request<T>("POST", `/api/projects/${projectId}/files`, fd);
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/projects/${projectId}/files`);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+      xhr.onload = () => {
+        onProgress?.(1);
+        const res = new Response(xhr.responseText, { status: xhr.status, headers: { "content-type": xhr.getResponseHeader("content-type") ?? "" } });
+        handle<T>(res).then(resolve, reject);
+      };
+      xhr.onerror = () => reject(new ApiError(0, "Cannot reach the server.", "Check that the backend is running (make dev), then retry."));
+      xhr.onabort = () => reject(new ApiError(0, "The upload was cancelled."));
+      xhr.send(fd);
+    });
   },
 };
 

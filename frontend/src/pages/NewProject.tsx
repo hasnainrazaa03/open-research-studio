@@ -4,7 +4,7 @@ import { api, ApiError } from "../api";
 import { useAppName, useCrumbs, useProjects } from "../context";
 import { OFFERINGS } from "../brand";
 import { Icon } from "../components/Icon";
-import { Callout, Dropzone, ErrorBox, fmtBytes, Spinner } from "../components/ui";
+import { Callout, Dropzone, ErrorBox, fmtBytes, Spinner, UploadProgress } from "../components/ui";
 import { useDocumentTitle, useHealth } from "../hooks";
 import type { Kind, Project } from "../types";
 
@@ -34,6 +34,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
+  const [upload, setUpload] = useState<{ name: string; fraction: number; index: number; total: number } | null>(null);
   const [error, setError] = useState<ApiError>();
   const limit = health?.limits.max_upload_mb ?? 50;
 
@@ -56,8 +57,11 @@ export default function NewProject({ kind }: { kind: Kind }) {
       // Upload everything first, then trigger processing once.
       for (let i = 0; i < files.length; i++) {
         setProgress(`Uploading ${files[i].file.name} (${i + 1} of ${files.length})…`);
-        await api.upload(project.id, files[i].role, files[i].file, false);
+        const name = files[i].file.name;
+        setUpload({ name, fraction: 0, index: i, total: files.length });
+        await api.upload(project.id, files[i].role, files[i].file, false, (fraction) => setUpload({ name, fraction, index: i, total: files.length }));
       }
+      setUpload(null);
       if (link.trim()) await api.post(`/api/projects/${project.id}/links`, { url: link.trim(), label: "Repository" });
       setProgress("Starting analysis…");
       await api.post(`/api/projects/${project.id}/process`);
@@ -73,6 +77,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
     } finally {
       setBusy(false);
       setProgress("");
+      setUpload(null);
     }
   }
 
@@ -135,6 +140,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
           <Callout tone="neutral" icon="lock">
             <span className="small">Files are stored locally on this machine{health?.provider.name !== "mock" ? "; text excerpts are sent to the configured language model when you use assistant features" : " and processed offline"}. They are never used to train models. You can delete the project and its files at any time.</span>
           </Callout>
+          {upload && <UploadProgress name={upload.name} fraction={upload.fraction} index={upload.index} total={upload.total} />}
           <ErrorBox error={error} />
         </div>
         <div className="approve-bar">

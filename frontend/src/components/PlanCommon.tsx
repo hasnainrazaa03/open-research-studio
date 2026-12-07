@@ -80,3 +80,27 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
     </div>
   );
 }
+
+/** Shown on a plan made for an older data file than the project's current one. */
+export function NewDataBanner({ plan, planFile, current, onChanged }: {
+  plan: PlanRec; planFile?: { file_id?: string; name?: string; version?: number } | null;
+  current?: { file_id?: string; name?: string; version?: number } | null; onChanged: (p: PlanRec) => void;
+}) {
+  const act = useAsyncAction();
+  if (!planFile?.file_id || !current?.file_id || planFile.file_id === current.file_id) return null;
+  return (
+    <div className="callout warn" style={{ marginTop: 10 }}>
+      <Icon name="alert" className="ic" />
+      <div className="grow">
+        <strong>Made for an earlier data file</strong>
+        <div className="small">This plan uses {planFile.name} (version {planFile.version ?? "?"}); the project's current data is {current.name} (version {current.version ?? "?"}). Runs of this plan keep using the file it names, so its results stay reproducible.</div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <button className="btn sm" disabled={act.busy} onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-latest-data`)))}>
+            {act.busy && <Spinner />}Use the new data version{plan.status === "approved" ? " (new draft)" : ""}
+          </button>
+        </div>
+        <ErrorBox error={act.error} />
+      </div>
+    </div>
+  );
+}

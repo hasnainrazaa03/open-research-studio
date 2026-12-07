@@ -4,7 +4,7 @@ import { api } from "../../api";
 import { EvidenceBadge, SourceChip, Sources } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { locatedMessage, PagePane, type Located, type PageFocus } from "../../components/PagePane";
-import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
+import { CodePreview, NewDataBanner, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
 import { Callout, ErrorBox, Loading, Spinner } from "../../components/ui";
 import { useAsyncAction, useHealth, useResource } from "../../hooks";
@@ -110,6 +110,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
             <dt>Data</dt><dd>{data.materials?.data ? <>{data.materials.data.name} <span className="tiny subtle mono">sha256 {data.materials.data.sha256?.slice(0, 12)}…</span></> : <span className="badge bad">No dataset attached</span>}</dd>
             <dt>Code</dt><dd>{data.materials?.code?.length ? data.materials.code.map((c: any) => c.name).join(", ") : <span className="subtle">none supplied</span>}</dd>
           </dl>
+          <NewDataBanner plan={plan} planFile={data.materials?.data} current={state.materials.data} onChanged={(p) => { setPlan(p); onChanged(p); }} />
           {!!data.blockers?.length && <div style={{ marginTop: 10 }}><Callout tone="bad" title="Blocked">{data.blockers.join(" ")}</Callout></div>}
           {!!data.notes?.length && <div style={{ marginTop: 10 }}><Callout tone="info">{data.notes.join(" ")}</Callout></div>}
         </div>

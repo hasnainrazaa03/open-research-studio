@@ -4,6 +4,7 @@ import { EvidenceBadge } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
 import { Callout } from "../../components/ui";
+import { NewDataBanner } from "../../components/PlanCommon";
 import type { DatasetState, PlanRec, RunLite } from "../../types";
 
 type Cols = DatasetState["profile"] extends infer P ? P extends { columns: infer C } ? C : never : never;
@@ -85,6 +86,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
       <div className="plan-section">
         <div className="row between wrap"><div><div className="kicker">Analysis plan</div><h2 style={{ marginTop: 2 }}>{data.question}</h2></div><PlanStatus plan={plan} /></div>
         {data.reframed_question && <Callout tone="warn" title="Reframed as an associational question">{data.reframed_question}</Callout>}
+        <NewDataBanner plan={plan} planFile={data.data} current={state.data_file} onChanged={onChanged} />
       </div>
 
       <div className="plan-section stack">

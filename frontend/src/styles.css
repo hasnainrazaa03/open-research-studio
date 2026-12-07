@@ -837,3 +837,9 @@ ol.clean.variant-list li { padding-left: 4px; }
 .note-actions { justify-content: flex-end; margin-top: 6px; }
 .note-about { flex: 1 1 260px; min-width: 0; }
 .note-about .select { height: 30px; width: 100%; max-width: 460px; min-width: 0; }
+
+/* upload progress */
+.upload-progress { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.upload-bar { height: 6px; border-radius: 999px; background: var(--sunken); overflow: hidden; }
+.upload-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .2s ease; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

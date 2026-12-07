@@ -1,11 +1,13 @@
 """Shared plan lifecycle (draft -> approved -> run) for both offerings."""
 from __future__ import annotations
 
+import copy
+
 from sqlalchemy.orm import Session
 
 from ..models import Plan, Project, Run, StoredFile, utcnow
 from ..storage import read_text
-from .common import latest_artifact
+from .common import file_ref, latest_artifact, latest_file
 from .datasets import codegen as ds_codegen
 from .datasets.interpret import interpret
 from .datasets.overrides import column_overrides, effective_profile
@@ -32,14 +34,44 @@ def _profile(db: Session, project_id: str) -> dict | None:
     return a.data
 
 
+def plan_data_ref(plan: Plan) -> dict | None:
+    return (plan.data.get("data") if plan.kind == "analysis" else (plan.data.get("materials") or {}).get("data")) or None
+
+
+def data_version_warning(db: Session, plan: Plan) -> str | None:
+    """A plan made for an older data file than the project's current one (runs keep using the file it names)."""
+    ref = plan_data_ref(plan)
+    latest = latest_file(db, plan.project_id, "data")
+    if not ref or latest is None or ref.get("file_id") == latest.id:
+        return None
+    return (f"This plan was made for {ref.get('name')} (version {ref.get('version', '?')}); the project's current data "
+            f"is {latest.original_name} (version {latest.version}). Runs of this plan keep using the file it names. "
+            "Use the new data version to review the plan against it.")
+
+
+def use_latest_data(db: Session, plan: Plan) -> Plan:
+    """A new draft of the plan that points at the project's current data file, for review and approval."""
+    latest = latest_file(db, plan.project_id, "data")
+    if latest is None:
+        raise PlanError("The project has no data file.")
+    data = copy.deepcopy(plan.data)
+    if plan.kind == "analysis":
+        data["data"] = file_ref(latest)
+    else:
+        data.setdefault("materials", {})["data"] = file_ref(latest)
+    return update_plan(db, plan, data)
+
+
 def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
     profile = _profile(db, plan.project_id)
+    stale = data_version_warning(db, plan)
     if plan.kind == "analysis":
         if profile is None:
             return ["The dataset has not been profiled yet."], []
-        return ds_validate(plan.data, profile)
+        errors, warnings = ds_validate(plan.data, profile)
+        return errors, ([stale] if stale else []) + warnings
     errors = reproduction.validate_plan(plan.data, profile)
-    warnings = []
+    warnings = [stale] if stale else []
     if plan.data.get("approach") == "authors_code":
         sel = select_backend("uploaded")
         if sel.backend is None:
