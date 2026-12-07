@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Artifact, Note, Plan, Project, Run, iso, utcnow
-from .common import latest_artifact, latest_file
+from .common import current_profile, latest_artifact, latest_file
 from .papers.coverage import coverage
 
 EVIDENCE = {"stated": "stated in the paper", "supplement": "from supplementary material", "inferred": "inferred",
@@ -234,7 +234,7 @@ def _lineage_root(plan: Plan, plans: dict[str, Plan]) -> str:
 def dataset_report(db: Session, project: Project) -> dict:
     from .datasets.overrides import column_overrides, effective_profile
 
-    prof = latest_artifact(db, project.id, "data_profile")
+    prof = current_profile(db, project.id)
     if prof is None:
         status = _processing_note(project, "dataset") or "No dataset has been profiled yet. Upload a data file to begin."
         sections = [{"id": "summary", "title": "Summary", "blocks": [{"type": "callout", "tone": "warn", "text": status}]}]

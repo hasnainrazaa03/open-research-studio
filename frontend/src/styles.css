@@ -846,3 +846,7 @@ ol.clean.variant-list li { padding-left: 4px; }
 .upload-bar { height: 6px; border-radius: 999px; background: var(--sunken); overflow: hidden; }
 .upload-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .2s ease; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.upload-progress { min-width: 0; }
+.upload-progress .row > .ellipsis { flex: 1 1 auto; }
+.modal { overflow-wrap: anywhere; }
+.page-meta > span { min-width: 0; overflow-wrap: anywhere; }

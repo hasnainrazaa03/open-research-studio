@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Note, Plan, Project, Run
 from ..services import plans as plan_service
+from ..services.common import file_ref, latest_file
 from ..services import variants
 from ..services.compare import comparable, compare_runs
 from ..services.exports import notebook, run_bundle, run_summary, script_name
@@ -139,7 +140,8 @@ def compare(a: str, b: str, db: Session = Depends(get_db)) -> dict:
 def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     r = _run(db, run_id)
     p = db.get(Project, r.project_id)
-    return {**r.to_dict(full=True), "project": p.to_dict() if p else None}
+    return {**r.to_dict(full=True), "project": p.to_dict() if p else None,
+            "current_data": file_ref(latest_file(db, r.project_id, "data"))}
 
 
 @router.get("/runs/{run_id}/export/{fmt}")

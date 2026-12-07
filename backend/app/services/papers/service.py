@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ...config import settings
 from ...db import session_scope
 from ...models import Note, Plan, Project, Run, StoredFile
-from ..common import (file_ref, files_by_role, latest_artifact, latest_file, save_artifact, set_processing,
+from ..common import (file_ref, current_profile, files_by_role, latest_artifact, latest_file, save_artifact, set_processing,
                       set_state)
 from ..execution.runner import run_system_script
 from ..llm import provider_info
@@ -100,7 +100,7 @@ def paper_state(db: Session, project: Project) -> dict:
     wt = latest_artifact(db, pid, "paper_walkthrough")
     guide = latest_artifact(db, pid, "paper_guide")
     targets = latest_artifact(db, pid, "paper_targets")
-    profile = latest_artifact(db, pid, "data_profile")
+    profile = current_profile(db, pid)
     plans = list(db.scalars(select(Plan).where(Plan.project_id == pid).order_by(Plan.created_at.desc())))
     runs = list(db.scalars(select(Run).where(Run.project_id == pid).order_by(Run.created_at.desc())))
     document = None

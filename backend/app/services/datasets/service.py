@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ...config import settings
 from ...db import session_scope
 from ...models import Artifact, Note, Plan, Project, Run, StoredFile
-from ..common import file_ref, latest_artifact, latest_file, save_artifact, set_processing
+from ..common import current_profile, file_ref, latest_artifact, latest_file, save_artifact, set_processing
 from ..execution.runner import run_system_script
 from ..llm import provider_info
 from .methods import method_catalog
@@ -40,7 +40,7 @@ def dataset_state(db: Session, project: Project) -> dict:
     pid = project.id
     files = list(db.scalars(select(StoredFile).where(StoredFile.project_id == pid)
                             .order_by(StoredFile.created_at.desc())))
-    prof = latest_artifact(db, pid, "data_profile")
+    prof = current_profile(db, pid)
     assessments = list(db.scalars(select(Artifact).where(Artifact.project_id == pid,
                                                          Artifact.kind == "assessment")
                                   .order_by(Artifact.version.desc()).limit(20)))

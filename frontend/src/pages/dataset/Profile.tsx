@@ -105,6 +105,13 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
           <div className="s">{o.structure.type === "panel" ? `${o.structure.unit_column} × ${o.structure.time_column}` : o.structure.time_column ? `time column: ${o.structure.time_column}` : "one row per unit (assumed)"}</div></div>
       </div>
 
+      {!!profile.ignored_overrides?.length && (
+        <Callout tone="warn" title="Some of your type corrections were not applied to this version of the file">
+          <ul className="clean small">{profile.ignored_overrides.map((o) => (
+            <li key={o.column}><strong>{o.column}</strong> → {o.kind}: {o.reason}
+              {editing && <> <button className="linklike" onClick={() => void api.put(`/api/datasets/${editing.projectId}/column-types`, { column: o.column, kind: null }).then(editing.onChanged)}>Remove this correction</button></>}</li>))}</ul>
+        </Callout>
+      )}
       <div className="card">
         <div className="card-head"><h3>Data-quality checks</h3><span className="small subtle">{profile.warnings.length} finding{profile.warnings.length === 1 ? "" : "s"}</span></div>
         <div className="card-body" style={{ paddingTop: 4, paddingBottom: 4 }}>

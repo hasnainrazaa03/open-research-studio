@@ -18,6 +18,7 @@ function ColumnSelect({ label, value, onChange, columns, kinds, allowEmpty }: {
       <label>{label}</label>
       <select className="select" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
         {(allowEmpty || !value) && <option value="">{allowEmpty ? "None" : "Choose…"}</option>}
+        {value && !columns.some((c) => c.name === value) && <option value={value}>{value} (not in this data version)</option>}
         {opts.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.kind}{c.pct_missing ? `, ${c.pct_missing}% missing` : ""})</option>)}
       </select>
     </div>
@@ -50,7 +51,8 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
   const [data, setData] = useState<any>(structuredClone(initial.data));
   const [dirty, setDirty] = useState(false);
   useEffect(() => { setPlan(initial); setData(structuredClone(initial.data)); setDirty(false); }, [initial]);
-  const columns = state.profile!.columns;
+  // Choices come from the data version this plan names (an older plan keeps its own columns after a replacement).
+  const columns: Cols = plan.columns?.length ? plan.columns : state.profile!.columns;
   const change = (fn: (d: any) => void) => { const d = structuredClone(data); fn(d); setData(d); setDirty(true); };
   const v = data.variables ?? {};
   const o = data.options ?? {};
@@ -86,6 +88,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
       <div className="plan-section">
         <div className="row between wrap"><div><div className="kicker">Analysis plan</div><h2 style={{ marginTop: 2 }}>{data.question}</h2></div><PlanStatus plan={plan} /></div>
         {data.reframed_question && <Callout tone="warn" title="Reframed as an associational question">{data.reframed_question}</Callout>}
+        <div className="small subtle" style={{ marginTop: 6 }}><Icon name="table" size={12} /> Runs on {data.data?.name} (version {data.data?.version ?? "?"})</div>
         <NewDataBanner plan={plan} planFile={data.data} current={state.data_file} onChanged={onChanged} />
       </div>
 

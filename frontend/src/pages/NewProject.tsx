@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAppName, useCrumbs, useProjects } from "../context";
 import { OFFERINGS } from "../brand";
@@ -36,6 +36,8 @@ export default function NewProject({ kind }: { kind: Kind }) {
   const [progress, setProgress] = useState("");
   const [upload, setUpload] = useState<{ name: string; fraction: number; index: number; total: number } | null>(null);
   const [error, setError] = useState<ApiError>();
+  // A project created by an attempt whose upload failed is reused on the next attempt (no empty duplicates).
+  const [created, setCreated] = useState<Project | null>(null);
   const limit = health?.limits.max_upload_mb ?? 50;
 
   const add = (list: File[]) => {
@@ -53,7 +55,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
     setError(undefined);
     let project: Project | undefined;
     try {
-      project = await api.post<Project>("/api/projects", { kind, title });
+      project = created ?? await api.post<Project>("/api/projects", { kind, title });
       // Upload everything first, then trigger processing once.
       for (let i = 0; i < files.length; i++) {
         setProgress(`Uploading ${files[i].file.name} (${i + 1} of ${files.length})…`);
@@ -72,7 +74,10 @@ export default function NewProject({ kind }: { kind: Kind }) {
       if (project) {
         // Keep the project so the user can fix the upload from the project page.
         reload();
-        setError(new ApiError(400, (e as ApiError).message, ((e as ApiError).hint ? (e as ApiError).hint + " " : "") + "The project was created; you can add files from its Materials tab."));
+        setCreated(project);
+        setError(new ApiError(400, (e as ApiError).message, ((e as ApiError).hint ? (e as ApiError).hint + " " : "")
+          + (kind === "paper" ? "The project was created; fix the file and press Create again, or add files from its Materials tab."
+            : "The project was created; choose a corrected file and press Create again, or open the project and upload it there.")));
       }
     } finally {
       setBusy(false);
@@ -142,6 +147,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
           </Callout>
           {upload && <UploadProgress name={upload.name} fraction={upload.fraction} index={upload.index} total={upload.total} />}
           <ErrorBox error={error} />
+          {created && error && <div className="small"><Link to={`/${kind === "paper" ? "papers" : "datasets"}/${created.id}`}>Open the project that was created</Link></div>}
         </div>
         <div className="approve-bar">
           <span className="small muted">{progress || (hasMain ? "Ready." : kind === "paper" ? "Add the paper PDF to continue." : "Add a data file to continue.")}</span>

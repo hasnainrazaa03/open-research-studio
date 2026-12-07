@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Plan
-from ..services.common import file_ref, latest_artifact, latest_file, save_artifact, set_state
+from ..services.common import current_profile, file_ref, latest_artifact, latest_file, save_artifact, set_state
 from ..services.datasets.overrides import check_override, column_overrides, effective_profile
 from ..services.datasets.questions import assess
 from ..services.datasets.service import dataset_state
@@ -36,7 +36,7 @@ class AssessIn(BaseModel):
 @router.post("/{project_id}/assess")
 def assess_question(project_id: str, body: AssessIn, db: Session = Depends(get_db)) -> dict:
     project = _dataset(db, project_id)
-    prof = latest_artifact(db, project_id, "data_profile")
+    prof = current_profile(db, project_id)
     if prof is None:
         raise HTTPException(409, "The dataset has not been profiled yet.")
     data = latest_file(db, project_id, "data")
@@ -66,14 +66,21 @@ class ColumnTypeIn(BaseModel):
 def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(get_db)) -> dict:
     """Correct (or reset) the inferred type of one column. Approved plans keep the types they were approved with."""
     project = _dataset(db, project_id)
-    prof = latest_artifact(db, project_id, "data_profile")
+    prof = current_profile(db, project_id)
     if prof is None:
         raise HTTPException(409, "The dataset has not been profiled yet.")
+    overrides = column_overrides(project)
+    in_data = any(c["name"] == body.column for c in prof.data["columns"])
+    if body.kind is None and not in_data and body.column in overrides:
+        # A correction left over from an earlier data version whose column is gone: allow removing it.
+        overrides.pop(body.column, None)
+        db.close()
+        set_state(project_id, column_overrides=overrides)
+        return {"column_overrides": overrides}
     err = check_override(prof.data, body.column, body.kind)
     if err:
         raise HTTPException(400, err)
     inferred = next(c["kind"] for c in prof.data["columns"] if c["name"] == body.column)
-    overrides = column_overrides(project)
     if body.kind is None or body.kind == inferred:
         overrides.pop(body.column, None)
     else:

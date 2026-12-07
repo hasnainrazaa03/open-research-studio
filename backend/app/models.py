@@ -212,6 +212,8 @@ class Run(Base):
             "plan_version": ((self.plan_snapshot or {}).get("_plan") or {}).get("version"),
             "target_id": ((self.plan_snapshot or {}).get("target") or {}).get("id"),
             "target_label": ((self.plan_snapshot or {}).get("target") or {}).get("label"),
+            "data_file_id": next((i.get("file_id") for i in self.inputs or [] if i.get("role") == "data"), None),
+            "data_version": next((i.get("version") for i in self.inputs or [] if i.get("role") == "data"), None),
         }
         if full:
             out.update(

@@ -81,6 +81,8 @@ export interface RunLite {
   plan_version?: number | null;
   target_id?: string | null;
   target_label?: string | null;
+  data_file_id?: string | null;
+  data_version?: number | null;
   project_title?: string;
   project_kind?: Kind;
 }
@@ -192,6 +194,8 @@ export interface PlanRec {
   errors?: string[];
   warnings?: string[];
   code_preview?: string;
+  /** Analysis plans: the columns of the data version this plan names. */
+  columns?: ColumnProfile[];
 }
 
 export interface ProviderInfo {
@@ -339,6 +343,7 @@ export interface ColumnProfile {
 }
 
 export interface Profile {
+  ignored_overrides?: { column: string; kind: string; reason: string }[];
   overview: {
     n_rows: number; n_columns: number; n_complete_rows: number; n_duplicate_rows: number;
     duplicate_identifiers: Record<string, number>; memory_mb: number;

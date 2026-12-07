@@ -25,7 +25,9 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
           <span className="badge">{t.classification === "regression" ? "Regression table" : t.classification === "descriptive" ? "Descriptive table" : t.classification === "figure" ? "Figure" : "Unrecognized layout"}</span>
           {t.n_reported_values > 0 && <span className="badge info">{t.n_reported_values} reported values</span>}
         </div>
-        {best && <span className="row" style={{ gap: 4 }}><StatusBadge run={best} /><VerdictBadge verdict={best.verdict} /></span>}
+        {best && <span className="row wrap" style={{ gap: 4 }}><StatusBadge run={best} /><VerdictBadge verdict={best.verdict} />
+          {state.materials.data && best.data_file_id && best.data_file_id !== state.materials.data.file_id &&
+            <span className="badge warn" title="This result was checked on an earlier version of the data">on data v{best.data_version ?? "?"}</span>}</span>}
       </div>
       <div className="card-body stack">
         <div className="quote">{t.title}</div>
@@ -109,7 +111,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
             <dt>Result</dt><dd>{data.target.label}: {data.target.title} <SourceChip source={{ kind: "paper", page: data.target.page, quote: data.target.title, section: "" }} /></dd>
             <dt>Approach</dt><dd>{authors ? <>Run the authors' code <span className="small muted">— executes only in a Docker container ({health?.sandbox.uploaded.backend ? "available" : "not available here: the run will be recorded as not executed"}).</span></>
               : <>Rebuild the analysis from the paper's description <span className="small muted">— code generated from vetted templates, run in the {health?.sandbox.template.backend ? health.sandbox.backends[health.sandbox.template.backend].label : "sandbox"}.</span></>}</dd>
-            <dt>Data</dt><dd>{data.materials?.data ? <>{data.materials.data.name} <span className="tiny subtle mono">sha256 {data.materials.data.sha256?.slice(0, 12)}…</span></> : <span className="badge bad">No dataset attached</span>}</dd>
+            <dt>Data</dt><dd>{data.materials?.data ? <>{data.materials.data.name} <span className="small subtle">version {data.materials.data.version ?? "?"}</span> <span className="tiny subtle mono">sha256 {data.materials.data.sha256?.slice(0, 12)}…</span></> : <span className="badge bad">No dataset attached</span>}</dd>
             <dt>Code</dt><dd>{data.materials?.code?.length ? data.materials.code.map((c: any) => c.name).join(", ") : <span className="subtle">none supplied</span>}</dd>
           </dl>
           <NewDataBanner plan={plan} planFile={data.materials?.data} current={state.materials.data} onChanged={(p) => { setPlan(p); onChanged(p); }} />

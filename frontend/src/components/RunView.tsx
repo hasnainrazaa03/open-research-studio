@@ -274,8 +274,15 @@ function Provenance({ run }: { run: Run }) {
 export function RunView({ run, compact = false, extra }: { run: Run; compact?: boolean; extra?: ReactNode }) {
   const [tab, setTab] = useState<"results" | "code" | "logs" | "provenance">("results");
   const active = run.status === "queued" || run.status === "running";
+  const used = run.inputs?.find((i) => i.role === "data");
+  const current = (run as Run & { current_data?: { file_id: string; name: string; version: number } | null }).current_data;
   return (
     <div className="stack loose">
+      {used && current && used.file_id !== current.file_id && (
+        <Callout tone="warn" title="This run used an earlier data file">
+          It ran on {used.name} (version {used.version}); the project now uses {current.name} (version {current.version}). Its results describe the earlier file.
+        </Callout>
+      )}
       {active && (
         <div className="card card-pad row" style={{ gap: 14 }}>
           <Spinner large />

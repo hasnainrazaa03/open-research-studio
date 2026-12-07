@@ -113,3 +113,13 @@ def test_plan_diff_for_analysis_plans_is_specific():
     assert rows["variables.target"]["label"] == "Target" and rows["type.a"]["b"] == "categorical"
     c = {**a, "method": "regression"}
     assert {r["label"]: r for r in plan_diff(a, c)}["Method"]["b"] == "Regression (OLS / logistic)"
+
+
+def test_corrections_from_an_earlier_version_are_rechecked():
+    from app.services.datasets.overrides import effective_profile
+
+    prof = {"overview": {"kinds": {}}, "columns": [{"name": "yr", "kind": "numeric", "n_unique": 3, "roles": []}]}
+    out = effective_profile(prof, {"yr": "binary", "gone": "categorical"})
+    assert out["columns"][0]["kind"] == "numeric"   # binary no longer fits 3 distinct values: not applied
+    reasons = {i["column"]: i["reason"] for i in out["ignored_overrides"]}
+    assert "3 distinct values" in reasons["yr"] and "not in the current data file" in reasons["gone"]

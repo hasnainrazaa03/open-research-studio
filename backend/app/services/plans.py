@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import copy
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Plan, Project, Run, StoredFile, utcnow
 from ..storage import read_text
-from .common import file_ref, latest_artifact, latest_file
+from .common import current_profile, file_ref, latest_file, profile_for_file
 from .datasets import codegen as ds_codegen
 from .datasets.interpret import interpret
 from .datasets.overrides import column_overrides, effective_profile
@@ -24,11 +25,14 @@ class PlanError(ValueError):
         self.errors = errors or []
 
 
-def _profile(db: Session, project_id: str) -> dict | None:
-    a = latest_artifact(db, project_id, "data_profile")
+def _profile(db: Session, plan: Plan) -> dict | None:
+    """The profile of the data file this plan names (not the project's newest file): an old plan stays valid and
+    runnable on its own file after the data is replaced. Falls back to the current profile for plans without one."""
+    ref = plan_data_ref(plan) or {}
+    a = profile_for_file(db, plan.project_id, ref.get("file_id")) or current_profile(db, plan.project_id)
     if a is None:
         return None
-    project = db.get(Project, project_id)
+    project = db.get(Project, plan.project_id)
     if project is not None and project.kind == "dataset":
         return effective_profile(a.data, column_overrides(project))
     return a.data
@@ -54,7 +58,15 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
     latest = latest_file(db, plan.project_id, "data")
     if latest is None:
         raise PlanError("The project has no data file.")
+    # One draft per plan and data version: clicking twice (or from two tabs) returns the same draft.
+    for p in db.scalars(select(Plan).where(Plan.project_id == plan.project_id, Plan.parent_id == plan.id,
+                                           Plan.status == "draft")):
+        if (plan_data_ref(p) or {}).get("file_id") == latest.id:
+            return p
     data = copy.deepcopy(plan.data)
+    if plan.kind == "analysis" and plan.data.get("column_types"):
+        # Remember the types the plan was approved with, so the draft can warn about columns that changed type.
+        data["previous_column_types"] = dict(plan.data["column_types"])
     if plan.kind == "analysis":
         data["data"] = file_ref(latest)
     else:
@@ -63,12 +75,17 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
 
 
 def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
-    profile = _profile(db, plan.project_id)
+    profile = _profile(db, plan)
     stale = data_version_warning(db, plan)
     if plan.kind == "analysis":
         if profile is None:
             return ["The dataset has not been profiled yet."], []
         errors, warnings = ds_validate(plan.data, profile)
+        kinds = {c["name"]: c["kind"] for c in profile.get("columns", [])}
+        for col, was in (plan.data.get("previous_column_types") or {}).items():
+            if col in kinds and kinds[col] != was:
+                warnings.append(f"'{col}' was {was} in the data version this plan was approved on; in this version it "
+                                f"is {kinds[col]}. Check the values and the plan before approving.")
         return errors, ([stale] if stale else []) + warnings
     errors = reproduction.validate_plan(plan.data, profile)
     warnings = [stale] if stale else []
@@ -84,7 +101,7 @@ def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
 
 def generate_code(db: Session, plan: Plan) -> str:
     if plan.kind == "analysis":
-        profile = _profile(db, plan.project_id)
+        profile = _profile(db, plan)
         return ds_codegen.generate_code(plan.data, profile, plan.id, plan.version)
     if plan.data.get("approach") == "authors_code":
         ac = plan.data.get("authors_code", {})
@@ -102,8 +119,14 @@ def plan_view(db: Session, plan: Plan) -> dict:
             code = generate_code(db, plan)
         except Exception as exc:  # surface generation problems as a plan error, not a 500
             code_error = f"Could not generate code for this plan: {exc}"
-    return {**plan.to_dict(), "errors": errors + ([code_error] if code_error else []), "warnings": warnings,
-            "code_preview": code}
+    out = {**plan.to_dict(), "errors": errors + ([code_error] if code_error else []), "warnings": warnings,
+           "code_preview": code}
+    if plan.kind == "analysis":
+        # The columns of the data version this plan names, for the plan editor's choices.
+        prof = _profile(db, plan) or {}
+        out["columns"] = [{k: c.get(k) for k in ("name", "kind", "pct_missing", "n_unique", "roles", "dtype")}
+                          for c in prof.get("columns", [])]
+    return out
 
 
 def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -> Plan:
@@ -142,7 +165,7 @@ def approve(db: Session, plan: Plan) -> Plan:
         raise PlanError("The plan has problems that must be fixed before approval.", errors)
     if plan.kind == "analysis":
         # Pin the column types the reviewed code was generated with (see datasets.codegen).
-        profile = _profile(db, plan.project_id) or {}
+        profile = _profile(db, plan) or {}
         kinds = {c["name"]: c["kind"] for c in profile.get("columns", [])}
         used = ds_codegen._used(plan.data)
         plan.data = {**plan.data, "column_types": {n: kinds[n] for n in used if n in kinds}}

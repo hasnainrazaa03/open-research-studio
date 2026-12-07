@@ -9,7 +9,7 @@ import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge } from "../../components/RunView";
 import { ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs, UploadProgress } from "../../components/ui";
-import { useAsyncAction, useDocumentTitle, useResource } from "../../hooks";
+import { useAsyncAction, useDocumentTitle, useHealth, useResource } from "../../hooks";
 import type { DatasetState, PlanRec, Run } from "../../types";
 import AnalysisPlanEditor from "./AnalysisPlan";
 import { ProfileView, RawDataView } from "./Profile";
@@ -36,27 +36,43 @@ function RunPanel({ runId }: { runId: string }) {
 }
 
 /** Upload a new version of the dataset. The original stays stored; plans made for it are flagged, not changed. */
-function ReplaceDataFile({ projectId, current, onDone }: { projectId: string; current: { name: string; version: number }; onDone: () => Promise<void> }) {
+function ReplaceDataFile({ projectId, current, busy, onOpen, onDone }: {
+  projectId: string; current: { name: string; version: number }; busy: boolean; onOpen: () => Promise<void>; onDone: () => Promise<void>;
+}) {
   const input = useRef<HTMLInputElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
+  const health = useHealth();
   const [file, setFile] = useState<File | null>(null);
   const [fraction, setFraction] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
+  const abort = useRef<AbortController | null>(null);
   const act = useAsyncAction();
+  const limitMb = health?.limits.max_upload_mb ?? 50;
+  const tooBig = !!file && file.size > limitMb * 1024 * 1024;
   return (
     <>
-      <button ref={opener} className="btn sm ghost" onClick={() => input.current?.click()}><Icon name="upload" size={14} />Replace file</button>
+      <button className="btn sm ghost" disabled={busy} title={busy ? "Wait until the current file has been profiled" : undefined}
+        onClick={() => input.current?.click()}><Icon name="upload" size={14} />Replace file</button>
+      {notice && <span className="small" role="status">{notice}</span>}
       <input ref={input} type="file" hidden accept=".csv,.tsv,.xlsx,.parquet" aria-label="New data file"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setFile(f); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setNotice(""); void onOpen(); setFile(f); } }} />
       {file && (
-        <ConfirmDialog title="Replace the data file?" confirmLabel={fraction !== null ? "Uploading…" : "Upload new version"} busy={act.busy}
-          onCancel={() => { if (!act.busy) setFile(null); }}
+        <ConfirmDialog title="Replace the data file?" confirmLabel={fraction !== null ? "Uploading…" : "Upload new version"} busy={act.busy || tooBig}
+          onCancel={() => { if (act.busy) abort.current?.abort(); else setFile(null); }}
           onConfirm={() => act.run(async () => {
             setFraction(0);
-            try { await api.upload(projectId, "data", file, true, setFraction); await onDone(); setFile(null); } finally { setFraction(null); }
+            abort.current = new AbortController();
+            try {
+              const res = await api.upload<{ version: number; identical_to_current?: boolean }>(projectId, "data", file, true, setFraction, abort.current.signal);
+              await onDone();
+              setNotice(res.identical_to_current ? `That file is identical to version ${res.version}; nothing changed.` : `Version ${res.version} uploaded; profiling it now.`);
+              setFile(null);
+            } finally { setFraction(null); abort.current = null; }
           })}>
-          <p className="small" style={{ marginTop: 0 }}>“{file.name}” becomes the project's current data{file.name === current.name ? ` (version ${current.version + 1} of ${current.name})` : ""} and is profiled again. The current file (version {current.version}) stays stored unchanged.</p>
+          <p className="small" style={{ marginTop: 0 }}>“{file.name}” becomes the project's current data{file.name === current.name ? ` (a new version of ${current.name})` : ""} and is profiled again. The file in use now (version {current.version}) stays stored unchanged.</p>
           <p className="small">Plans and runs made with the current file keep using it, so past results stay reproducible. Plans are flagged so you can update them to the new version and review them.</p>
+          {tooBig && <div className="callout bad small"><Icon name="alert" className="ic" /><div>{file.name} is {fmtBytes(file.size)}, larger than the {limitMb} MB upload limit. Upload a smaller extract.</div></div>}
           {fraction !== null && <UploadProgress name={file.name} fraction={fraction} />}
+          {fraction !== null && <div className="tiny subtle">Cancel stops the upload; nothing is stored.</div>}
           <ErrorBox error={act.error} />
         </ConfirmDialog>
       )}
@@ -160,7 +176,7 @@ export default function DatasetProject() {
         <div className="grow">
           <div className="eyebrow dataset"><Icon name="database" size={14} />Dataset exploration</div>
           <ProjectTitle project={p} onSaved={st.reload} />
-          {s.data_file && <div className="page-meta"><span><Icon name="table" size={13} />{s.data_file.name}</span><span>v{s.data_file.version} · {fmtBytes(s.data_file.size_bytes)}</span><span className="mono tiny" title={s.data_file.sha256}>sha256 {s.data_file.sha256.slice(0, 12)}…</span><span><Icon name="lock" size={13} />Stored unmodified</span><ReplaceDataFile projectId={p.id} current={{ name: s.data_file.name, version: s.data_file.version }} onDone={st.reload} /></div>}
+          {s.data_file && <div className="page-meta"><span><Icon name="table" size={13} />{s.data_file.name}</span><span>v{s.data_file.version} · {fmtBytes(s.data_file.size_bytes)}</span><span className="mono tiny" title={s.data_file.sha256}>sha256 {s.data_file.sha256.slice(0, 12)}…</span><span><Icon name="lock" size={13} />Stored unmodified</span><ReplaceDataFile projectId={p.id} current={{ name: s.data_file.name, version: s.data_file.version }} busy={proc?.status === "running"} onOpen={st.reload} onDone={st.reload} /></div>}
         </div>
         <div className="row">
           <Link className="btn sm" to={`/datasets/${p.id}/report`}><Icon name="paper" size={14} />Report</Link>
@@ -192,7 +208,9 @@ export default function DatasetProject() {
 
       {!s.profile && proc?.status !== "running" && step !== "notes" && (
         <div className="card card-pad stack">
-          <EmptyState icon="upload" title={s.data_file ? "The profile is not available" : "Upload a dataset"}>CSV, Excel (.xlsx) or Parquet. The file is stored unchanged and profiled in an isolated worker.</EmptyState>
+          <EmptyState icon="upload" title={s.data_file ? `The profile of ${s.data_file.name} (version ${s.data_file.version}) is not available` : "Upload a dataset"}
+            action={s.data_file && proc?.status !== "error" ? <button className="btn sm" disabled={up.busy} onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Profile it again</button> : undefined}>
+            {s.data_file ? "Profiling did not finish. Profile the file again, or upload a corrected file below." : "CSV, Excel (.xlsx) or Parquet. The file is stored unchanged and profiled in an isolated worker."}</EmptyState>
           <Dropzone accept=".csv,.tsv,.xlsx,.parquet" title={up.busy ? "Uploading…" : "Drop a data file here"} disabled={up.busy}
             onFiles={(f) => f[0] && up.run(async () => { const name = f[0].name; setUploading({ name, fraction: 0 }); try { await api.upload(p.id, "data", f[0], true, (fraction) => setUploading({ name, fraction })); await st.reload(); } finally { setUploading(null); } })} />
           {uploading && <UploadProgress name={uploading.name} fraction={uploading.fraction} />}

@@ -59,9 +59,18 @@ def effective_profile(profile: dict | None, overrides: dict[str, str]) -> dict |
     if profile is None or not overrides:
         return profile
     out = copy.deepcopy(profile)
+    ignored = []
+    names = {c["name"] for c in out.get("columns", [])}
+    for name, kind in overrides.items():
+        if name not in names:
+            ignored.append({"column": name, "kind": kind, "reason": "This column is not in the current data file."})
     for col in out.get("columns", []):
         kind = overrides.get(col["name"])
         if not kind or kind == col.get("kind"):
+            continue
+        problem = check_override(profile, col["name"], kind)
+        if problem:  # a correction made on an earlier data version that no longer fits this one
+            ignored.append({"column": col["name"], "kind": kind, "reason": problem})
             continue
         col["kind_inferred"] = col["kind"]
         col["kind"] = kind
@@ -73,4 +82,5 @@ def effective_profile(profile: dict | None, overrides: dict[str, str]) -> dict |
     if "overview" in out:
         out["overview"]["kinds"] = dict(sorted(kinds.items()))
     out["column_overrides"] = dict(overrides)
+    out["ignored_overrides"] = ignored
     return out

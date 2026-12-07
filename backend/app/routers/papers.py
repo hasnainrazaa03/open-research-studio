@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Plan
-from ..services.common import file_ref, latest_artifact, save_artifact
+from ..services.common import current_profile, file_ref, latest_artifact, save_artifact
 from ..services.exports import walkthrough_markdown
 from ..services.papers import reproduction
 from ..services.papers.assistant import explain
@@ -96,7 +96,7 @@ def regenerate_guide(project_id: str, db: Session = Depends(get_db)) -> dict:
     _paper(db, project_id)
     doc = _doc(db, project_id)
     wt = latest_artifact(db, project_id, "paper_walkthrough")
-    prof = latest_artifact(db, project_id, "data_profile")
+    prof = current_profile(db, project_id)
     sup = latest_artifact(db, project_id, "paper_supplements")
     targets = latest_artifact(db, project_id, "paper_targets")
     guide = build_guide(doc, wt.data if wt else {}, prof.data if prof else None,
@@ -141,7 +141,7 @@ def create_repro_plan(project_id: str, body: PlanIn, db: Session = Depends(get_d
     if target is None:
         raise HTTPException(404, "Result not found in the paper.")
     wt = latest_artifact(db, project_id, "paper_walkthrough")
-    prof = latest_artifact(db, project_id, "data_profile")
+    prof = current_profile(db, project_id)
     sup = latest_artifact(db, project_id, "paper_supplements")
     mats = materials(db, project_id)
     data = reproduction.draft_plan(target, doc, wt.data if wt else {}, prof.data if prof else None,

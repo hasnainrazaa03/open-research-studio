@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { api } from "../../api";
+import { api, ApiError } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Callout, ConfirmDialog, Dropzone, ErrorBox, fmtBytes, fmtDate, Spinner, UploadProgress } from "../../components/ui";
-import { useAsyncAction } from "../../hooks";
+import { useAsyncAction, useHealth } from "../../hooks";
 import type { FileRec, PaperState } from "../../types";
 
 const ROLES: { key: string; label: string; accept: string; help: string; icon: string }[] = [
@@ -18,6 +18,7 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
   const [link, setLink] = useState("");
   const [toDelete, setToDelete] = useState<FileRec | null>(null);
   const up = useAsyncAction();
+  const health = useHealth();
   const [uploading, setUploading] = useState<{ name: string; fraction: number; index: number; total: number } | null>(null);
   const del = useAsyncAction();
   const r = ROLES.find((x) => x.key === role)!;
@@ -42,7 +43,7 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
                           <div className="tiny subtle">v{f.version} · {fmtBytes(f.size_bytes)} · sha256 {f.sha256.slice(0, 12)}… · {fmtDate(f.created_at)}</div>
                           {!!f.meta.archive_members?.length && <div className="tiny subtle">{f.meta.archive_members.length} files in archive (not extracted)</div>}
                         </div>
-                        <button className="icon-btn" aria-label={`Delete ${f.name}`} onClick={() => setToDelete(f)}><Icon name="trash" size={14} /></button>
+                        <button className="icon-btn" aria-label={`Delete ${f.name}, version ${f.version}`} onClick={() => setToDelete(f)}><Icon name="trash" size={14} /></button>
                       </div>
                     ))}
                   </div>
@@ -68,6 +69,9 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
           </div>
           <Dropzone accept={r.accept} multiple={role !== "paper"} title={up.busy ? "Uploading…" : `Drop ${r.label.toLowerCase()} file${role !== "paper" ? "s" : ""} here`} help={r.help} disabled={up.busy}
             onFiles={(files) => up.run(async () => {
+              const limit = (health?.limits.max_upload_mb ?? 50) * 1024 * 1024;
+              const big = files.find((f) => f.size > limit);
+              if (big) throw new ApiError(400, `${big.name} is larger than the ${health?.limits.max_upload_mb ?? 50} MB upload limit.`, "Upload a smaller extract.");
               try {
                 for (let i = 0; i < files.length; i++) {
                   const f = files[i];
@@ -93,9 +97,9 @@ export default function MaterialsTab({ state, reload }: { state: PaperState; rel
       </div>
 
       {toDelete && (
-        <ConfirmDialog title={`Delete ${toDelete.name}?`} danger confirmLabel="Delete" busy={del.busy} onCancel={() => setToDelete(null)}
+        <ConfirmDialog title={`Delete ${toDelete.name}${toDelete.version ? ` (version ${toDelete.version})` : ""}?`} danger confirmLabel="Delete" busy={del.busy} onCancel={() => setToDelete(null)}
           onConfirm={() => del.run(async () => { await api.del(`/api/files/${toDelete.id}`); setToDelete(null); await api.post(`/api/projects/${state.project.id}/process`); await reload(); })}>
-          The file is removed from disk. Runs that used it keep their record (name and checksum), but cannot be re-run.
+          The file is removed from disk. Runs that used it keep their record (name and checksum) but cannot be re-run, and plans that name this version will need a new data version.
           <ErrorBox error={del.error} />
         </ConfirmDialog>
       )}

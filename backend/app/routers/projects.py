@@ -1,6 +1,7 @@
 """Shared workspace API: health, projects, files, workspace summary."""
 from __future__ import annotations
 
+import shutil
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..models import Artifact, Plan, Project, Run, StoredFile
-from ..services.common import submit_job
+from ..services.common import latest_file, submit_job
 from ..services.datasets.service import process_dataset
 from ..services.execution.sandbox import sandbox_status
 from ..services.exports import project_bundle
@@ -108,11 +109,21 @@ def upload_file(project_id: str, role: str = Form(...), file: UploadFile = File(
         raise HTTPException(400, "Dataset projects accept data files only.")
     if p.kind == "paper" and role not in {"paper", "data", "code", "codebook", "supplement"}:
         raise HTTPException(400, "Unsupported file role.")
+    previous = latest_file(db, project_id, role) if role == "data" else None
     try:
         sf = save_upload(db, p, role, file.filename or "upload", file.file)
     except UploadError as exc:
         db.rollback()
         raise HTTPException(400, {"message": str(exc), "hint": exc.hint}) from exc
+    if previous is not None and previous.sha256 == sf.sha256 and previous.original_name == sf.original_name:
+        # Byte-identical to the current data file: keep the current version instead of flagging every plan.
+        dup_dir = file_path(sf).parent if sf.stored_path else None
+        db.rollback()
+        if dup_dir is not None and dup_dir.exists():
+            for f in dup_dir.iterdir():
+                f.chmod(0o644)
+            shutil.rmtree(dup_dir, ignore_errors=True)
+        return {**previous.to_dict(), "identical_to_current": True}
     db.commit()
     if process:
         _maybe_process(p)

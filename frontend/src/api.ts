@@ -62,7 +62,7 @@ export const api = {
   patch: <T,>(path: string, body: unknown) => request<T>("PATCH", path, body),
   del: <T,>(path: string) => request<T>("DELETE", path),
   /** Upload one file. Uses XMLHttpRequest so the caller can show real progress (fetch cannot report it). */
-  upload: <T,>(projectId: string, role: string, file: File, process = true, onProgress?: (fraction: number) => void) => {
+  upload: <T,>(projectId: string, role: string, file: File, process = true, onProgress?: (fraction: number) => void, signal?: AbortSignal) => {
     const fd = new FormData();
     fd.append("role", role);
     fd.append("process", String(process));
@@ -77,7 +77,11 @@ export const api = {
         handle<T>(res).then(resolve, reject);
       };
       xhr.onerror = () => reject(new ApiError(0, "Cannot reach the server.", "Check that the backend is running (make dev), then retry."));
-      xhr.onabort = () => reject(new ApiError(0, "The upload was cancelled."));
+      xhr.onabort = () => reject(new ApiError(0, "The upload was cancelled. Nothing was stored."));
+      if (signal) {
+        if (signal.aborted) { reject(new ApiError(0, "The upload was cancelled. Nothing was stored.")); return; }
+        signal.addEventListener("abort", () => xhr.abort(), { once: true });
+      }
       xhr.send(fd);
     });
   },

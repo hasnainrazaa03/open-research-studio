@@ -305,6 +305,23 @@ def test_new_data_version_flags_and_updates_plans(client, assets):
     new = client.post(f"/api/plans/{plan['id']}/use-latest-data").json()
     assert new["id"] != plan["id"] and new["status"] == "draft" and new["data"]["data"]["file_id"] == v2["id"]
     assert not any("was made for" in w for w in new["warnings"])
+    assert client.post(f"/api/plans/{plan['id']}/use-latest-data").json()["id"] == new["id"]   # no duplicate drafts
+    # An identical re-upload keeps the current version
+    same = client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", smaller)}).json()
+    assert same["identical_to_current"] and same["version"] == 2
+    # A version without a column the old plan uses: the old plan still validates and runs on its own file
+    header, *rest = smaller.decode().split("\n")
+    cols = header.split(",")
+    gi = cols.index("grad_rate")
+    drop = "\n".join(",".join(c for j, c in enumerate(line.split(",")) if j != gi) for line in [header] + rest if line)
+    v3 = client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", drop.encode())}).json()
+    _wait(client, f"/api/datasets/{p['id']}", lambda s: (s["profile"] or {}).get("file_id") == v3["id"])
+    old_view = client.get(f"/api/plans/{plan['id']}").json()
+    assert not old_view["errors"] and old_view["code_preview"]
+    rerun = client.post(f"/api/plans/{plan['id']}/run")
+    assert rerun.status_code == 200, rerun.text
+    rr = _wait(client, f"/api/runs/{rerun.json()['id']}", lambda x: x["status"] not in {"queued", "running"})
+    assert rr["status"] == "succeeded" and rr["inputs"][0]["version"] == 1 and rr["current_data"]["version"] == 3
     client.delete(f"/api/projects/{p['id']}")
 
 

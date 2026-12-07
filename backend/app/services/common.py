@@ -21,6 +21,24 @@ def latest_artifact(db: Session, project_id: str, kind: str) -> Artifact | None:
                      .order_by(Artifact.version.desc()).limit(1))
 
 
+def profile_for_file(db: Session, project_id: str, file_id: str | None) -> Artifact | None:
+    """The profile of one specific data file. Profiles are keyed by file, so a slow profiling job for an older
+    version can never stand in for the current one."""
+    if not file_id:
+        return None
+    for a in db.scalars(select(Artifact).where(Artifact.project_id == project_id, Artifact.kind == "data_profile")
+                        .order_by(Artifact.version.desc())):
+        if (a.data or {}).get("file_id") == file_id:
+            return a
+    return None
+
+
+def current_profile(db: Session, project_id: str) -> Artifact | None:
+    """The profile of the project's current data file, or None while it is being profiled or if profiling failed."""
+    data = latest_file(db, project_id, "data")
+    return profile_for_file(db, project_id, data.id) if data else None
+
+
 def save_artifact(db: Session, project_id: str, kind: str, data: dict, provider: dict | None = None) -> Artifact:
     prev = db.scalar(select(func.max(Artifact.version)).where(Artifact.project_id == project_id,
                                                               Artifact.kind == kind))
