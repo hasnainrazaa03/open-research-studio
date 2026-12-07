@@ -28,6 +28,12 @@ check() { ORS_BASE="http://127.0.0.1:$PORT" python3 "$ROOT/e2e/container_check.p
 echo "== Building and starting $PROJECT on port $PORT"
 dc up -d --build --wait --wait-timeout 300
 check --snapshot "$WORK/ids.json"
+if python3 -c "import playwright" 2>/dev/null; then
+  echo "== Browser run-through against the container (fails on any console error, e.g. a blocked resource)"
+  ORS_BASE="http://127.0.0.1:$PORT" ORS_SHOTS="$WORK/shots" python3 "$ROOT/e2e/run_through.py"
+else
+  echo "== Skipped the browser run-through (Python Playwright is not installed)"
+fi
 echo "== Restarting the container"
 dc restart >/dev/null
 dc up -d --wait --wait-timeout 120 >/dev/null

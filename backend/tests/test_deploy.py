@@ -160,6 +160,7 @@ def test_hardening_headers(client):
     assert page.headers["content-type"].startswith("text/html")
     csp = page.headers["content-security-policy"]
     assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "unsafe-eval" not in csp
+    assert "font-src 'self' data:" in csp  # the UI's build inlines small fonts as data: URLs
 
 
 def test_production_server_settings(monkeypatch):
