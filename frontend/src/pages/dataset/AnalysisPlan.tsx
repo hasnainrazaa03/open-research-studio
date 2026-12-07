@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../../api";
 import { EvidenceBadge } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
@@ -13,10 +13,11 @@ function ColumnSelect({ label, value, onChange, columns, kinds, allowEmpty }: {
   label: string; value: string | null | undefined; onChange: (v: string | null) => void; columns: Cols; kinds?: string[]; allowEmpty?: boolean;
 }) {
   const opts = columns.filter((c) => !kinds || kinds.includes(c.kind));
+  const id = useId();
   return (
     <div className="field">
-      <label>{label}</label>
-      <select className="select" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="select" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
         {(allowEmpty || !value) && <option value="">{allowEmpty ? "None" : "Choose…"}</option>}
         {value && !columns.some((c) => c.name === value) && <option value={value}>{value} (not in this data version)</option>}
         {opts.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.kind}{c.pct_missing ? `, ${c.pct_missing}% missing` : ""})</option>)}
@@ -120,16 +121,16 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           <div style={{ maxWidth: 360 }}><ColumnSelect label="Target to predict" value={v.target} onChange={(x) => setVar("target", x)} columns={columns} kinds={["numeric", "binary", "categorical"]} /></div>
           <MultiColumns label="Features" value={v.features ?? []} onChange={(x) => setVar("features", x)} columns={columns} exclude={[v.target]} />
           <div className="grid-3">
-            <div className="field"><label>Model</label><select className="select" value={o.model} onChange={(e) => setOpt("model", e.target.value)}>
+            <div className="field"><label htmlFor="opt-model">Model</label><select id="opt-model" className="select" value={o.model} onChange={(e) => setOpt("model", e.target.value)}>
               <option value="random_forest">Random forest (flexible)</option><option value="linear">Linear / logistic (interpretable)</option></select></div>
-            <div className="field"><label>Held-out test share</label><input className="input" type="number" min={0.1} max={0.5} step={0.05} value={o.test_size} onChange={(e) => setOpt("test_size", Number(e.target.value))} /></div>
-            <div className="field"><label>Random seed</label><input className="input" type="number" value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} /></div>
+            <div className="field"><label htmlFor="opt-test">Held-out test share</label><input id="opt-test" className="input" type="number" min={0.1} max={0.5} step={0.05} value={o.test_size} onChange={(e) => setOpt("test_size", Number(e.target.value))} /></div>
+            <div className="field"><label htmlFor="opt-seed">Random seed</label><input id="opt-seed" className="input" type="number" value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} /></div>
           </div>
         </>}
         {data.method === "clustering" && <>
           <MultiColumns label="Numeric features" value={v.features ?? []} onChange={(x) => setVar("features", x)} columns={columns} kinds={NUMERIC} />
           <div className="grid-3">
-            <div className="field"><label>Number of clusters</label><select className="select" value={o.k ?? ""} onChange={(e) => setOpt("k", e.target.value ? Number(e.target.value) : null)}>
+            <div className="field"><label htmlFor="opt-k">Number of clusters</label><select id="opt-k" className="select" value={o.k ?? ""} onChange={(e) => setOpt("k", e.target.value ? Number(e.target.value) : null)}>
               <option value="">Choose by silhouette score</option>{[2, 3, 4, 5, 6, 7, 8].map((k) => <option key={k} value={k}>{k}</option>)}</select></div>
             <div className="field"><label>Random seed</label><input className="input" type="number" value={o.seed} onChange={(e) => setOpt("seed", Number(e.target.value))} /></div>
           </div>
@@ -139,9 +140,9 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           <ColumnSelect label="Time" value={v.time} onChange={(x) => setVar("time", x)} columns={columns} kinds={["datetime", "year", "numeric"]} />
           <ColumnSelect label="Value" value={v.value} onChange={(x) => setVar("value", x)} columns={columns} kinds={["numeric", "binary"]} />
           <ColumnSelect label="Separate lines for (optional)" value={v.group} onChange={(x) => setVar("group", x)} columns={columns} kinds={GROUPS} allowEmpty />
-          <div className="field"><label>Period</label><select className="select" value={o.period} onChange={(e) => setOpt("period", e.target.value)}>
+          <div className="field"><label htmlFor="opt-period">Period</label><select id="opt-period" className="select" value={o.period} onChange={(e) => setOpt("period", e.target.value)}>
             <option value="year">Year</option><option value="quarter">Quarter</option><option value="month">Month</option></select></div>
-          <div className="field"><label>Summary per period</label><select className="select" value={o.agg} onChange={(e) => setOpt("agg", e.target.value)}>
+          <div className="field"><label htmlFor="opt-agg">Summary per period</label><select id="opt-agg" className="select" value={o.agg} onChange={(e) => setOpt("agg", e.target.value)}>
             <option value="mean">Mean</option><option value="median">Median</option><option value="sum">Sum</option></select></div>
         </div>}
       </div>
@@ -164,9 +165,9 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           {(pre.filters ?? []).map((f: any, i: number) => (
             <div key={i} className="row wrap" style={{ gap: 8 }}>
               <span className="small">Keep rows where</span>
-              <select className="select" style={{ width: 180 }} value={f.column} onChange={(e) => change((d) => { d.preprocessing.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
-              <select className="select" style={{ width: 90 }} value={f.op} onChange={(e) => change((d) => { d.preprocessing.filters[i].op = e.target.value; })}>{["==", "!=", ">=", "<=", ">", "<"].map((op) => <option key={op}>{op}</option>)}</select>
-              <input className="input" style={{ width: 140 }} value={f.value} onChange={(e) => change((d) => { d.preprocessing.filters[i].value = e.target.value; })} />
+              <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => change((d) => { d.preprocessing.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
+              <select className="select" aria-label={`Filter ${i + 1} comparison`} style={{ width: 90 }} value={f.op} onChange={(e) => change((d) => { d.preprocessing.filters[i].op = e.target.value; })}>{["==", "!=", ">=", "<=", ">", "<"].map((op) => <option key={op}>{op}</option>)}</select>
+              <input className="input" aria-label={`Filter ${i + 1} value`} style={{ width: 140 }} value={f.value} onChange={(e) => change((d) => { d.preprocessing.filters[i].value = e.target.value; })} />
               <button className="icon-btn" aria-label="Remove filter" onClick={() => change((d) => { d.preprocessing.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
             </div>
           ))}

@@ -83,7 +83,7 @@ export function DecisionVariants({ run }: { run: Run }) {
         <ErrorBox error={act.error} />
         {d.rows.length > 1 ? (
           <div className="table-wrap"><table className="table compact">
-            <thead><tr><th>Run</th>{d.decisions.map((x) => <th key={x.id} title={x.question}>{x.short}</th>)}<th className="num">Matched</th><th /></tr></thead>
+            <thead><tr><th>Run</th>{d.decisions.map((x) => <th key={x.id} title={x.question}>{x.short}</th>)}<th className="num">Matched</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{d.rows.map((r) => {
               const name = r.is_base ? "Base plan" : "Variant";
               return (

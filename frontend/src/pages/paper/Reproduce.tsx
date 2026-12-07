@@ -243,7 +243,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                 <div style={{ minWidth: 0 }}>
                   {nComp === 0 ? <Callout tone="warn">No reported values to compare. Without them the result will be marked “could not be checked”. Add values you read from the paper below.</Callout> : (
                     <div className="table-wrap"><table className="table compact verify-table">
-                      <thead><tr><th style={{ width: 70 }}>Checked</th><th>Value</th>{!showPage && <th>Output key</th>}<th className="num">Reported</th><th className="num">Tolerance (±)</th><th /></tr></thead>
+                      <thead><tr><th style={{ width: 70 }}>Checked</th><th>Value</th>{!showPage && <th>Output key</th>}<th className="num">Reported</th><th className="num">Tolerance (±)</th><th><span className="sr-only">Actions</span></th></tr></thead>
                       <tbody>{data.comparisons.map((c: any, i: number) => {
                         const editing = !showPage || editRow === c.id;
                         const printed = printedOf(c);
@@ -360,7 +360,7 @@ export default function ReproduceTab({ state, reload, planId, setPlanId }: { sta
         <div className="stack tight">
           <h3>Existing plans</h3>
           <div className="table-wrap"><table className="table">
-            <thead><tr><th>Plan</th><th>Status</th><th>Latest run</th><th /></tr></thead>
+            <thead><tr><th>Plan</th><th>Status</th><th>Latest run</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{state.plans.map((p) => {
               const r = state.runs.find((x) => x.plan_id === p.id);
               return (

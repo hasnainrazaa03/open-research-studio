@@ -28,9 +28,9 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
   return (
     <aside className={`sidebar${open ? " open" : ""}`} aria-label="Main"
       onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate()}>
-      <Link to="/" className="brand" aria-label={`${appName} home`}>
+      <Link to="/" className="brand">
         <BrandMark size={34} />
-        <span><div className="brand-name">{line1}</div><div className="brand-sub">{line2}</div></span>
+        <span><span className="brand-name">{line1}</span> <span className="brand-sub">{line2}</span><span className="sr-only"> (home)</span></span>
       </Link>
 
       <Link to="/settings" className="ws-card" title={health ? `Files are stored on this computer. Approved code runs in: ${execLabel}.` : undefined}>
@@ -230,7 +230,7 @@ export function Topbar({ crumbs, onMenu }: { crumbs: Crumb[] | null; onMenu: () 
   return (
     <header className="topbar">
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open menu"><Icon name="menu" size={18} /></button>
-      <Link to="/" className="brand-mini"><BrandMark size={28} /><span>{appName}</span></Link>
+      <Link to="/" className="brand-mini" aria-label={`${appName} (home)`}><BrandMark size={28} /><span aria-hidden="true">{appName}</span></Link>
       <nav className="crumbs" aria-label="Breadcrumb">
         {trail.map((c, i) => {
           const last = i === trail.length - 1;

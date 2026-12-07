@@ -59,6 +59,7 @@ export function Callout({ tone = "info", icon, title, children }: { tone?: "info
 }
 
 export function Drawer({ title, subtitle, onClose, children, actions }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; actions?: ReactNode }) {
+  const titleId = useId();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -67,16 +68,16 @@ export function Drawer({ title, subtitle, onClose, children, actions }: { title:
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true">
+      <div className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="drawer-head">
           <div className="grow">
-            <h3>{title}</h3>
+            <h3 id={titleId}>{title}</h3>
             {subtitle && <div className="small muted" style={{ marginTop: 2 }}>{subtitle}</div>}
           </div>
           <div className="row">{actions}<button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button></div>
         </div>
         <div className="drawer-body">{children}</div>
-      </aside>
+      </div>
     </>
   );
 }

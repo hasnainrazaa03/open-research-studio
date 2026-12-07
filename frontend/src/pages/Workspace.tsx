@@ -74,7 +74,7 @@ export default function Workspace() {
           ) : (
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>Project</th><th>Type</th><th>Status</th><th>Last run</th><th className="num">Files</th><th className="num">Runs</th><th>Updated</th><th /></tr></thead>
+                <thead><tr><th>Project</th><th>Type</th><th>Status</th><th>Last run</th><th className="num">Files</th><th className="num">Runs</th><th>Updated</th><th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {projects.map((p) => {
                     const proc = p.state?.processing;
