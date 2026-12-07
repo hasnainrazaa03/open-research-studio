@@ -171,7 +171,7 @@ def test_summary_statistics_table_reproduces_end_to_end(tmp_path):
                        str(int(x.notna().sum()))]
     lines = [("Variable Mean SD Min Max N", [[45, 85], [195, 215], [255, 265], [314, 326], [374, 386], [437, 443]]),
              line("Major", [], []),                       # a group heading as the first line, not a header
-             line("Finance", stats(fin)[:4] + [str(int(fin.sum()))], xs),
+             line("Finance", stats(fin)[:4] + [str(len(df))], xs),   # N = observations behind the share
              line("Scores", [], []),
              line("Mathematics score (math)", stats(df.math), xs),
              line("Family SES (ESCS)", stats(df.escs), xs),
@@ -193,7 +193,7 @@ def test_summary_statistics_table_reproduces_end_to_end(tmp_path):
     assert plan["analysis"]["whole_sample"] and not plan["blockers"] and not plan["sample"]["dropna"]["enabled"]
     keys = {c["key"] for c in plan["comparisons"]}
     assert {"stat:mean:math", "stat:sd:escs", "stat:count:escs", "stat:mean:major:Finance",
-            "stat:count:major:Finance", "stat:count:_"} <= keys
+            "stat:count:major", "stat:count:_"} <= keys
     job = new_job_dir("test")
     shutil.copyfile(tmp_path / data_name, job / "inputs" / data_name)
     (job / "code" / "main.py").write_text(generate_code(plan))
@@ -213,3 +213,21 @@ def test_model_output_tables_are_not_offered_as_group_summaries():
         line("Staff shortage- > Math", ["−2.06", "0.48", "−3.01, −1.13*"], [215, 275, 380]),
     ))
     assert t["classification"] == "model_output"
+
+
+def test_groups_follow_indentation_and_rows_starting_with_n_stay_in_them():
+    def ind(text, cells, x_label):
+        t, pos = line(text, cells, [200, 260])
+        shift = x_label - 40
+        n_label = len(text.split())
+        return t, [[a + shift, b + shift] if i < n_label else [a, b] for i, (a, b) in enumerate(pos)]
+    t = parse_table(caption(
+        ("Variables Mean SD", [[40, 85], [190, 210], [250, 270]]),
+        ind("Major", [], 40),
+        ind("Nursing", ["0.30", "0.46"], 52),
+        ind("No formal training", ["0.10", "0.30"], 52),
+        ind("GPA", ["3.05", "0.41"], 40),              # back at the heading's indent: not a Major category
+        ind("Observations", ["120"], 40),
+    ))
+    groups = {r["label"]: r.get("group") for r in t["rows"]}
+    assert groups == {"Nursing": "Major", "No formal training": "Major", "GPA": None, "Observations": None}

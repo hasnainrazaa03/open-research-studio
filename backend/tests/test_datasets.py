@@ -188,7 +188,8 @@ def test_profile_handles_several_codes_infinity_placeholders_and_empty_files():
     assert not cols["temp_change"]["stats"].get("codes_excluded")      # a change can be negative
     assert cols["x"]["kind"] == "numeric" and cols["x"]["stats"]["max"] < 1  # Inf is missing, not a crash
     msgs = [w["message"] for w in prof["warnings"]]
-    assert any("infinite value" in m for m in msgs)
+    inf = next(w for w in prof["warnings"] if "infinite value" in w["message"])
+    assert [r["x"] for r in inf["rows"]] == ["Inf"]                  # the cell as written in the file
     text = next(w for w in prof["warnings"] if "numbers stored as text" in w["message"])
     assert "e.g. -" not in text["message"] and all(r["score"] != "-" for r in text["rows"])
     assert cols["score"]["kind"] == "numeric"                          # placeholders do not make it text

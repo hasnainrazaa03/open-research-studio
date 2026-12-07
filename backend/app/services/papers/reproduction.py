@@ -273,6 +273,7 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
             squared.append(v)
 
     key_terms = []
+    not_compared: list[dict] = []
     for r in table["rows"]:
         if r["kind"] != "value" or re.search(r"observations|r-?squared|\bN\b|constant|intercept", r["label"], re.I):
             continue
@@ -281,6 +282,7 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
             key_terms.append({"row_label": r["label"], "variable": var})
         elif not var:
             notes.append(f"Row '{r['label']}' could not be matched to a column in the data.")
+            not_compared.append({"row": r["label"], "n_values": sum(1 for c in r["values"] if c.get("value") is not None)})
     key_vars = [k["variable"] for k in key_terms]
 
     ncols = len(table["columns"])
@@ -374,7 +376,7 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
         "type": "regression", "model": model_type, "outcome": outcome, "outcome_evidence": outcome_ev,
         "models": models, "key_terms": key_terms, "controls_source": _src(document, controls_sent),
     }
-    return {"analysis": analysis, "comparisons": comparisons}, notes
+    return {"analysis": analysis, "comparisons": comparisons, "not_compared": not_compared}, notes
 
 
 def _stat_for_label(label: str) -> str:
@@ -409,7 +411,7 @@ def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
     so its mean is a share. An "Observations" row is the sample size."""
     table = target["table"]
     stats = table["column_stats"]
-    notes, rows, comparisons = [], [], []
+    notes, rows, comparisons, skipped = [], [], [], []
     for r in table["rows"]:
         if r["kind"] != "value":
             continue
@@ -429,6 +431,7 @@ def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
         var = _variable_for_row(label, variables, cols)
         if not var:
             notes.append(f"Row '{r['label']}' could not be matched to a column.")
+            skipped.append({"row": r["label"], "n_values": len(cells)})
             continue
         level = None
         info = _col_info(profile, var)
@@ -438,9 +441,12 @@ def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
                         SequenceMatcher(None, lv.lower(), r["label"].lower()).ratio(), default=None)
         for i, cell in cells:
             stat = stats[i]
-            rows.append({"label": shown, "stat": stat, "variable": var, "level": level})
+            # N beside a category's mean or SD is the observations its share is computed on, not how many rows
+            # are in the category (that is what an "n / %" table prints).
+            lv = None if stat == "count" and any(st != "count" for st in stats) else level
+            rows.append({"label": shown, "stat": stat, "variable": var, "level": lv})
             kind = "n" if stat == "count" else stat
-            key = f"stat:{stat}:{var}" + (f":{level}" if level else "")
+            key = f"stat:{stat}:{var}" + (f":{lv}" if lv else "")
             comparisons.append({"id": f"c{len(comparisons) + 1}", "label": f"{shown} — {table['columns'][i]}",
                                 "key": key, "kind": kind, "reported": cell["value"],
                                 "reported_raw": cell["raw"], "tolerance": tolerance_for(cell["decimals"], kind),
@@ -449,7 +455,7 @@ def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
                                            "row": r["label"], "col": i}})
     analysis = {"type": "group_summary", "group": None, "whole_sample": True, "group_values": [],
                 "group_labels": [], "rows": rows}
-    return {"analysis": analysis, "comparisons": comparisons}, notes
+    return {"analysis": analysis, "comparisons": comparisons, "not_compared": skipped}, notes
 
 
 def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: dict | None) -> tuple[dict, list]:
@@ -481,6 +487,7 @@ def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: 
         notes.append("The grouping variable for the table columns could not be identified; select it below.")
     rows = []
     comparisons = []
+    not_compared: list[dict] = []
     for r in table["rows"]:
         if r["kind"] != "value":
             continue
@@ -496,6 +503,8 @@ def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: 
                             SequenceMatcher(None, lv.lower(), r["label"].lower()).ratio(), default=None)
             if not var:
                 notes.append(f"Row '{r['label']}' could not be matched to a column.")
+                not_compared.append({"row": r["label"],
+                                     "n_values": sum(1 for c in r["values"] if c.get("value") is not None)})
                 continue
         rows.append({"label": r["label"], "stat": stat, "variable": var, "level": level})
         for i, cell in enumerate(r["values"]):
@@ -512,7 +521,7 @@ def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: 
                                            "row": r["label"], "col": i}})
     analysis = {"type": "group_summary", "group": group_col, "group_values": group_values,
                 "group_labels": header, "rows": rows}
-    return {"analysis": analysis, "comparisons": comparisons}, notes
+    return {"analysis": analysis, "comparisons": comparisons, "not_compared": not_compared}, notes
 
 
 def draft_figure(target: dict, document: dict, walkthrough: dict, profile: dict | None) -> tuple[dict, list]:
@@ -955,6 +964,11 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
         rows.append(row)
     checked = [r for r in rows if r["status"] in {"match", "mismatch"}]
     matched = [r for r in checked if r["status"] == "match"]
+    # Rows of the printed table left out of the plan (and not added back by hand since).
+    compared_rows = {((c.get("source") or {}).get("row") or "") for c in plan.get("comparisons", [])}
+    skipped = [x for x in plan.get("not_compared", []) if x.get("n_values") and x["row"] not in compared_rows]
+    left_out = sum(x["n_values"] for x in skipped)
+    skipped_rows = [x["row"] for x in skipped]
     if run_status != "succeeded":
         verdict = "could_not_check"
         summary = "The reproduction could not be checked because the run did not complete."
@@ -966,6 +980,13 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
         verdict = "could_not_check"
         summary = ("No reported values were available to compare with. The recomputed values are shown, but whether "
                    "they match the paper could not be checked.")
+    elif len(matched) == len(checked) and left_out:
+        # Every compared value matches, but part of the table was never compared: not a full reproduction.
+        verdict = "partial"
+        summary = (f"All {len(checked)} compared values match the paper, but {left_out} printed value"
+                   f"{'s' if left_out != 1 else ''} in {len(skipped_rows)} row{'s' if len(skipped_rows) != 1 else ''} "
+                   f"({', '.join(skipped_rows[:3])}{'…' if len(skipped_rows) > 3 else ''}) were not compared, because "
+                   "those rows could not be matched to the data.")
     elif len(matched) == len(checked):
         verdict = "matched"
         summary = f"All {len(checked)} compared values match the paper within the stated tolerance."
@@ -1005,7 +1026,8 @@ def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
     causes = []
     mism = [r for r in rows if r["status"] == "mismatch"]
     n_bad = [r for r in mism if r["kind"] == "n"]
-    coef_bad = [r for r in mism if r["kind"] in {"coef", "mean", "pct", "median"}]
+    coef_bad = [r for r in mism if r["kind"] in {"coef", "mean", "pct", "median", "sd", "min", "max"}]
+    summary_table = (plan.get("analysis") or {}).get("type") == "group_summary"
     se_bad = [r for r in mism if r["kind"] == "se"]
     r2_bad = [r for r in mism if r["kind"] == "r2"]
     decisions = plan.get("sample", {}).get("decisions", [])
@@ -1026,7 +1048,14 @@ def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
                       f"({d.get('rationale', '')}). Try the alternative option.")
             causes.append({"category": "ambiguous_method", "title": f"Researcher decision: {decision_short_label(d)}",
                            "detail": detail, "evidence": "inferred"})
-    if coef_bad and not n_bad:
+    if coef_bad and not n_bad and summary_table:
+        # Summary statistics have no model: differences come from which rows and values went in.
+        causes.append({"category": "implementation", "title": "Same sample size, different statistics",
+                       "detail": "Check how missing values were handled (each variable's available cases, or only rows "
+                                 "complete on every variable), how categories were coded (a share of 0–1 or a percent), "
+                                 "and whether missing-data codes such as 999 were excluded.",
+                       "evidence": "inferred"})
+    elif coef_bad and not n_bad:
         causes.append({"category": "implementation", "title": "Same sample, different estimates",
                        "detail": "The sample size matches, so the difference likely comes from the model "
                                  "specification (controls, variable coding, functional form) or weights.",

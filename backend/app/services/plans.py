@@ -138,6 +138,10 @@ def plan_view(db: Session, plan: Plan) -> dict:
             code_error = f"Could not generate code for this plan: {exc}"
     out = {**plan.to_dict(), "errors": errors + ([code_error] if code_error else []), "warnings": warnings,
            "code_preview": code, "etag": plan_etag(plan)}
+    if plan.status == "superseded":
+        newer = newer_version(db, plan)
+        if newer is not None:
+            out["newer"] = {"id": newer.id, "version": newer.version, "status": newer.status}
     if plan.kind == "analysis":
         # The columns of the data version this plan names, for the plan editor's choices.
         prof = _profile(db, plan) or {}

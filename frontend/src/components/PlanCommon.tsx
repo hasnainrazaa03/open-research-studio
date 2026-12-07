@@ -108,8 +108,10 @@ export function NewDataBanner({ plan, planFile, current, onChanged }: {
   current?: { file_id?: string; name?: string; version?: number } | null; onChanged: (p: PlanRec) => void;
 }) {
   const act = useAsyncAction();
-  const stale = isStale(act.error);
-  const latestId = stale ? String((act.error as ApiError).data.latest_id ?? "") : null;
+  // A superseded version says up front where its newer version is, instead of failing on the first click.
+  const newer = (plan as PlanRec & { newer?: { id: string; version: number } }).newer;
+  const stale = isStale(act.error) || !!newer;
+  const latestId = isStale(act.error) ? String((act.error as ApiError).data.latest_id ?? "") : newer?.id ?? null;
   if (!planFile?.file_id || !current?.file_id || planFile.file_id === current.file_id) return null;
   return (
     <div className="callout warn" style={{ marginTop: 10 }}>
@@ -129,7 +131,9 @@ export function NewDataBanner({ plan, planFile, current, onChanged }: {
             </button>
           )}
         </div>
-        {stale ? <div className="small" role="alert" style={{ marginTop: 6 }}>{(act.error as ApiError).message}</div> : <ErrorBox error={act.error} />}
+        {isStale(act.error) ? <div className="small" role="alert" style={{ marginTop: 6 }}>{(act.error as ApiError).message}</div>
+          : newer ? <div className="small" style={{ marginTop: 6 }}>This version was replaced by version {newer.version}; continue there so the two do not diverge.</div>
+          : <ErrorBox error={act.error} />}
       </div>
     </div>
   );

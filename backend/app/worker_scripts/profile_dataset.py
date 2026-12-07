@@ -398,10 +398,36 @@ def main() -> None:
             return str(int(v))
         return str(v)
 
+    # The text of the rows shown as evidence, exactly as written in the file ("18.0", "Inf", "NA"). Read with the
+    # same parser as the data (so row numbers line up), as plain strings, in chunks; typed values are the fallback.
+    masks = {id(w): w["_mask"].fillna(False).astype(bool) for w in warnings if w.get("_mask") is not None}
+    needed = sorted({int(i) for m in masks.values() for i in m[m].index[:20]})
+    raw_text = None
+    if needed and read_info.get("delimiter"):
+        try:
+            skip_bad = any("malformed" in x for x in read_info.get("warnings", []))
+            parts = []
+            for chunk in pd.read_csv(path, sep=read_info["delimiter"], encoding=read_info["encoding"], dtype=str,
+                                     keep_default_na=False, chunksize=200_000, nrows=n_rows,
+                                     on_bad_lines="skip" if skip_bad else "error"):
+                hit = chunk.index.intersection(needed)
+                if len(hit):
+                    parts.append(chunk.loc[hit])
+            if parts and list(parts[0].columns) == list(df.columns):
+                raw_text = pd.concat(parts)
+        except Exception:  # noqa: BLE001 - evidence falls back to the typed values
+            raw_text = None
+
     def evidence_rows(frame: pd.DataFrame) -> list[dict]:
         # Values as text; the data-row number (header not counted) under a key no column can use.
-        return [{"\u27e8row\u27e9": int(i) + 1, **{c: as_read(v) for c, v in r.items()}}
-                for i, r in frame.iterrows()]
+        out = []
+        for i, r in frame.iterrows():
+            if raw_text is not None and i in raw_text.index:
+                cells = {c: (v if v != "" else None) for c, v in raw_text.loc[i].items()}
+            else:
+                cells = {c: as_read(v) for c, v in r.items()}
+            out.append({"\u27e8row\u27e9": int(i) + 1, **cells})
+        return out
 
     head = df.head(100)
     sample = df.sample(n=min(100, n_rows), random_state=0).sort_index() if n_rows else df
@@ -409,7 +435,7 @@ def main() -> None:
     for w in warnings:
         mask = w.pop("_mask", None)
         if mask is not None:
-            mask = mask.fillna(False).astype(bool)
+            mask = masks.get(id(w), mask.fillna(False).astype(bool))
             w["n_rows_matched"] = int(mask.sum())
             w["rows"] = evidence_rows(df[mask].head(20))
 

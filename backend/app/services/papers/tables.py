@@ -30,8 +30,8 @@ CI = re.compile(rf"^[\[(]?({_CORE}),\s+({_CORE})[\])]?[*†‡§]*$")
 CONTINUED_MARK = re.compile(r"^\(?\s*(continued|cont\.?)\s*\)?\.?$|^\(?\s*continued (on|from)\b", re.I)
 PANEL = re.compile(r"^panel\s+[A-Z0-9]{1,2}\b", re.I)
 # Rows that close a block of grouped rows: they belong to no group heading.
-FOOTER_ROW = re.compile(r"^(constant|intercept|observations|n|no\.? of obs|number of|r-?squared|r2|r²|adj(usted)?\.? r|"
-                        r"pseudo|log.?likelihood|aic|bic|f[- ]stat)", re.I)
+FOOTER_ROW = re.compile(r"^(constant|intercept|observations|n|no\.? of obs\.?|number of \w+|r-?squared|r2|r²|"
+                        r"adj(usted)?\.? r\S*|pseudo r\S*|log.?likelihood|aic|bic|f[- ]stat\w*)(?![A-Za-z])", re.I)
 LABEL_HEADER = re.compile(r"^(variables?|characteristics?|measures?|items?|indicators?|covariates?|outcomes?|"
                           r"parameters?|paths?|models?)$", re.I)
 MODEL_NO = re.compile(r"^\((\d{1,2})\)$|^(\d{1,2})$")
@@ -282,7 +282,13 @@ def parse_table(caption: dict) -> dict:
     group: str | None = None
     panel: str | None = None
     prev_set = None  # what the previous line set: "panel", "group" or None
-    first_vals: list[dict] | None = None
+    group_x0: float | None = None   # where the current group heading starts
+    group_indented: bool | None = None  # are its rows indented under it? (decided by its first row)
+
+    def x0_of(e: dict) -> float | None:
+        toks = e["label_toks"] or e["vals"]
+        return toks[0]["x0"] if e["have"] and toks else None
+
     for idx, e in enumerate(entries):
         set_now = None
         if _model_numbers(e) is not None:
@@ -315,6 +321,7 @@ def parse_table(caption: dict) -> dict:
                 nxt = next((x for x in entries[idx + 1:] if x["vals"] or x["label"]), None)
                 if nxt is not None and nxt["vals"] and _group_like(e, nxt):
                     group, set_now = e["label"], "group"  # "Major" above "Finance 0.33 0.47": a group heading
+                    group_x0, group_indented = x0_of(e), None
                 else:
                     header_entries.append(e)
                     header_lines.append(e["line"])
@@ -324,6 +331,7 @@ def parse_table(caption: dict) -> dict:
                 rows[-1]["label"] = f"{rows[-1]['label']} {e['label']}".strip()  # a wrapped row label
             else:
                 group, set_now = e["label"], "group"
+                group_x0, group_indented = x0_of(e), None
             prev_set = set_now
             continue
         prev_set = None
@@ -344,6 +352,13 @@ def parse_table(caption: dict) -> dict:
             continue
         if kind == "indicator" or FOOTER_ROW.match(e["label"]):
             group = None  # controls, fixed effects, N and R² close the block of grouped rows above them
+        elif group is not None and group_x0 is not None and x0_of(e) is not None:
+            # Categories are often indented under their heading; a row back at the heading's indent is a new
+            # top-level variable (e.g. "GPA" after the categories of "Industry"), so the group ends there.
+            if group_indented is None:
+                group_indented = x0_of(e) > group_x0 + 2
+            elif group_indented and x0_of(e) <= group_x0 + 1.5:
+                group = None
         rows.append({"label": e["label"], "kind": kind, "group": group, "panel": panel, "page": e["page"], "_e": e})
 
     # Columns: from the model-number header's positions, else from where values are printed, else by count.

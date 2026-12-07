@@ -254,7 +254,10 @@ export default function DatasetProject() {
             )}
             {(() => {
               const pr = planId ? plan.data : undefined;
-              if (planId && plan.error) return <ErrorBox error={plan.error} />;
+              if (planId && plan.error) return <div className="stack">
+                <ErrorBox error={plan.error} />
+                <div><button className="btn" onClick={() => setParams((q) => { q.delete("plan"); return q; })}><Icon name="chevleft" size={14} />Back to the plans</button></div>
+              </div>;
               if (planId && !pr) return <Loading />;
               const target = pr ?? activePlan;
               if (!target) return null;

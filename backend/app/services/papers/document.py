@@ -145,7 +145,11 @@ def build_document(extracted: dict, file_id: str, file_name: str) -> dict:
                 sections.append(current_section)
                 last_top = ln["top"]
                 continue
-            if cap and (ln["bold"] or ln["size"] <= body + 0.5):
+            # A sentence that starts with a label and then refers to it ("Fig 3. The left part in Fig 3 shows…")
+            # is body text, not the caption.
+            self_ref = bool(cap and re.search(rf"\b(fig\.?|figure|table)\s+{re.escape(cap.group(2))}\b", cap.group(3) or "",
+                                              re.I))
+            if cap and not self_ref and (ln["bold"] or ln["size"] <= body + 0.5):
                 flush_para()
                 kind = "figure" if cap.group(1).lower().startswith("fig") else "table"
                 open_caption = {

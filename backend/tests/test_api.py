@@ -245,7 +245,12 @@ def test_decision_variants(client, assets):
     rep = client.get(f"/api/projects/{p['id']}/report").json()
     # Verdicts follow the project page's rule: the best of your own attempts (the drafted plan matched); the later
     # edited attempt (ages 18-64) is reported as the latest attempt, and variants are counted, not used.
-    assert rep["kind"] == "paper" and rep["headline"].startswith("2 of 3 detected results reproduced within tolerance")
+    # Table 1 compares 12 of its 14 printed values (no codebook here, so "Bachelor's degree" cannot be matched to a
+    # column): that is a partial reproduction, not "matched", and the summary names the row that was left out.
+    assert rep["kind"] == "paper" and rep["headline"].startswith("1 of 3 detected results reproduced within tolerance; "
+                                                                 "1 partly matched")
+    r1 = client.get(f"/api/runs/{r1['id']}").json()
+    assert r1["verdict"] == "partial" and "Bachelor's degree or higher" in r1["comparison"]["summary"]
     page = client.get(f"/api/papers/{p['id']}").json()["results"]
     assert page["table-2"]["verdict"] == "matched" and page["figure-1"]["verdict"] is None
     titles = [s["title"] for s in rep["sections"]]

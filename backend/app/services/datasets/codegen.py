@@ -104,14 +104,19 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
             c = ident[n]
             L += [f"_raw = df[{lit(c)}]",
                   f"df[{lit(c)}] = to_number(_raw)",
-                  f"_bad = _raw.notna() & df[{lit(c)}].isna()",
+                  "_inf = _raw.astype(str).str.strip().str.lower().isin(['inf', '-inf', '+inf', 'infinity', '-infinity'])",
+                  f"_bad = _raw.notna() & df[{lit(c)}].isna() & ~_inf",
+                  "if _inf.any():",
+                  "    _k = int(_inf.sum())",
+                  f"    RESULT['warnings'].append(f'{{_k}} infinite value{{\"s\" if _k != 1 else \"\"}} (Inf) of ' + {lit(n)} + ' '",
+                  "                              f'{\"were\" if _k != 1 else \"was\"} treated as missing.')",
                   "if _bad.any():",
+                  "    _k = int(_bad.sum())",
                   "    _ex = ', '.join(repr(x) for x in _raw[_bad].astype(str).unique()[:3])",
-                  f"    UNREADABLE[{lit(n)}] = int(_bad.sum())",
-                  f"    RESULT['warnings'].append(f'{{int(_bad.sum())}} values of ' + {lit(n)} + f' could not be read "
-                  f"as numbers (e.g. {{_ex}}) and were treated as missing.')",
-                  f"    print(f'{{int(_bad.sum())}} values of ' + {lit(n)} + f' could not be read as numbers "
-                  f"(e.g. {{_ex}}); treated as missing')"]
+                  f"    UNREADABLE[{lit(n)}] = _k",
+                  f"    RESULT['warnings'].append(f'{{_k}} value{{\"s\" if _k != 1 else \"\"}} of ' + {lit(n)} + f' could not be read "
+                  f"as numbers (e.g. {{_ex}}) and {{\"were\" if _k != 1 else \"was\"}} treated as missing.')",
+                  f"    print(f'{{_k}} value(s) of ' + {lit(n)} + f' could not be read as numbers (e.g. {{_ex}}); treated as missing')"]
     for f in pre.get("filters") or []:
         c = ident.get(f["column"])
         if not c:
@@ -142,7 +147,7 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
               "df = df.dropna(subset=list(LABEL))",
               'log_step(f"Dropped {n_before - len(df)} rows with missing values", df)']
     L += ["if len(df) < 10:",
-          "    _why = '; '.join(f'{n} values of {k} could not be read as numbers' for k, n in UNREADABLE.items())",
+          "    _why = '; '.join(f'{n} value{\"s\" if n != 1 else \"\"} of {k} could not be read as numbers' for k, n in UNREADABLE.items())",
           "    if _why:",
           '        fail(f"Fewer than 10 rows remain after preparation ({_why}).", '
           '"A column used as a number contains text. Correct its type in the profile, or fix those values in the '
