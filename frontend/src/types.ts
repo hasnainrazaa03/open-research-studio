@@ -288,7 +288,7 @@ export interface Target {
   title: string;
   page: number;
   note: string;
-  classification: "regression" | "descriptive" | "correlation" | "figure" | "unknown";
+  classification: "regression" | "descriptive" | "correlation" | "model_output" | "figure" | "unknown";
   n_reported_values: number;
   supported: boolean;
   support_note: string;
@@ -299,7 +299,11 @@ export interface Target {
     layout?: "columns" | "statistics_per_model" | "statistics_in_columns";
     /** What the parser could not settle, for the reader to check. */
     notes?: string[];
-    rows: { label: string; kind: string; group?: string; page?: number; values: { raw: string }[]; se?: { raw: string }[]; sd?: { raw: string }[]; stat?: { raw: string }[] }[];
+    rows: { label: string; kind: string; group?: string; page?: number; values: { raw: string }[]; se?: { raw: string }[]; sd?: { raw: string }[]; stat?: { raw: string }[];
+      /** z or t statistics and p-values printed beside each coefficient, keyed "stat:<column>" / "p:<column>". */
+      printed_alongside?: Record<string, string>;
+      /** The line could not be lined up with the columns; its printed text is kept for reference. */
+      unplaced?: boolean; printed?: string }[];
   };
 }
 

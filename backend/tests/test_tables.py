@@ -56,6 +56,8 @@ def test_model_header_wrapped_labels_and_continued_marks():
         line("Major: Arts, humanities and other", ["-0.009", "-0.030"], COLS[:2]),
         line("social sciences", ["(0.035)", "(0.042)"], COLS[:2]),
         line("Family background", [], []),
+        line("Parents: Professional", ["0.036", "-0.008"], COLS[:2]),
+        line("", ["(0.035)", "(0.044)"], COLS[:2]),
         line("Constant", ["7.399***", "7.575***"], COLS[:2]),
         line("", ["(0.139)", "(0.177)"], COLS[:2]),
         line("Grade FE", ["Yes", "No"], COLS[:2]),
@@ -63,10 +65,12 @@ def test_model_header_wrapped_labels_and_continued_marks():
         line("Observations", ["686", "645"], COLS[:2]),
     ))
     labels = [r["label"] for r in t["rows"]]
-    assert labels == ["Major: Arts, humanities and other social sciences", "Constant", "Grade FE", "Observations"]
+    assert labels == ["Major: Arts, humanities and other social sciences", "Parents: Professional", "Constant",
+                      "Grade FE", "Observations"]
     assert t["rows"][0]["se"][1]["raw"] == "(0.042)"
     assert t["rows"][1]["group"] == "Family background"
-    assert t["rows"][2]["kind"] == "indicator" and t["columns"] == ["(1)", "(2)"]
+    assert "group" not in t["rows"][2]  # the constant and the rows below it close the group
+    assert t["rows"][3]["kind"] == "indicator" and t["columns"] == ["(1)", "(2)"]
 
 
 def test_coefficient_statistic_p_columns_become_one_model_each():
@@ -151,36 +155,45 @@ def test_captions_continued_tables_panels_and_notes():
     a, b = targets["table-3-panel-a"], targets["table-3-panel-b"]
     assert a["label"] == "Table 3, Panel A" and a["title"].endswith("Log of starting wage")
     assert b["page"] == 2 and [r["label"] for r in b["table"]["rows"]] == ["GPA", "Observations"]
-    assert [r["label"] for r in a["table"]["rows"]] == ["GPA"]
+    assert [r["label"] for r in a["table"]["rows"]] == ["GPA", "Observations"]  # one N printed for both panels
 
 
 def test_summary_statistics_table_reproduces_end_to_end(tmp_path):
     rng = np.random.default_rng(3)
     df = pd.DataFrame({"math": rng.normal(450, 85, 400).round(1), "escs": rng.normal(-0.3, 1.1, 400).round(2),
                        "major": rng.choice(["Finance", "Management", "Economics"], 400)})
+    df.loc[[3, 17, 99], "escs"] = np.nan  # each statistic uses the rows where its own variable is present
     data_name = "pisa.csv"
     df.to_csv(tmp_path / data_name, index=False)
     fin = (df.major == "Finance").astype(float)
-    printed = [("Mathematics score (math)", df.math), ("Family SES (ESCS)", df.escs), ("Finance", fin)]
-    xs = [200, 260, 320, 380]
-    lines = [("Variable Mean SD Min Max", [[45, 85], [195, 215], [255, 265], [314, 326], [374, 386]])]
-    for label, x in printed:
-        lines.append(line(label, [f"{x.mean():.3f}", f"{x.std(ddof=1):.3f}", f"{x.min():.2f}", f"{x.max():.2f}"], xs))
-    lines.append(line("Observations", [str(len(df))], xs[:1]))
-    lines.insert(3, line("Major", [], []))
+    xs = [200, 260, 320, 380, 440]
+    stats = lambda x: [f"{x.mean():.3f}", f"{x.std(ddof=1):.3f}", f"{x.min():.2f}", f"{x.max():.2f}",  # noqa: E731
+                       str(int(x.notna().sum()))]
+    lines = [("Variable Mean SD Min Max N", [[45, 85], [195, 215], [255, 265], [314, 326], [374, 386], [437, 443]]),
+             line("Major", [], []),                       # a group heading as the first line, not a header
+             line("Finance", stats(fin)[:4] + [str(int(fin.sum()))], xs),
+             line("Scores", [], []),
+             line("Mathematics score (math)", stats(df.math), xs),
+             line("Family SES (ESCS)", stats(df.escs), xs),
+             line("Model R2 =", ["0.26"], xs[:1]),        # an annotation, not a row
+             line("Observations", [str(len(df))], xs[:1])]
     cap = caption(*lines, title="Descriptive statistics")
     cap.update({"id": "table-1", "kind": "table", "label": "Table 1", "page": 3})
     doc = {"file_id": "f1", "file_name": "p.pdf", "captions": [cap], "sentences": []}
     target = detect_targets(doc)[0]
-    assert target["table"]["layout"] == "statistics_in_columns" and target["supported"]
+    tb = target["table"]
+    assert tb["layout"] == "statistics_in_columns" and tb["column_stats"][-1] == "count" and target["supported"]
+    assert tb["rows"][0]["group"] == "Major" and [r["label"] for r in tb["rows"]][-1] == "Observations"
+    assert any("R2 = 0.26" in n for n in tb["notes"])
     profile = {"columns": [{"name": "math", "kind": "numeric"}, {"name": "escs", "kind": "numeric"},
                            {"name": "major", "kind": "categorical",
                             "categories": {"top_values": [{"value": v} for v in ["Finance", "Management", "Economics"]]}}]}
     wt = {"variables": [{"name": c, "label": c, "role": "other"} for c in ("math", "escs", "major")]}
     plan = draft_plan(target, doc, wt, profile, [], {"file_id": "d1", "name": data_name, "sha256": "x"}, [])
-    assert plan["analysis"]["whole_sample"] and not plan["blockers"]
+    assert plan["analysis"]["whole_sample"] and not plan["blockers"] and not plan["sample"]["dropna"]["enabled"]
     keys = {c["key"] for c in plan["comparisons"]}
-    assert {"stat:mean:math", "stat:sd:escs", "stat:mean:major:Finance", "stat:count:_"} <= keys
+    assert {"stat:mean:math", "stat:sd:escs", "stat:count:escs", "stat:mean:major:Finance",
+            "stat:count:major:Finance", "stat:count:_"} <= keys
     job = new_job_dir("test")
     shutil.copyfile(tmp_path / data_name, job / "inputs" / data_name)
     (job / "code" / "main.py").write_text(generate_code(plan))
@@ -189,4 +202,14 @@ def test_summary_statistics_table_reproduces_end_to_end(tmp_path):
     shutil.rmtree(job)
     assert res.exit_code == 0, res.stderr[-2000:]
     cmp = compare(plan, out["result"], "succeeded")
-    assert cmp["verdict"] == "matched" and cmp["n_checked"] == 13, [(r["key"], r["status"]) for r in cmp["rows"]]
+    assert cmp["verdict"] == "matched" and cmp["n_checked"] == 16, [(r["key"], r["status"]) for r in cmp["rows"]]
+
+
+def test_model_output_tables_are_not_offered_as_group_summaries():
+    t = parse_table(caption(
+        ("Path Coefficient Posterior SD 95% Credibility interval", [[45, 70], [190, 240], [245, 280], [282, 292],
+                                                                    [330, 345], [347, 390], [392, 430]]),
+        line("Student SES- > Math", ["13.91", "2.48", "9.13, 18.80*"], [215, 275, 380]),
+        line("Staff shortage- > Math", ["−2.06", "0.48", "−3.01, −1.13*"], [215, 275, 380]),
+    ))
+    assert t["classification"] == "model_output"

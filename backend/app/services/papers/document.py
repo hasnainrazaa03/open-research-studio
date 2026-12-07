@@ -22,7 +22,7 @@ KNOWN_SECTIONS = re.compile(
 NUMBERED_HEADING = re.compile(r"^(\d+(\.\d+)*)\.?\s+[A-Z][^.]{1,90}$")
 # "Table 2. Title", "Table 2: Title", "TABLE 2 | Title" (Frontiers), "Table 2 — Title", or "Table 2" alone with the
 # title on the next line (Elsevier).
-CAPTION = re.compile(r"^(Table|Figure|Fig\.)\s+([A-Z]?\d+[a-z]?)(?:\s*[.:|\u2014\u2013]\s*(.*)|\s*)$", re.I)
+CAPTION = re.compile(r"^(Table|Figure|Fig\.?)\s+([A-Z]?\d+[a-z]?)(?:\s*[.:|\u2014\u2013]\s*(.*)|\s*)$", re.I)
 CONTINUED = re.compile(r"^\(?\s*(cont(inued|\.|'d|d\.?)?|continuation)\b", re.I)
 # Lines under a table that belong to its notes, not its body (significance legends, what the parentheses hold).
 TABLE_NOTE = re.compile(
@@ -164,6 +164,10 @@ def build_document(extracted: dict, file_id: str, file_name: str) -> dict:
                     # A note printed under the first part must not swallow the continued rows.
                     earlier["_note_before"] = _join_lines([earlier.get("_note_before", ""), earlier["note"]])
                     earlier["note"] = ""
+                    last_top = ln["top"]
+                    continue
+                if earlier is not None and kind == "figure":
+                    open_caption = None  # the same figure's caption printed again (PLOS repeats it): keep the first
                     last_top = ln["top"]
                     continue
                 if earlier is not None:

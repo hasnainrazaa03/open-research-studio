@@ -878,3 +878,4 @@ main:focus { outline: none; }
 .table-note svg { flex: none; margin-top: 2px; }
 
 .ws-dot.bad { background: var(--bad, #d1242f); }
+.t-warn-text { color: var(--warn); }

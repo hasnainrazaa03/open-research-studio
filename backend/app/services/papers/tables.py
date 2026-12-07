@@ -29,6 +29,11 @@ MEANSD = re.compile(r"^(\S+?)\s*±\s*(\S+)$")
 CI = re.compile(rf"^[\[(]?({_CORE}),\s+({_CORE})[\])]?[*†‡§]*$")
 CONTINUED_MARK = re.compile(r"^\(?\s*(continued|cont\.?)\s*\)?\.?$|^\(?\s*continued (on|from)\b", re.I)
 PANEL = re.compile(r"^panel\s+[A-Z0-9]{1,2}\b", re.I)
+# Rows that close a block of grouped rows: they belong to no group heading.
+FOOTER_ROW = re.compile(r"^(constant|intercept|observations|n|no\.? of obs|number of|r-?squared|r2|r²|adj(usted)?\.? r|"
+                        r"pseudo|log.?likelihood|aic|bic|f[- ]stat)", re.I)
+LABEL_HEADER = re.compile(r"^(variables?|characteristics?|measures?|items?|indicators?|covariates?|outcomes?|"
+                          r"parameters?|paths?|models?)$", re.I)
 MODEL_NO = re.compile(r"^\((\d{1,2})\)$|^(\d{1,2})$")
 INDICATOR = {"yes", "no", "x", "✓", "✔", "—", "-", "y", "n"}
 HEADER_LABEL = re.compile(r"^(variables?|models?|dependent variables?:?|specifications?|columns?|outcomes?:?)$", re.I)
@@ -53,6 +58,10 @@ PAREN_IS_STAT = re.compile(r"\b[tz][- ]?(stat(istic)?s?|values?|ratios?)\b[^.]{0
 PAREN_IS_SE = re.compile(r"standard errors?[^.]{0,30}(parenthes|brackets)|(parenthes|brackets)[^.]{0,30}standard err",
                          re.I)
 DESCRIPTIVE_TITLE = re.compile(r"descriptive|summary statistics|characteristics|\bmeans?\b|sample", re.I)
+# Columns of model output that is not a coefficient-per-column regression table (multilevel variance components,
+# Bayesian path coefficients, fit statistics): recognised so it is not drafted as a group summary.
+MODEL_OUTPUT = re.compile(r"posterior|credib|\bICC\b|\bPCV\b|\bDIC\b|\bPPP\b|\bAIC\b|\bBIC\b|variance|indirect|"
+                          r"loading|interval|\bCI\b|estimate|coef|odds ratio|β|\bbeta\b", re.I)
 REGRESSION_WORDS = re.compile(r"\b(coef(ficient)?s?|regressions?|odds ratios?|OLS|logit|probit|estimates?|"
                               r"effects? of)\b", re.I)
 
@@ -221,7 +230,7 @@ def _names(entries: list[dict], centres: list[float]) -> list[str]:
         if len(ph) < len(centres):
             for k, a in enumerate(centres):
                 q = min(ph, key=lambda q: abs(mid(q) - a))
-                if abs(mid(q) - a) <= (q["x1"] - q["x0"]) / 2 + _spacing(centres, k):
+                if abs(mid(q) - a) <= (q["x1"] - q["x0"]) / 2 + 0.75 * _spacing(centres, k):
                     names[k].append(q["t"])
         else:
             for q in ph:
@@ -229,6 +238,19 @@ def _names(entries: list[dict], centres: list[float]) -> list[str]:
                 if abs(centres[k] - mid(q)) <= 0.5 * _spacing(centres, k) + 2:
                     names[k].append(q["t"])
     return [" ".join(n)[:60] for n in names]
+
+
+def _group_like(e: dict, nxt: dict) -> bool:
+    """A label-only line just above the first data row is a group heading ("Employment status" above "Employed"),
+    not a column header, when it sits in the row-label column and is not a header word such as "Variables"."""
+    label = e["label"]
+    if not label or len(label.split()) > 6 or LABEL_HEADER.match(label) or PANEL.match(label):
+        return False
+    if any(next((n for n, rx in STAT_HEADERS + ROLES if rx.match(w)), None) for w in label.split()):
+        return False
+    if e["have"] and nxt["have"] and e["label_toks"]:
+        return max(t["x1"] for t in e["label_toks"]) < min(_centre(v) for v in nxt["vals"]) - 15
+    return len(label.split()) <= 4
 
 
 def _role(text: str) -> str | None:
@@ -253,13 +275,15 @@ def parse_table(caption: dict) -> dict:
                         "size": sizes[i] if i < len(sizes) else None})
 
     rows: list[dict] = []
+    notes: list[str] = []
     header_entries: list[dict] = []
     header_lines: list[str] = []
     model_hdr: dict | None = None
     group: str | None = None
     panel: str | None = None
     prev_set = None  # what the previous line set: "panel", "group" or None
-    for e in entries:
+    first_vals: list[dict] | None = None
+    for idx, e in enumerate(entries):
         set_now = None
         if _model_numbers(e) is not None:
             if model_hdr is None:
@@ -269,8 +293,16 @@ def parse_table(caption: dict) -> dict:
                 header_lines.append(e["line"])
             prev_set = None
             continue
+        if e["vals"] and re.search(r"=\s*$", e["label"]):
+            notes.append(f"Printed with the table: {e['line']}")  # "R2 = 0.26": a model annotation, not a row
+            continue
         if not e["vals"]:
-            lower = re.match(r"^[a-z(]", e["label"]) and len(e["label"]) < 60
+            # A wrapped row label continues in lower case, after "- >" or "(", as a plural abbreviation ("FEs"),
+            # or after a label that stops mid-phrase ("... and", "Grade-").
+            prev_label = rows[-1]["label"] if rows else ""
+            lower = (bool(re.match(r"^[a-z(\-–>/&+]", e["label"])) or bool(re.fullmatch(r"[A-Z]{1,3}s", e["label"]))
+                     or bool(re.search(r"(\b(of|and|or|in|for|with|the|to|by|at|on)|[-–/])$", prev_label))
+                     ) and len(e["label"]) < 60
             if PANEL.match(e["label"]):
                 panel, group, set_now = e["label"], None, "panel"  # "Panel B: Log of current wage"
             elif lower and prev_set == "panel":
@@ -280,8 +312,12 @@ def parse_table(caption: dict) -> dict:
                 group = f"{group} {e['label']}"
                 set_now = "group"
             elif not rows:
-                header_entries.append(e)
-                header_lines.append(e["line"])
+                nxt = next((x for x in entries[idx + 1:] if x["vals"] or x["label"]), None)
+                if nxt is not None and nxt["vals"] and _group_like(e, nxt):
+                    group, set_now = e["label"], "group"  # "Major" above "Finance 0.33 0.47": a group heading
+                else:
+                    header_entries.append(e)
+                    header_lines.append(e["line"])
             elif _norm(e["line"]) in {_norm(h) for h in header_lines}:
                 pass  # a header repeated on the page a table continues on
             elif lower:
@@ -302,6 +338,12 @@ def parse_table(caption: dict) -> dict:
             prev["_paren"] = e  # standard errors (or t statistics) printed under the coefficients
             continue
         kind = "indicator" if all(v["t"].lower() in INDICATOR for v in e["vals"]) else "value"
+        if not rows and kind == "indicator" and all(len(v["t"]) == 1 for v in e["vals"]):
+            header_entries.append(e)  # "Variables Mean SD Min Max N": the last header word is not a "No"
+            header_lines.append(e["line"])
+            continue
+        if kind == "indicator" or FOOTER_ROW.match(e["label"]):
+            group = None  # controls, fixed effects, N and R² close the block of grouped rows above them
         rows.append({"label": e["label"], "kind": kind, "group": group, "panel": panel, "page": e["page"], "_e": e})
 
     # Columns: from the model-number header's positions, else from where values are printed, else by count.
@@ -323,13 +365,11 @@ def parse_table(caption: dict) -> dict:
             far = [x for x in joined if min(abs(x - a) for a in anchors) > 0.5 * sp]
             if far:
                 anchors = sorted(anchors + _cluster(far))
-    notes: list[str] = []
-    unplaced = 0
+    unplaced: list[str] = []
 
     def place(e: dict, n: int, indicator: bool = False) -> list[dict]:
         """The row's cells in their printed columns. With measured columns, a row that cannot be placed is left
         empty rather than guessed (its numbers would otherwise be compared under the wrong column)."""
-        nonlocal unplaced
         cells = [dict(EMPTY) if not indicator else {"raw": ""} for _ in range(n)]
         vals = list(e["vals"])
         if anchors:
@@ -341,8 +381,7 @@ def parse_table(caption: dict) -> dict:
             elif len(vals) == n:
                 idx = list(range(n))
             if idx is None:
-                unplaced += 1
-                return cells
+                return None
         else:
             idx = list(range(min(len(vals), n)))
         for k, v in zip(idx, vals):
@@ -358,12 +397,25 @@ def parse_table(caption: dict) -> dict:
                 r["label"] = f"{r['label']} {' '.join(v['t'] for v in lead)}".strip()
     n = len(anchors) if anchors else max((len(r["_e"]["vals"]) for r in rows), default=0)
     for r in rows:
-        r["values"] = place(r["_e"], n, r["kind"] == "indicator")
+        cells = place(r["_e"], n, r["kind"] == "indicator")
+        if cells is None:
+            # Keep the label readable (the numbers it swallowed are not part of it) and say which row it is.
+            toks = r["label"].split()
+            cut = next((i for i, t in enumerate(toks) if _is_value(t) or re.match(r"^[\d(<>≤≥−\-]", t)), len(toks))
+            r["label"] = " ".join(toks[:cut]) or r["label"]
+            r["printed"] = r["_e"]["line"]
+            r["unplaced"] = True
+            unplaced.append(r["label"])
+            cells = [dict(EMPTY) if r["kind"] != "indicator" else {"raw": ""} for _ in range(n)]
+        r["values"] = cells
         if "_paren" in r:
-            r["se"] = place(r.pop("_paren"), n)
+            se = place(r.pop("_paren"), n)
+            if se is not None:
+                r["se"] = se
     if unplaced:
-        notes.append(f"{unplaced} line{'s' if unplaced > 1 else ''} of this table could not be lined up with its "
-                     "columns, so their values were left out. Add them by hand if you need them.")
+        names = ", ".join(f"“{u}”" for u in unplaced[:4]) + (" and others" if len(unplaced) > 4 else "")
+        notes.append(f"The values of {names} could not be lined up with the table's columns, so they were left "
+                     "out. Add them by hand if you need them.")
 
     # Column names
     columns = [f"Column {i + 1}" for i in range(n)]
@@ -455,6 +507,8 @@ def parse_table(caption: dict) -> dict:
     elif layout == "statistics_per_model" or (paren_kind in {"se", "stat"} and has_paren_rows) or (
             stat_rows and (model_hdr is not None or REGRESSION_WORDS.search(context))):
         classification = "regression"
+    elif value_rows and layout == "columns" and MODEL_OUTPUT.search(" ".join(columns + header_lines)):
+        classification = "model_output"
     elif value_rows:
         classification = "descriptive"
     else:
@@ -482,7 +536,15 @@ def split_panels(table: dict) -> list[tuple[str, dict]]:
     same column numbers. Value rows stay in their panel; rows of indicators (controls, fixed effects) are printed
     once for the whole table and apply to every panel."""
     out = []
-    for name in table.get("panels", []):
-        rows = [r for r in table["rows"] if r.get("panel") == name or r["kind"] == "indicator"]
+    panels = table.get("panels", [])
+    if not panels:
+        return out
+    is_n = lambda r: re.match(r"^(observations|n|no\.? of obs|number of observations)$", r["label"], re.I)  # noqa: E731
+    shared_n = [r for r in table["rows"] if is_n(r) and r.get("panel") == (panels[-1] if panels else None)]
+    if shared_n and any(is_n(r) for r in table["rows"] if r.get("panel") != panels[-1]):
+        shared_n = []  # each panel prints its own N
+    for name in panels:
+        rows = [r for r in table["rows"] if r.get("panel") == name or r["kind"] == "indicator"
+                or (r in shared_n and name != panels[-1])]
         out.append((name, {**table, "rows": rows, "panels": [name]}))
     return out

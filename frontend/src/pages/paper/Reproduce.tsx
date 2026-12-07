@@ -12,7 +12,7 @@ import type { Evidence, PaperState, PlanRec, Target } from "../../types";
 
 const TARGET_KIND: Record<string, string> = {
   regression: "Regression table", descriptive: "Descriptive table", summary: "Summary statistics table",
-  correlation: "Correlation matrix", figure: "Figure",
+  correlation: "Correlation matrix", model_output: "Model estimates", figure: "Figure",
 };
 
 function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean }) {
@@ -43,7 +43,8 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
             <thead><tr><th>Row (as printed)</th>{t.table!.columns.map((c, j) => <th key={j} className="num">{c}</th>)}</tr></thead>
             <tbody>{rows.map((r, i) => {
               const under = r.se ?? r.sd ?? r.stat;
-              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}</td>{t.table!.columns.map((_, j) => <td key={j} className="num">{r.values[j]?.raw ?? ""}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}</td>)}</tr>;
+              const beside = (col: string) => Object.entries(r.printed_alongside ?? {}).filter(([k]) => k.endsWith(`:${col}`)).map(([, v]) => v).join("  ");
+              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => <td key={j} className="num">{r.values[j]?.raw ?? ""}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>)}</tr>;
             })}</tbody>
           </table></div>
         )}
@@ -190,11 +191,11 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
               {a.type === "regression" && (
                 <div className="stack">
                   <div className="row wrap" style={{ gap: 12 }}>
-                    <div className="field" style={{ width: 220 }}><label>Outcome <EvidenceBadge ev={a.outcome_evidence ?? "inferred"} compact /></label>
-                      <select className="select" value={a.outcome ?? ""} onChange={(e) => change((d) => { d.analysis.outcome = e.target.value; })}>
+                    <div className="field" style={{ width: 220 }}><label htmlFor="repro-outcome">Outcome <EvidenceBadge ev={a.outcome_evidence ?? "inferred"} compact /></label>
+                      <select id="repro-outcome" className="select" value={a.outcome ?? ""} onChange={(e) => change((d) => { d.analysis.outcome = e.target.value; })}>
                         <option value="">Choose…</option>{columns.map((c) => <option key={c}>{c}</option>)}</select></div>
-                    <div className="field" style={{ width: 220 }}><label>Estimator</label>
-                      <select className="select" value={a.model} onChange={(e) => change((d) => { d.analysis.model = e.target.value; })}>
+                    <div className="field" style={{ width: 220 }}><label htmlFor="repro-model">Estimator</label>
+                      <select id="repro-model" className="select" value={a.model} onChange={(e) => change((d) => { d.analysis.model = e.target.value; })}>
                         <option value="ols">OLS (linear / linear probability)</option><option value="logit">Logistic regression</option></select></div>
                   </div>
                   {(a.models ?? []).map((m: any, mi: number) => (
@@ -218,16 +219,16 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
               )}
               {a.type === "group_summary" && (
                 <div className="stack">
-                  <div className="field" style={{ width: 240 }}><label>Group columns by</label>
-                    <select className="select" value={a.group ?? ""} onChange={(e) => change((d) => { d.analysis.group = e.target.value || null; })}>
+                  <div className="field" style={{ width: 240 }}><label htmlFor="repro-group">Group columns by</label>
+                    <select id="repro-group" className="select" value={a.group ?? ""} onChange={(e) => change((d) => { d.analysis.group = e.target.value || null; })}>
                       <option value="">{a.whole_sample ? "Whole sample (no grouping)" : "Choose…"}</option>{columns.map((c) => <option key={c}>{c}</option>)}</select></div>
                   <div className="table-wrap"><table className="table compact">
                     <thead><tr><th>Row in the paper</th><th>Statistic</th><th>Variable</th><th>Category</th></tr></thead>
                     <tbody>{(a.rows ?? []).map((r: any, i: number) => (
                       <tr key={i}><td>{r.label}</td>
-                        <td><select className="select" style={{ height: 28 }} value={r.stat} onChange={(e) => change((d) => { d.analysis.rows[i].stat = e.target.value; })}>
+                        <td><select className="select" style={{ height: 28 }} aria-label={`Statistic for ${r.label}`} value={r.stat} onChange={(e) => change((d) => { d.analysis.rows[i].stat = e.target.value; })}>
                           <option value="count">count</option><option value="mean">mean</option><option value="median">median</option><option value="pct">percent (mean × 100)</option><option value="sd">standard deviation</option><option value="min">minimum</option><option value="max">maximum</option></select></td>
-                        <td>{r.stat === "count" ? <span className="subtle">—</span> : <select className="select" style={{ height: 28 }} value={r.variable ?? ""} onChange={(e) => change((d) => { d.analysis.rows[i].variable = e.target.value; })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>}</td>
+                        <td>{r.stat === "count" && !r.variable ? <span className="subtle">— (all rows)</span> : <select className="select" style={{ height: 28 }} aria-label={`Variable for ${r.label}`} value={r.variable ?? ""} onChange={(e) => change((d) => { d.analysis.rows[i].variable = e.target.value; })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>}</td>
                         <td className="small">{r.level ?? "—"}</td></tr>))}</tbody>
                   </table></div>
                 </div>
@@ -307,7 +308,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                   <datalist id="keys">{keys.map((k) => <option key={k} value={k} />)}</datalist>
                   <div style={{ marginTop: 8 }}><button ref={addRef} className="btn xs" onClick={() => { const id = `c${Date.now()}`; change((d) => { d.comparisons = [...(d.comparisons ?? []), { id, label: "New value", key: keys[0], kind: "value", reported: null, tolerance: { type: "abs", value: 0.001, label: "±0.001" }, evidence: "user" }]; }); setEditRow(id); setSel(id); }}><Icon name="plus" size={12} />Add a value to compare</button></div>
                 </div>
-                {showPage && nComp > 0 && <PagePane projectId={state.project.id} page={data.target.page} anchor={data.target.label} focus={focus} onLocate={setLocated} />}
+                {showPage && nComp > 0 && <PagePane projectId={state.project.id} page={selected?.source?.page ?? data.target.page} anchor={data.target.label} focus={focus} onLocate={setLocated} />}
               </div>
             </div>
           </>

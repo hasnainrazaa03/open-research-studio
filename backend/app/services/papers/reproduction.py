@@ -71,6 +71,9 @@ def _target(t: dict, cap: dict, parsed: dict | None) -> dict:
                        "Descriptive table: group statistics are recomputed and compared cell by cell.",
         "correlation": "Correlation matrix: recomputing correlations is not supported yet. The table is shown "
                        "so you can read it next to the paper.",
+        "model_output": "Model estimates (for example variance components, path coefficients or fit statistics): "
+                        "this layout cannot be reproduced automatically yet. The table is shown so you can read it "
+                        "next to the paper.",
         "figure": "Figure: the plotted summary is recomputed. Values read from a figure must be entered by "
                   "you, otherwise the comparison cannot be checked.",
     }.get(t["classification"], "This table's layout was not recognized; it cannot be reproduced automatically.")
@@ -305,7 +308,8 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
         models.append({"name": col if col.startswith("(") else f"({i + 1})", "terms": terms,
                        "squared": [v for v in squared if v in terms],
                        "categorical": [v for v in terms if v in categorical],
-                       "description": "Key variable only" if not with_controls else "With controls"})
+                       "description": (f"{col} · " if not re.match(r"^\(\d+\)$|^Column \d+$", col) else "")
+                                      + ("Key variable only" if not with_controls else "With controls")})
     if not ctrl_flags and ncols > 1:
         notes.append("The table does not indicate which columns include controls; all columns use the full "
                      "specification. Edit the models if this is wrong.")
@@ -314,6 +318,23 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
     full = " ".join(s["text"] for s in document["sentences"]) + " " + target["title"]
     if re.search(r"\blogit\b|logistic regression", full, re.I) and not re.search(r"linear probability", full, re.I):
         model_type = "logit"
+    # Estimators this workbench cannot run: say so, since their coefficients will not match OLS or logit ones.
+    context = f"{target.get('title', '')} {target.get('note', '')}"
+    unsupported = [name for rx, name in [
+        (r"\bprobit\b", "probit"), (r"\b2SLS\b|two[- ]stage least squares|instrumental variables?|\bIV\b", "two-stage least squares (IV)"),
+        (r"\btobit\b", "tobit"), (r"\bpoisson\b", "Poisson"), (r"negative binomial", "negative binomial"),
+        (r"random[- ]effects?|multilevel|mixed[- ]effects?|hierarchical linear", "multilevel / random effects"),
+        (r"\bhazard|\bcox\b", "survival (hazard)"), (r"\bGMM\b", "GMM"), (r"quantile regression", "quantile"),
+        (r"ordered (logit|probit)", "ordered logit/probit")] if re.search(rx, context, re.I)]
+    if unsupported:
+        notes.append(f"The table reports {', '.join(unsupported)} estimates. This workbench estimates OLS or logit only, "
+                     "so these coefficients are not expected to match the printed ones; treat a run as an "
+                     "approximation, or reproduce a different result.")
+    subgroups = [c for c in table["columns"] if re.search(r"\b(men|women|male|female|boys|girls|urban|rural)\b", c, re.I)]
+    if subgroups:
+        notes.append(f"The columns are headed {', '.join(dict.fromkeys(subgroups))}: the paper estimates them on separate "
+                     "samples. This plan uses the same sample for every model, so add a filter to the sample and "
+                     "compare one group at a time.")
 
     comparisons = []
     for r in table["rows"]:
@@ -404,6 +425,7 @@ def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
                                                "row": r["label"], "col": i}})
             continue
         label = f"{r['group']} {r['label']}" if r.get("group") else r["label"]
+        shown = f"{r['group']}: {r['label']}" if r.get("group") else r["label"]  # "Industry: Finance" vs "Major: Finance"
         var = _variable_for_row(label, variables, cols)
         if not var:
             notes.append(f"Row '{r['label']}' could not be matched to a column.")
@@ -416,10 +438,10 @@ def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
                         SequenceMatcher(None, lv.lower(), r["label"].lower()).ratio(), default=None)
         for i, cell in cells:
             stat = stats[i]
-            rows.append({"label": r["label"], "stat": stat, "variable": var, "level": level})
+            rows.append({"label": shown, "stat": stat, "variable": var, "level": level})
             kind = "n" if stat == "count" else stat
             key = f"stat:{stat}:{var}" + (f":{level}" if level else "")
-            comparisons.append({"id": f"c{len(comparisons) + 1}", "label": f"{r['label']} — {table['columns'][i]}",
+            comparisons.append({"id": f"c{len(comparisons) + 1}", "label": f"{shown} — {table['columns'][i]}",
                                 "key": key, "kind": kind, "reported": cell["value"],
                                 "reported_raw": cell["raw"], "tolerance": tolerance_for(cell["decimals"], kind),
                                 "evidence": "stated",
@@ -521,6 +543,19 @@ def draft_plan(target: dict, document: dict, walkthrough: dict, profile: dict | 
     else:
         body, notes = draft_figure(target, document, walkthrough, profile)
     notes = list((target.get("table") or {}).get("notes", [])) + notes
+    if body["analysis"].get("whole_sample") and not sample["dropna"].get("evidence") == "stated":
+        # A summary-statistics table usually reports each variable on the rows where it is present; dropping every
+        # row that misses any variable in the table would change all the other statistics.
+        sample["dropna"] = {**sample["dropna"], "enabled": False, "evidence": "inferred",
+                            "description": "Use only rows complete on every variable in the table (unticked: each "
+                                           "statistic uses the rows where its own variable is present)"}
+    if not data_file:
+        # Without data no row can be matched to a column; one note says so instead of one per row.
+        unmatched = [n for n in notes if "could not be matched to a column" in n]
+        notes = [n for n in notes if n not in unmatched]
+        if unmatched:
+            notes.append(f"{len(unmatched)} rows of the table could not be matched to data columns yet, because no "
+                         "dataset is attached. Attach the data under Materials and plan this result again.")
     if body["analysis"].get("type") != "regression":
         # The summary templates compute unweighted statistics with no standard errors, so these decisions would
         # change nothing; offering them would suggest the result was tested against them.
@@ -592,6 +627,9 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
     elif a.get("type") == "group_summary":
         if not a.get("group") and not a.get("whole_sample"):
             errors.append("Choose a grouping variable.")
+        if a.get("group") and a.get("whole_sample"):
+            errors.append("This table's values are statistics of the whole sample, so grouping would compute different "
+                          "numbers than the ones compared. Set “Group columns by” back to Whole sample.")
         need(a.get("group"), "Grouping variable")
         for r in a.get("rows", []):
             if r.get("stat") != "count":
@@ -815,7 +853,10 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
             if whole:
                 # One value per row and statistic, on the analytic sample (no grouping).
                 if stat == "count":
-                    L.append(f"val = int(df[{lit(ident[var])}].notna().sum())" if var else "val = len(df)")
+                    if var and level is not None:
+                        L.append(f"val = int((df[{lit(ident[var])}].astype(str) == {lit(level)}).sum())")
+                    else:
+                        L.append(f"val = int(df[{lit(ident[var])}].notna().sum())" if var else "val = len(df)")
                 elif level is not None:
                     # One category of a variable: the statistic of its 0/1 indicator (the mean is a share).
                     L.append(f"x = (df[{lit(ident[var])}].astype(str) == {lit(level)}).astype(float)")
@@ -850,8 +891,9 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                       f"'x_label': {lit(g)}, 'y_label': {lit(var)}, 'data': chart_rows, 'error_bars': '95% CI'}})"]
         L += ["summary = pd.DataFrame(summary_rows).pivot_table(index='row', columns='group', values='value', "
               "aggfunc='first', sort=False).reset_index()",
+              "summary = summary.round(4).astype(object).where(summary.notna(), '')  # not printed for that row",
               "add_table('summary', " + lit("Recomputed summary statistics" if whole else "Recomputed group statistics")
-              + ", summary.round(4))", ""]
+              + ", summary)", ""]
     L += ["# %% [markdown]", "# ## 4. Save outputs", "# %%", "save()", ""]
     return "\n".join(L)
 
@@ -916,6 +958,10 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
     if run_status != "succeeded":
         verdict = "could_not_check"
         summary = "The reproduction could not be checked because the run did not complete."
+    elif not checked and rows and any(r["reason"].startswith("The run did not produce") for r in rows):
+        verdict = "could_not_check"
+        summary = (f"The run did not produce any of the {len(rows)} values the plan compares (their output keys do not "
+                   "match what the code computed). Check the plan's variables and grouping against the table.")
     elif not checked:
         verdict = "could_not_check"
         summary = ("No reported values were available to compare with. The recomputed values are shown, but whether "
