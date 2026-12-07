@@ -20,7 +20,16 @@ KNOWN_SECTIONS = re.compile(
     re.I,
 )
 NUMBERED_HEADING = re.compile(r"^(\d+(\.\d+)*)\.?\s+[A-Z][^.]{1,90}$")
-CAPTION = re.compile(r"^(Table|Figure|Fig\.)\s+([A-Z]?\d+[a-z]?)[.:]\s*(.*)$", re.I)
+# "Table 2. Title", "Table 2: Title", "TABLE 2 | Title" (Frontiers), "Table 2 — Title", or "Table 2" alone with the
+# title on the next line (Elsevier).
+CAPTION = re.compile(r"^(Table|Figure|Fig\.)\s+([A-Z]?\d+[a-z]?)(?:\s*[.:|\u2014\u2013]\s*(.*)|\s*)$", re.I)
+CONTINUED = re.compile(r"^\(?\s*(cont(inued|\.|'d|d\.?)?|continuation)\b", re.I)
+# Lines under a table that belong to its notes, not its body (significance legends, what the parentheses hold).
+TABLE_NOTE = re.compile(
+    r"^(notes?|sources?|abbreviations?)\s*[:.]|^\*+\s*[pP]\s*[<≤]|^[pP]\s*[<≤]\s*0?\.\d|^[*†‡§]+\s?[A-Z][a-z]|"
+    r"^(robust |clustered |heteroskedasticity[- ]robust |bootstrap(ped)? )?(standard errors?|t[- ]statistics?|"
+    r"z[- ]statistics?)\b.{0,40}\b(in|reported in) (parenthes|brackets)", re.I)
+DOI_LINE = re.compile(r"^https?://(dx\.)?doi\.org/\S+$")
 SENT_SPLIT = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z(\"'])")
 ABBREV = re.compile(r"\b(e\.g|i\.e|et al|etc|vs|Fig|Eq|No|cf|approx|resp)\.$", re.I)
 
@@ -70,7 +79,11 @@ def build_document(extracted: dict, file_id: str, file_name: str) -> dict:
         for ln in pages[0]["lines"][:15]:
             if ln["size"] >= max_size - 0.5 and ln["size"] > body + 2:
                 title_lines.append(ln["text"])
-    title = _join_lines(title_lines) or extracted.get("metadata", {}).get("Title") or file_name
+    # A plausible metadata title (several words, not a journal name or a file name) beats the typographic guess,
+    # which picks up journal banners ("PLOS ONE") and split ligatures on real papers.
+    meta_title = (extracted.get("metadata", {}).get("Title") or "").strip()
+    plausible = (len(meta_title.split()) >= 4 and not re.search(r"\.(docx?|tex|pdf)$|^untitled|^microsoft", meta_title, re.I))
+    title = (meta_title if plausible else "") or _join_lines(title_lines) or meta_title or file_name
 
     sections: list[dict] = []
     paragraphs: list[dict] = []
@@ -138,28 +151,51 @@ def build_document(extracted: dict, file_id: str, file_name: str) -> dict:
                 open_caption = {
                     "id": f"{kind}-{cap.group(2).lower()}", "kind": kind, "number": cap.group(2),
                     "label": f"{'Figure' if kind == 'figure' else 'Table'} {cap.group(2)}",
-                    "title": cap.group(3).strip(), "page": p["number"], "section_id": current_section["id"],
-                    "body_lines": [], "note": "", "caption_bold": ln["bold"], "caption_size": ln["size"],
+                    "title": (cap.group(3) or "").strip(), "page": p["number"], "section_id": current_section["id"],
+                    "body_lines": [], "body_pos": [], "body_page": [], "body_size": [], "note": "", "caption_bold": ln["bold"],
+                    "caption_size": ln["size"],
                 }
+                earlier = next((c for c in captions if c["id"] == open_caption["id"]), None)
+                if earlier is not None and (CONTINUED.match(open_caption["title"]) or not open_caption["title"]):
+                    # "Table 2. Cont." on a later page: one table, so its rows join the first part.
+                    open_caption = earlier
+                    earlier.setdefault("continued_on", []).append(p["number"])
+                    open_caption["_cont"] = True
+                    # A note printed under the first part must not swallow the continued rows.
+                    earlier["_note_before"] = _join_lines([earlier.get("_note_before", ""), earlier["note"]])
+                    earlier["note"] = ""
+                    last_top = ln["top"]
+                    continue
+                if earlier is not None:
+                    open_caption["id"] += f"-{sum(1 for c in captions if c['id'].startswith(open_caption['id']))}"
                 captions.append(open_caption)
                 last_top = ln["top"]
                 continue
             if open_caption is not None:
                 same_style = ln["bold"] == open_caption["caption_bold"] and abs(ln["size"] - open_caption[
                     "caption_size"]) < 0.3
-                if same_style and not open_caption["body_lines"] and len(t) < 140 and t[:1].islower():
+                if (same_style and not open_caption["body_lines"] and not open_caption.get("_cont") and len(t) < 140
+                        and (t[:1].islower() or not open_caption["title"])):
                     open_caption["title"] = _norm_space(open_caption["title"] + " " + t)
                     last_top = ln["top"]
                     continue
+                if open_caption["kind"] == "table" and DOI_LINE.match(t):
+                    open_caption = None  # PLOS prints the table's DOI under it: the table ends here
+                    last_top = ln["top"]
+                    continue
                 if open_caption["kind"] == "table" and ln["size"] < body - 0.3:
-                    if re.match(r"^(Note|Notes|Source)[s]?[:.]", t):
+                    if TABLE_NOTE.match(t) and not open_caption["note"]:
                         open_caption["note"] = t
                     elif open_caption["note"]:
                         open_caption["note"] = _join_lines([open_caption["note"], t])
                     else:
                         open_caption["body_lines"].append(t)
+                        open_caption["body_pos"].append(ln.get("w"))
+                        open_caption["body_page"].append(p["number"])
+                        open_caption["body_size"].append(ln["size"])
                     last_top = ln["top"]
                     continue
+                open_caption.pop("_cont", None)
                 open_caption = None
             gap = (ln["top"] - last_top) if last_top is not None else 0
             if para_lines and (gap > typical_gap * 1.35 or abs(ln["size"] - para_size) > 0.6):
@@ -176,6 +212,9 @@ def build_document(extracted: dict, file_id: str, file_name: str) -> dict:
     for c in captions:
         c.pop("caption_bold", None)
         c.pop("caption_size", None)
+        c.pop("_cont", None)
+        c["note"] = _join_lines([c.pop("_note_before", ""), c["note"]])
+        c["title"] = c["title"] or c["label"]
 
     # Section page ranges
     for i, s in enumerate(sections):

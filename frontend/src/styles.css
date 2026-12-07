@@ -869,3 +869,7 @@ ol.clean.variant-list li { padding-left: 4px; }
 .skip-link:focus { top: 12px; }
 main:focus { outline: none; }
 .table tr.selected td .subtle, .table tr.selected td.muted, .table tr.selected td .muted, .variants td.muted { color: var(--ink-2); }
+
+/* What the table parser could not settle on its own */
+.table-note { display: flex; gap: 6px; align-items: flex-start; color: var(--warn); }
+.table-note svg { flex: none; margin-top: 2px; }

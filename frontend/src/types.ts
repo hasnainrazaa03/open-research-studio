@@ -287,11 +287,19 @@ export interface Target {
   title: string;
   page: number;
   note: string;
-  classification: "regression" | "descriptive" | "figure" | "unknown";
+  classification: "regression" | "descriptive" | "correlation" | "figure" | "unknown";
   n_reported_values: number;
   supported: boolean;
   support_note: string;
-  table?: { columns: string[]; rows: { label: string; kind: string; values: { raw: string }[]; se?: { raw: string }[] }[] };
+  /** Pages a continued table carries on to ("Table 2. Cont."). */
+  continued_on?: number[];
+  table?: {
+    columns: string[];
+    layout?: "columns" | "statistics_per_model" | "statistics_in_columns";
+    /** What the parser could not settle, for the reader to check. */
+    notes?: string[];
+    rows: { label: string; kind: string; group?: string; page?: number; values: { raw: string }[]; se?: { raw: string }[]; sd?: { raw: string }[]; stat?: { raw: string }[] }[];
+  };
 }
 
 export interface ResultStatus {

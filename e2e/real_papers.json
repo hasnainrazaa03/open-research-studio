@@ -1,0 +1,74 @@
+{
+  "about": "Open-access papers used to check PDF extraction and table parsing on real journal layouts. The PDFs are not stored in this repository: download each from its DOI and save it as <key>.pdf in one folder, then run scripts/real_papers_check.py on that folder. PLOS ONE, Frontiers and MDPI articles are CC BY 4.0; the Census report is a US government work.",
+  "papers": [
+    {
+      "key": "plos-welfare-health",
+      "doi": "10.1371/journal.pone.0272698",
+      "why": "Sparse regression rows: each welfare measure has values in only two of eight columns.",
+      "expect": {
+        "title_starts": "Welfare state decommodification",
+        "targets": {
+          "table-1": {"classification": "regression", "columns": ["(1)", "(2)", "(3)", "(4)", "(5)", "(6)", "(7)", "(8)"],
+                      "row": {"label": "Pensions gen T-5", "values": ["", "", "", "", "-3.931***", "-3.291***", "", ""],
+                              "se": ["", "", "", "", "(0.829)", "(0.915)", "", ""]}},
+          "table-2": {"classification": "regression",
+                      "row": {"label": "Risk reduction T-5", "values": ["", "", "-32.27", "-82.52**", "", "", "", ""]}}
+        }
+      }
+    },
+    {
+      "key": "plos-gpa-wages",
+      "doi": "10.1371/journal.pone.0266981",
+      "why": "A regression table continued across two pages, a summary-statistics table, and a table with Panel A / Panel B.",
+      "expect": {
+        "title_starts": "Does GPA matter",
+        "targets": {
+          "table-1": {"classification": "descriptive", "layout": "statistics_in_columns", "columns": ["Mean", "SD"]},
+          "table-2": {"classification": "regression", "continued_on": [9], "columns": ["(1)", "(2)", "(3)", "(4)", "(5)", "(6)"],
+                      "row": {"label": "GPA", "values": ["0.259***", "0.254***", "0.259***", "0.278***", "0.225***", "0.233***"]}},
+          "table-3-panel-a": {"classification": "regression", "label": "Table 3, Panel A"},
+          "table-3-panel-b": {"classification": "regression", "label": "Table 3, Panel B",
+                              "row": {"label": "Good", "values": ["", "", "", "0.131**", "", "", "", ""]}}
+        }
+      }
+    },
+    {
+      "key": "frontiers-pisa-ses",
+      "doi": "10.3389/feduc.2022.857451",
+      "why": "Two-column layout, 'TABLE 1 |' captions, statistics in columns, a correlation matrix, credibility intervals.",
+      "expect": {
+        "title_starts": "The Relationship of National, School, and Student",
+        "targets": {
+          "table-1": {"classification": "descriptive", "layout": "statistics_in_columns",
+                      "columns": ["Mean", "Standard deviation", "Min", "Max"]},
+          "table-2": {"classification": "correlation", "supported": false,
+                      "row": {"label": "SES", "values": ["", "", "1", "−0.22", "−0.13", "−0.05", "−0.30", "−0.39"]}},
+          "table-4": {"row": {"label": "Full mediation", "values": ["86299.936", "< 0.001", "15.69, 83.05"]}}
+        }
+      }
+    },
+    {
+      "key": "mdpi-diabetes-employment",
+      "doi": "10.3390/ijerph17197040",
+      "why": "Landscape table pages, 'Table 2. Cont.', mean ± (SD) cells, p-values printed as <0.05, coefficient / (z) / p columns per model.",
+      "expect": {
+        "title_starts": "Gender Differences in the Relationship",
+        "targets": {
+          "table-1": {"supported": false},
+          "table-2": {"classification": "descriptive", "continued_on": [7], "n_columns": 10,
+                      "row": {"label": "Employed", "values": ["195", "94.2", "4952", "94.2", "", "127", "77.9", "4492", "80.4", ""]}},
+          "table-3": {"classification": "regression", "layout": "statistics_per_model",
+                      "columns": ["Men Model I", "Men Model II", "Women Model I", "Women Model II"],
+                      "row": {"label": "T2DM", "values": ["0.164", "0.253", "−0.086", "−0.519"]}}
+        }
+      }
+    },
+    {
+      "key": "census-p60-1946-scan",
+      "doi": null,
+      "source": "US Census Bureau, Current Population Reports P60-1 (1948), a scanned report with no text layer",
+      "why": "A scanned PDF must be refused with a plain message, not processed into nonsense.",
+      "expect": {"error_type": "pdf_no_text"}
+    }
+  ]
+}

@@ -15,103 +15,66 @@ from difflib import SequenceMatcher
 
 from ..execution.codegen import PRELUDE, comment, header, lit, safe_idents
 from .document import source_for_sentence
+from .tables import parse_table, split_panels  # table parsing lives in tables.py; re-exported for callers and tests
 
-NUM = re.compile(r"^\(?[-−–]?\$?\d[\d,]*\.?\d*%?\)?\**$|^\(?[-−–]?\.\d+\)?\**$")
-INDICATOR = {"yes", "no", "x", "✓", "✔", "—", "-", "y", "n"}
 STOP = {"the", "a", "an", "of", "in", "on", "and", "or", "to", "for", "with", "by", "mean", "median", "years",
         "share", "percent", "rate", "number", "respondents", "household", "is", "at", "least"}
-
-
-# ------------------------------------------------------------------------------------------------
-# Table parsing
-# ------------------------------------------------------------------------------------------------
-
-def _parse_number(raw: str) -> tuple[float | None, int, int]:
-    """Return (value, decimals, stars)."""
-    stars = len(raw) - len(raw.rstrip("*"))
-    s = raw.rstrip("*").strip("()").replace("−", "-").replace("–", "-").replace("$", "").replace("%", "")
-    s = s.replace(",", "")
-    try:
-        val = float(s)
-    except ValueError:
-        return None, 0, stars
-    decimals = len(s.split(".")[1]) if "." in s else 0
-    return val, decimals, stars
-
-
-def parse_table(caption: dict) -> dict:
-    rows: list[dict] = []
-    header_lines: list[str] = []
-    for line in caption.get("body_lines", []):
-        tokens = line.split()
-        vals: list[str] = []
-        while tokens and (NUM.match(tokens[-1]) or tokens[-1].lower() in INDICATOR):
-            vals.insert(0, tokens.pop())
-        label = " ".join(tokens).strip()
-        if not vals:
-            if not rows:
-                header_lines.append(line)
-            continue
-        if not label and all(v.startswith("(") for v in vals) and rows:
-            rows[-1]["se"] = [{"raw": v, "value": _parse_number(v)[0], "decimals": _parse_number(v)[1]} for v in vals]
-            continue
-        if not rows and not label and all(re.fullmatch(r"\(\d+\)", v) for v in vals):
-            header_lines.append(line)
-            continue
-        if all(v.lower() in INDICATOR for v in vals):
-            rows.append({"label": label, "kind": "indicator", "values": [{"raw": v} for v in vals]})
-            continue
-        cells = []
-        for v in vals:
-            val, dec, stars = _parse_number(v)
-            cells.append({"raw": v, "value": val, "decimals": dec, "stars": stars})
-        rows.append({"label": label, "kind": "value", "values": cells})
-    ncols = max((len(r["values"]) for r in rows), default=0)
-    columns = [f"Column {i + 1}" for i in range(ncols)]
-    for hl in header_lines:
-        toks = hl.split()
-        if all(re.fullmatch(r"\(\d+\)", t) for t in toks) and len(toks) == ncols:
-            columns = toks
-            break
-        groups: list[list[str]] = []
-        for t in toks:
-            if t[:1].isupper() or not groups:
-                groups.append([t])
-            else:
-                groups[-1].append(t)
-        if len(groups) == ncols:
-            columns = [" ".join(g) for g in groups]
-            break
-    is_regression = any("se" in r for r in rows) or any(
-        re.search(r"observations|r-?squared|r2|\bN\b", r["label"], re.I) for r in rows) and columns[:1] == ["(1)"]
-    return {"columns": columns, "rows": rows, "header_lines": header_lines,
-            "classification": "regression" if is_regression else ("descriptive" if rows else "unknown")}
 
 
 def detect_targets(document: dict) -> list[dict]:
     targets = []
     for cap in document.get("captions", []):
-        t = {"id": cap["id"], "kind": cap["kind"], "label": cap["label"], "title": cap["title"],
-             "page": cap["page"], "note": cap.get("note", ""), "file_id": document["file_id"]}
+        parts: list[tuple[dict, dict | None]] = []
+        base = {"id": cap["id"], "kind": cap["kind"], "label": cap["label"], "title": cap["title"],
+                "page": cap["page"], "note": cap.get("note", ""), "file_id": document["file_id"]}
         if cap["kind"] == "table":
             parsed = parse_table(cap)
-            t["table"] = parsed
-            t["classification"] = parsed["classification"]
-            n_vals = sum(len(r["values"]) for r in parsed["rows"] if r["kind"] == "value")
-            t["n_reported_values"] = n_vals
+            panels = split_panels(parsed)
+            if panels:
+                # Panels stack different outcomes under the same column numbers: each is its own result.
+                for name, sub in panels:
+                    m = re.match(r"panel\s+([A-Z0-9]{1,2})\b[:.\s-]*(.*)$", name, re.I)
+                    letter, rest = (m.group(1).upper(), m.group(2).strip()) if m else (name, "")
+                    first_page = next((r["page"] for r in sub["rows"] if r.get("panel") == name and r.get("page")),
+                                      cap["page"])
+                    parts.append(({**base, "id": f"{cap['id']}-panel-{letter.lower()}",
+                                   "label": f"{cap['label']}, Panel {letter}",
+                                   "title": f"{cap['title']} — {rest}" if rest else cap["title"],
+                                   "page": first_page}, sub))
+            else:
+                parts.append((base, parsed))
         else:
-            t["classification"] = "figure"
-            t["n_reported_values"] = 0
-        t["supported"] = t["classification"] in {"regression", "descriptive", "figure"}
-        t["support_note"] = {
-            "regression": "Regression table: models are re-estimated and coefficients, standard errors, N and "
-                          "R² are compared with the printed values.",
-            "descriptive": "Descriptive table: group statistics are recomputed and compared cell by cell.",
-            "figure": "Figure: the plotted summary is recomputed. Values read from a figure must be entered by "
-                      "you, otherwise the comparison cannot be checked.",
-        }.get(t["classification"], "This table's layout was not recognized; it cannot be reproduced automatically.")
-        targets.append(t)
+            parts.append((base, None))
+        for t, parsed in parts:
+            targets.append(_target(t, cap, parsed))
     return targets
+
+
+def _target(t: dict, cap: dict, parsed: dict | None) -> dict:
+    if parsed is not None:
+        t["table"] = parsed
+        t["classification"] = parsed["classification"]
+        t["n_reported_values"] = sum(1 for r in parsed["rows"] if r["kind"] == "value"
+                                     for c in r["values"] if c.get("value") is not None)
+        if cap.get("continued_on"):
+            t["continued_on"] = cap["continued_on"]
+    else:
+        t["classification"] = "figure"
+        t["n_reported_values"] = 0
+    t["supported"] = t["classification"] in {"regression", "descriptive", "figure"}
+    stats_cols = (t.get("table") or {}).get("layout") == "statistics_in_columns"
+    t["support_note"] = {
+        "regression": "Regression table: models are re-estimated and coefficients, standard errors, N and "
+                      "R² are compared with the printed values.",
+        "descriptive": "Summary statistics table: each variable's statistics are recomputed on the whole sample "
+                       "and compared cell by cell." if stats_cols else
+                       "Descriptive table: group statistics are recomputed and compared cell by cell.",
+        "correlation": "Correlation matrix: recomputing correlations is not supported yet. The table is shown "
+                       "so you can read it next to the paper.",
+        "figure": "Figure: the plotted summary is recomputed. Values read from a figure must be entered by "
+                  "you, otherwise the comparison cannot be checked.",
+    }.get(t["classification"], "This table's layout was not recognized; it cannot be reproduced automatically.")
+    return t
 
 
 # ------------------------------------------------------------------------------------------------
@@ -375,7 +338,8 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
             comparisons.append({"id": f"c{len(comparisons) + 1}", "label": name, "key": key, "kind": kind,
                                 "reported": cell["value"], "reported_raw": cell["raw"], "stars": cell.get("stars", 0),
                                 "tolerance": tolerance_for(cell["decimals"], kind), "evidence": "stated",
-                                "source": {"page": target["page"], "label": target["label"], "row": label, "col": i}})
+                                "source": {"page": r.get("page", target["page"]), "label": target["label"],
+                                           "row": label, "col": i}})
             if var and r.get("se") and i < len(r["se"]) and r["se"][i]["value"] is not None:
                 se = r["se"][i]
                 comparisons.append({"id": f"c{len(comparisons) + 1}", "label": f"{label} standard error, column "
@@ -383,8 +347,8 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
                                     "key": f"se:{mname}:{var}", "kind": "se", "reported": se["value"],
                                     "reported_raw": se["raw"], "tolerance": tolerance_for(se["decimals"], "se"),
                                     "evidence": "stated",
-                                    "source": {"page": target["page"], "label": target["label"], "row": label,
-                                               "col": i, "line": "se"}})
+                                    "source": {"page": r.get("page", target["page"]), "label": target["label"],
+                                               "row": label, "col": i, "line": "se"}})
     analysis = {
         "type": "regression", "model": model_type, "outcome": outcome, "outcome_evidence": outcome_ev,
         "models": models, "key_terms": key_terms, "controls_source": _src(document, controls_sent),
@@ -403,10 +367,75 @@ def _stat_for_label(label: str) -> str:
     return "mean"
 
 
+STAT_LABEL = {"mean": "mean", "sd": "standard deviation", "min": "minimum", "max": "maximum", "median": "median",
+              "count": "count", "pct": "percent"}
+
+
+def _variable_for_row(label: str, variables: list[dict], cols: list[str]) -> str | None:
+    """The data column a row describes; a name printed in parentheses ("Family SES (ESCS)") wins."""
+    for inner in re.findall(r"\(([^)]+)\)", label):
+        hit = next((c for c in cols if c.lower() == inner.strip().lower()), None)
+        if hit:
+            return hit
+    return _match_variable(re.sub(r"\(.*?\)", "", label), variables, cols)
+
+
+def draft_summary_stats(target: dict, variables: list[dict], cols: list[str],
+                        profile: dict | None = None) -> tuple[dict, list]:
+    """A table whose columns are statistics (Mean, SD, Min, Max) of each row's variable, on the whole sample.
+
+    A row for one category of a variable ("Major: Finance") is the statistic of a 0/1 indicator for that category,
+    so its mean is a share. An "Observations" row is the sample size."""
+    table = target["table"]
+    stats = table["column_stats"]
+    notes, rows, comparisons = [], [], []
+    for r in table["rows"]:
+        if r["kind"] != "value":
+            continue
+        cells = [(i, c) for i, c in enumerate(r["values"]) if c.get("value") is not None and i < len(stats)]
+        if re.match(r"^(observations|n|number of observations|sample size|obs\.?)$", r["label"].strip(), re.I):
+            if cells:
+                i, cell = cells[0]
+                rows.append({"label": r["label"], "stat": "count", "variable": None, "level": None})
+                comparisons.append({"id": f"c{len(comparisons) + 1}", "label": r["label"], "key": "stat:count:_",
+                                    "kind": "n", "reported": cell["value"], "reported_raw": cell["raw"],
+                                    "tolerance": tolerance_for(0, "n"), "evidence": "stated",
+                                    "source": {"page": r.get("page", target["page"]), "label": target["label"],
+                                               "row": r["label"], "col": i}})
+            continue
+        label = f"{r['group']} {r['label']}" if r.get("group") else r["label"]
+        var = _variable_for_row(label, variables, cols)
+        if not var:
+            notes.append(f"Row '{r['label']}' could not be matched to a column.")
+            continue
+        level = None
+        info = _col_info(profile, var)
+        if info.get("kind") == "categorical":
+            levels = [t["value"] for t in (info.get("categories") or {}).get("top_values", [])]
+            level = max(levels, key=lambda lv: len(_words(lv) & _words(r["label"])) +
+                        SequenceMatcher(None, lv.lower(), r["label"].lower()).ratio(), default=None)
+        for i, cell in cells:
+            stat = stats[i]
+            rows.append({"label": r["label"], "stat": stat, "variable": var, "level": level})
+            kind = "n" if stat == "count" else stat
+            key = f"stat:{stat}:{var}" + (f":{level}" if level else "")
+            comparisons.append({"id": f"c{len(comparisons) + 1}", "label": f"{r['label']} — {table['columns'][i]}",
+                                "key": key, "kind": kind, "reported": cell["value"],
+                                "reported_raw": cell["raw"], "tolerance": tolerance_for(cell["decimals"], kind),
+                                "evidence": "stated",
+                                "source": {"page": r.get("page", target["page"]), "label": target["label"],
+                                           "row": r["label"], "col": i}})
+    analysis = {"type": "group_summary", "group": None, "whole_sample": True, "group_values": [],
+                "group_labels": [], "rows": rows}
+    return {"analysis": analysis, "comparisons": comparisons}, notes
+
+
 def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: dict | None) -> tuple[dict, list]:
     variables = walkthrough.get("variables", [])
     cols = [c["name"] for c in (profile or {}).get("columns", [])]
     table = target["table"]
+    if table.get("layout") == "statistics_in_columns" and table.get("column_stats"):
+        return draft_summary_stats(target, variables, cols, profile)
     notes = []
     group_col, group_values = None, []
     header = table["columns"]
@@ -436,7 +465,8 @@ def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: 
         stat = _stat_for_label(r["label"])
         var, level = None, None
         if stat != "count":
-            var = _match_variable(re.sub(r"\(.*?\)", "", r["label"]), variables, cols)
+            # A group heading ("Employment status") names the variable its rows ("Employed", "Mean ± (SD)") describe.
+            var = _variable_for_row(f"{r['group']} {r['label']}" if r.get("group") else r["label"], variables, cols)
             info = _col_info(profile, var) if var else {}
             if var and info.get("kind") == "categorical":
                 levels = [t["value"] for t in (info.get("categories") or {}).get("top_values", [])]
@@ -456,7 +486,8 @@ def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: 
                                 "reported_raw": cell["raw"],
                                 "tolerance": tolerance_for(cell["decimals"], "n" if stat == "count" else stat),
                                 "evidence": "stated",
-                                "source": {"page": target["page"], "label": target["label"], "row": r["label"], "col": i}})
+                                "source": {"page": r.get("page", target["page"]), "label": target["label"],
+                                           "row": r["label"], "col": i}})
     analysis = {"type": "group_summary", "group": group_col, "group_values": group_values,
                 "group_labels": header, "rows": rows}
     return {"analysis": analysis, "comparisons": comparisons}, notes
@@ -489,6 +520,7 @@ def draft_plan(target: dict, document: dict, walkthrough: dict, profile: dict | 
         body, notes = draft_descriptive(target, document, walkthrough, profile)
     else:
         body, notes = draft_figure(target, document, walkthrough, profile)
+    notes = list((target.get("table") or {}).get("notes", [])) + notes
     if body["analysis"].get("type") != "regression":
         # The summary templates compute unweighted statistics with no standard errors, so these decisions would
         # change nothing; offering them would suggest the result was tested against them.
@@ -558,7 +590,7 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
             for t in m.get("terms", []):
                 need(t, "Predictor")
     elif a.get("type") == "group_summary":
-        if not a.get("group"):
+        if not a.get("group") and not a.get("whole_sample"):
             errors.append("Choose a grouping variable.")
         need(a.get("group"), "Grouping variable")
         for r in a.get("rows", []):
@@ -632,7 +664,7 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
         for m in a["models"]:
             used_cols.update(m["terms"])
     else:
-        used_cols.add(a["group"])
+        used_cols.add(a.get("group"))
         used_cols.update(r["variable"] for r in a["rows"] if r.get("variable"))
     if sample.get("standard_errors", {}).get("cluster"):
         used_cols.add(sample["standard_errors"]["cluster"])
@@ -767,14 +799,34 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
               "    add_chart({'type': 'coef', 'id': f'coef_{v}', 'title': f'Estimated coefficient on {v}, by model',",
               "               'x_label': 'Coefficient (95% CI)', 'data': est})", ""]
     else:
-        g = a["group"]
-        L += ["# %% [markdown]", "# ## 3. Group summaries", "# %%",
-              f"GROUP = {lit(ident[g])}", "summary_rows = []"]
+        g = a.get("group")
+        whole = not g and a.get("whole_sample")
+        stat_code = {"mean": "x.mean()", "median": "x.median()", "pct": "100 * x.mean()", "sd": "x.std(ddof=1)",
+                     "min": "x.min()", "max": "x.max()"}
+        L += ["# %% [markdown]", "# ## 3. " + ("Summary statistics (whole sample)" if whole else "Group summaries"),
+              "# %%", "summary_rows = []"]
+        if not whole:
+            L.append(f"GROUP = {lit(ident[g])}")
         for r in a["rows"]:
             stat, var, level = r["stat"], r.get("variable"), r.get("level")
             key_base = f"stat:{stat}:{var or '_'}" + (f":{level}" if level else "")
             L.append(f"# {comment(r['label'])}: {stat}" + (f" of {comment(var)}" if var else "") +
                      (f" == {comment(level)}" if level else ""))
+            if whole:
+                # One value per row and statistic, on the analytic sample (no grouping).
+                if stat == "count":
+                    L.append(f"val = int(df[{lit(ident[var])}].notna().sum())" if var else "val = len(df)")
+                elif level is not None:
+                    # One category of a variable: the statistic of its 0/1 indicator (the mean is a share).
+                    L.append(f"x = (df[{lit(ident[var])}].astype(str) == {lit(level)}).astype(float)")
+                    L.append("val = 100 * x.mean()" if stat == "pct" else f"val = {stat_code.get(stat, 'x.mean()')}")
+                else:
+                    L.append(f"x = to_number(df[{lit(ident[var])}])")
+                    L.append(f"val = {stat_code.get(stat, 'x.mean()')}")
+                L.append(f"RESULT['values'][{lit(key_base)}] = float(val)")
+                L.append(f"summary_rows.append({{'row': {lit(r['label'])}, 'group': {lit(STAT_LABEL.get(stat, stat))}, "
+                         "'value': float(val)})")
+                continue
             L.append("for gval, grp in df.groupby(GROUP):")
             L.append("    gkey = int(gval) if isinstance(gval, (int, float, np.integer, np.floating)) and "
                      "float(gval).is_integer() else gval")
@@ -784,8 +836,7 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                 L.append(f"    val = 100 * (grp[{lit(ident[var])}].astype(str) == {lit(level)}).mean()")
             else:
                 L.append(f"    x = to_number(grp[{lit(ident[var])}])")
-                L.append({"mean": "    val = x.mean()", "median": "    val = x.median()",
-                          "pct": "    val = 100 * x.mean()"}[stat])
+                L.append(f"    val = {stat_code.get(stat, 'x.mean()')}")
             L.append(f"    RESULT['values'][{lit(key_base + '|' + g + '=')} + str(gkey)] = float(val)")
             L.append(f"    summary_rows.append({{'row': {lit(r['label'])}, 'group': str(gkey), 'value': float(val)}})")
             if a.get("chart") and var and stat in {"mean", "median"}:
@@ -797,8 +848,10 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                       "'ci_high': m + 1.96 * se, 'n': len(x)})",
                       f"add_chart({{'type': 'bar', 'id': 'figure', 'title': {lit(r['label'])}, "
                       f"'x_label': {lit(g)}, 'y_label': {lit(var)}, 'data': chart_rows, 'error_bars': '95% CI'}})"]
-        L += ["summary = pd.DataFrame(summary_rows).pivot(index='row', columns='group', values='value').reset_index()",
-              "add_table('summary', 'Recomputed group statistics', summary.round(4))", ""]
+        L += ["summary = pd.DataFrame(summary_rows).pivot_table(index='row', columns='group', values='value', "
+              "aggfunc='first', sort=False).reset_index()",
+              "add_table('summary', " + lit("Recomputed summary statistics" if whole else "Recomputed group statistics")
+              + ", summary.round(4))", ""]
     L += ["# %% [markdown]", "# ## 4. Save outputs", "# %%", "save()", ""]
     return "\n".join(L)
 

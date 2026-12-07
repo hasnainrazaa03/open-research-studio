@@ -10,6 +10,11 @@ import { Callout, ErrorBox, Loading, Spinner } from "../../components/ui";
 import { useAsyncAction, useHealth, useResource } from "../../hooks";
 import type { Evidence, PaperState, PlanRec, Target } from "../../types";
 
+const TARGET_KIND: Record<string, string> = {
+  regression: "Regression table", descriptive: "Descriptive table", summary: "Summary statistics table",
+  correlation: "Correlation matrix", figure: "Figure",
+};
+
 function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean }) {
   const runs = state.runs.filter((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id === t.id);
   const status = state.results?.[t.id];
@@ -22,7 +27,8 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
       <div className="card-head">
         <div className="row wrap" style={{ gap: 8 }}>
           <h3>{t.label}</h3>
-          <span className="badge">{t.classification === "regression" ? "Regression table" : t.classification === "descriptive" ? "Descriptive table" : t.classification === "figure" ? "Figure" : "Unrecognized layout"}</span>
+          <span className="badge">{TARGET_KIND[t.table?.layout === "statistics_in_columns" ? "summary" : t.classification] ?? "Unrecognized layout"}</span>
+          {!!t.continued_on?.length && <span className="badge outline">Continues on p. {t.continued_on.join(", ")}</span>}
           {t.n_reported_values > 0 && <span className="badge info">{t.n_reported_values} reported values</span>}
         </div>
         {best && <span className="row wrap" style={{ gap: 4 }}><StatusBadge run={best} /><VerdictBadge verdict={best.verdict} />
@@ -34,13 +40,15 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
         <div className="row"><SourceChip source={{ kind: "paper", page: t.page, quote: `${t.label}. ${t.title}`.slice(0, 120), section: "" }} /></div>
         {rows.length > 0 && (
           <div className="table-wrap"><table className="table compact">
-            <thead><tr><th>Row (as printed)</th>{t.table!.columns.map((c) => <th key={c} className="num">{c}</th>)}</tr></thead>
-            <tbody>{rows.map((r, i) => (
-              <tr key={i}><td>{r.label}</td>{t.table!.columns.map((_, j) => <td key={j} className="num">{r.values[j]?.raw ?? ""}{r.se?.[j] ? <div className="tiny subtle">{r.se[j].raw}</div> : null}</td>)}</tr>
-            ))}</tbody>
+            <thead><tr><th>Row (as printed)</th>{t.table!.columns.map((c, j) => <th key={j} className="num">{c}</th>)}</tr></thead>
+            <tbody>{rows.map((r, i) => {
+              const under = r.se ?? r.sd ?? r.stat;
+              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}</td>{t.table!.columns.map((_, j) => <td key={j} className="num">{r.values[j]?.raw ?? ""}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}</td>)}</tr>;
+            })}</tbody>
           </table></div>
         )}
         {(t.table?.rows.length ?? 0) > rows.length && <div className="tiny subtle">Showing {rows.length} of {t.table!.rows.length} rows; the plan includes all of them.</div>}
+        {(t.table?.notes ?? []).map((n, i) => <div key={i} className="small table-note"><Icon name="alert" size={13} />{n}</div>)}
         <div className="small muted">{t.support_note}</div>
         <div className="row wrap">
           <button className="btn paper" disabled={!t.supported || busy} onClick={() => onPlan("template")}><Icon name="target" size={15} />Plan reproduction</button>
@@ -211,14 +219,14 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
               {a.type === "group_summary" && (
                 <div className="stack">
                   <div className="field" style={{ width: 240 }}><label>Group columns by</label>
-                    <select className="select" value={a.group ?? ""} onChange={(e) => change((d) => { d.analysis.group = e.target.value; })}>
-                      <option value="">Choose…</option>{columns.map((c) => <option key={c}>{c}</option>)}</select></div>
+                    <select className="select" value={a.group ?? ""} onChange={(e) => change((d) => { d.analysis.group = e.target.value || null; })}>
+                      <option value="">{a.whole_sample ? "Whole sample (no grouping)" : "Choose…"}</option>{columns.map((c) => <option key={c}>{c}</option>)}</select></div>
                   <div className="table-wrap"><table className="table compact">
                     <thead><tr><th>Row in the paper</th><th>Statistic</th><th>Variable</th><th>Category</th></tr></thead>
                     <tbody>{(a.rows ?? []).map((r: any, i: number) => (
                       <tr key={i}><td>{r.label}</td>
                         <td><select className="select" style={{ height: 28 }} value={r.stat} onChange={(e) => change((d) => { d.analysis.rows[i].stat = e.target.value; })}>
-                          <option value="count">count</option><option value="mean">mean</option><option value="median">median</option><option value="pct">percent (mean × 100)</option></select></td>
+                          <option value="count">count</option><option value="mean">mean</option><option value="median">median</option><option value="pct">percent (mean × 100)</option><option value="sd">standard deviation</option><option value="min">minimum</option><option value="max">maximum</option></select></td>
                         <td>{r.stat === "count" ? <span className="subtle">—</span> : <select className="select" style={{ height: 28 }} value={r.variable ?? ""} onChange={(e) => change((d) => { d.analysis.rows[i].variable = e.target.value; })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>}</td>
                         <td className="small">{r.level ?? "—"}</td></tr>))}</tbody>
                   </table></div>
