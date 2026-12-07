@@ -163,7 +163,7 @@ def test_compare_two_runs(client, assets):
     assert cmp["a"]["id"] == r1["id"] and cmp["b"]["id"] == r2["id"]
     changed = {d["path"]: d for d in cmp["plan_diff"]}
     assert changed["variables.group"]["a"] == "locale" and changed["variables.group"]["b"] == "region"
-    assert "column_types" in changed  # the pinned type of the new grouping column
+    assert not any(p.startswith("type.") for p in changed)  # types of columns only one run used are noise
     assert cmp["same_data"] and any(v["key"] == "n_used" for v in cmp["values"])
     assert client.get(f"/api/runs/compare?a={r1['id']}&b={r1['id']}").status_code == 400
     client.delete(f"/api/projects/{p['id']}")
@@ -200,6 +200,15 @@ def test_decision_variants(client, assets):
     # A variant's own summary points back to the same family; running again creates nothing new
     assert client.get(f"/api/plans/{zero['plan_id']}/variants").json()["root_id"] == plan["id"]
     assert client.post(f"/api/plans/{zero['plan_id']}/variants").json()["run_ids"] == []
+    # runs of different tables are not comparable
+    t1 = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-1"}).json()
+    client.post(f"/api/plans/{t1['id']}/approve")
+    r1 = client.post(f"/api/plans/{t1['id']}/run").json()
+    _wait(client, f"/api/runs/{r1['id']}", lambda x: x["status"] not in {"queued", "running"})
+    bad = client.get(f"/api/runs/compare?a={run['id']}&b={r1['id']}")
+    assert bad.status_code == 400 and "different results" in bad.json()["error"]["message"]
+    lite = {r["id"]: r for r in client.get(f"/api/runs?project_id={p['id']}").json()}
+    assert lite[r1["id"]]["target_id"] == "table-1" and lite[run["id"]]["plan_version"] == 1
     client.delete(f"/api/projects/{p['id']}")
 
 

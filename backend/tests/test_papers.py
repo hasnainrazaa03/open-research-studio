@@ -216,6 +216,11 @@ def test_plan_diff_names_the_changed_decision(sample):
     assert rows["decision.zero_household_income"]["a"] == "Drop rows with values ≤ 0"
     assert rows["decision.zero_household_income"]["b"] == "Use log(1 + x) and keep zeros"
     assert "18–64" in rows["sample.filters"]["b"]
+    # a changed tolerance is its own row, not a blob of every compared value
+    b2 = copy.deepcopy(a)
+    b2["comparisons"][0]["tolerance"] = {"type": "abs", "value": 0.05, "label": "±0.05"}
+    (only,) = plan_diff(a, b2)
+    assert only["label"].startswith("Tolerance: ") and only["b"] == "0.05"
 
 
 def test_variant_specs_all_combinations_or_one_at_a_time():

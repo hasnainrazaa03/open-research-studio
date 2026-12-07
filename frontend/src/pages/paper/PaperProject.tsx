@@ -100,10 +100,10 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
   }
   const v = latestRun?.verdict;
   // The run before the latest one for the same result, if any: comparing them shows what a change did.
-  const prevSame = latestRun ? s.runs.slice(1).find((r) => r.status !== "queued" && r.status !== "running" && targetOf(r.plan_id)?.id === targetOf(latestRun.plan_id)?.id) : undefined;
+  const prevSame = latestRun?.status === "succeeded" ? s.runs.slice(1).find((r) => r.status === "succeeded" && r.code_origin === latestRun.code_origin && targetOf(r.plan_id)?.id === targetOf(latestRun.plan_id)?.id) : undefined;
   if (latestRun && latestRun.plan_id && (v === "partial" || v === "not_matched")) {
     return <NextStep facts={facts} title={`${label(latestRun.plan_id)} ${v === "partial" ? "partly matched" : "did not match"} — find what explains it`}
-      action={<>{prevSame ? <Link className="btn sm" to={`/runs/compare?a=${prevSame.id}&b=${latestRun.id}`}>Compare with the previous run</Link> : <Link className="btn sm" to={`/runs/${latestRun.id}`}>Open the run</Link>}{planBtn("Change a decision", latestRun.plan_id)}</>}>
+      action={<><Link className="btn sm" to={`/runs/${latestRun.id}`}>Open the run</Link>{prevSame && <Link className="btn sm" to={`/runs/compare?a=${prevSame.id}&b=${latestRun.id}`}>Compare with the previous run</Link>}{planBtn("Change a decision", latestRun.plan_id)}</>}>
       The run lists likely causes. Try the other option for a researcher decision, then run the plan again.</NextStep>;
   }
   if (latestRun && latestRun.plan_id && v === "could_not_check" && latestRun.status === "succeeded") {

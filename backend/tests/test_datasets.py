@@ -98,3 +98,18 @@ def test_validation_catches_bad_edits(profile):
     plan["variables"]["predictors"] = ["grad_rate", "does_not_exist"]
     errors, _ = validate(plan, profile)
     assert any("not a column" in e for e in errors) and any("cannot also be a predictor" in e for e in errors)
+
+
+def test_plan_diff_for_analysis_plans_is_specific():
+    from app.services.compare import plan_diff
+
+    a = {"method": "prediction", "question": "q", "variables": {"target": "grad_rate", "features": ["a", "b"]},
+         "options": {"model": "random_forest", "seed": 42}, "column_types": {"grad_rate": "numeric", "a": "numeric"},
+         "decisions": [{"id": "drop_duplicates", "text": "x"}], "improvements": ["more data"]}
+    b = {**a, "variables": {"target": "math", "features": ["a", "b"]}, "column_types": {"math": "numeric", "a": "categorical"},
+         "improvements": ["other"], "decisions": [{"id": "drop_duplicates", "text": "y"}]}
+    rows = {r["path"]: r for r in plan_diff(a, b)}
+    assert set(rows) == {"variables.target", "type.a"}
+    assert rows["variables.target"]["label"] == "Target" and rows["type.a"]["b"] == "categorical"
+    c = {**a, "method": "regression"}
+    assert {r["label"]: r for r in plan_diff(a, c)}["Method"]["b"] == "Regression (OLS / logistic)"

@@ -78,6 +78,9 @@ export interface RunLite {
   duration_s: number | null;
   error: { message?: string; hint?: string; type?: string };
   verdict: Verdict | null;
+  plan_version?: number | null;
+  target_id?: string | null;
+  target_label?: string | null;
   project_title?: string;
   project_kind?: Kind;
 }
@@ -404,6 +407,7 @@ export interface Workspace {
 export interface CompareSide {
   id: string; title: string; status: RunStatus; verdict: Verdict | null; created_at: string;
   plan_id: string | null; plan_version: number | null; summary: string; data_sha256: string | null;
+  data_version: number | null; error: string | null;
 }
 
 export interface RunComparison {
@@ -411,8 +415,9 @@ export interface RunComparison {
   a: CompareSide;
   b: CompareSide;
   plan_diff: { path: string; label: string; a: string; b: string }[];
-  values: { key: string; label: string; reported?: string | number | null; a: number | null; b: number | null;
-    change: number | null; status_a?: string | null; status_b?: string | null }[];
+  values: { key: string; label: string; reported?: string | number | null; reported_a?: string | number | null;
+    reported_b?: string | number | null; tolerance_a?: string | null; tolerance_b?: string | null;
+    a: number | null; b: number | null; change: number | null; status_a?: string | null; status_b?: string | null }[];
   summary: string;
   same_data: boolean;
   project: Project | null;

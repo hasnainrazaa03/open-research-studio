@@ -798,3 +798,5 @@ ol.clean.variant-list li { padding-left: 4px; }
 .note-head { margin-bottom: 4px; }
 .note-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--ink); line-height: 1.55; }
 .note-composer .textarea { resize: vertical; min-height: 76px; }
+.scroll-hint { display: none; margin: 0; }
+@media (max-width: 600px) { .scroll-hint { display: block; } }

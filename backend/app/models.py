@@ -208,6 +208,10 @@ class Run(Base):
             "duration_s": self.duration_s,
             "error": self.error or {},
             "verdict": (self.comparison or {}).get("verdict"),
+            # What the run attempted, from its recorded plan: lets lists tell runs apart and pair comparable runs.
+            "plan_version": ((self.plan_snapshot or {}).get("_plan") or {}).get("version"),
+            "target_id": ((self.plan_snapshot or {}).get("target") or {}).get("id"),
+            "target_label": ((self.plan_snapshot or {}).get("target") or {}).get("label"),
         }
         if full:
             out.update(
