@@ -286,9 +286,16 @@ export interface Target {
   table?: { columns: string[]; rows: { label: string; kind: string; values: { raw: string }[]; se?: { raw: string }[] }[] };
 }
 
+export interface ResultStatus {
+  verdict: Verdict | null; run_id: string | null; latest_run_id: string | null; latest_verdict: Verdict | null;
+  n_runs: number; n_variants: number; in_progress: boolean;
+}
+
 export interface PaperState {
   project: Project;
   n_notes: number;
+  /** Per detected result, by the same rule as the project report: your best own attempt; variants don't count. */
+  results: Record<string, ResultStatus>;
   files: FileRec[];
   materials: { data: any; code: any[]; codebook: any; has_data: boolean };
   document: null | {

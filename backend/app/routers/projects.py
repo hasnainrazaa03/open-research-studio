@@ -1,6 +1,8 @@
 """Shared workspace API: health, projects, files, workspace summary."""
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -186,13 +188,22 @@ def remove_file(file_id: str, db: Session = Depends(get_db)) -> dict:
     return {"deleted": file_id, "project_id": pid}
 
 
+def _stem(title: str, n: int) -> str:
+    return ("".join(ch if ch.isalnum() else "_" for ch in title)[:n].strip("_")) or "project"
+
+
+def attachment(filename: str) -> str:
+    """Content-Disposition for any file name: an ASCII fallback plus the UTF-8 name (RFC 6266 / 5987)."""
+    ascii_name = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "._-") else "_" for ch in filename)
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
+
 @router.get("/projects/{project_id}/export")
 def export_project(project_id: str, include_files: bool = True, db: Session = Depends(get_db)) -> Response:
     p = get_project(db, project_id)
     data = project_bundle(db, p, include_files=include_files)
-    safe = "".join(ch if ch.isalnum() else "_" for ch in p.title)[:40] or "project"
     return Response(data, media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{safe}_{p.id}.zip"'})
+                    headers={"Content-Disposition": attachment(f"{_stem(p.title, 40)}_{p.id}.zip")})
 
 
 @router.get("/projects/{project_id}/report")
@@ -204,9 +215,8 @@ def project_report(project_id: str, db: Session = Depends(get_db)) -> dict:
 @router.get("/projects/{project_id}/report.md")
 def project_report_md(project_id: str, db: Session = Depends(get_db)) -> Response:
     p = get_project(db, project_id)
-    safe = "".join(ch if ch.isalnum() else "_" for ch in p.title)[:60].strip("_") or "project"
-    return Response(report_markdown(build_report(db, p)), media_type="text/markdown",
-                    headers={"Content-Disposition": f'attachment; filename="{safe}_report.md"'})
+    return Response(report_markdown(build_report(db, p)), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": attachment(f"{_stem(p.title, 60)}_report.md")})
 
 
 @router.get("/workspace")

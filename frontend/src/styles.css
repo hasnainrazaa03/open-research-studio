@@ -817,8 +817,11 @@ ol.clean.variant-list li { padding-left: 4px; }
 .rep-facts { margin: 4px 0 12px; }
 .rep-list { margin: 4px 0 12px; }
 .rep-list-title { font-weight: 650; font-size: 13.5px; margin-bottom: 4px; }
-.rep-list ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
-.rep-li-text { white-space: pre-wrap; }
+.rep-list ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; min-width: 0; }
+.rep-list li { min-width: 0; }
+.rep-li-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.report { overflow-wrap: anywhere; }
+.rep-list-title { break-after: avoid; }
 .rep-table { margin: 6px 0 14px; }
 @media (max-width: 600px) { .report { padding: 22px 18px; } }
 @media print {

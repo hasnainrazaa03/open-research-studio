@@ -60,7 +60,7 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
   const g = s.guide?.summary;
   const gaps = s.walkthrough.counts.missing ?? 0;
   const targetOf = (planId: string | null | undefined) => s.plans.find((p) => p.id === planId)?.data?.target;
-  const matched = new Set(s.runs.filter((r) => r.verdict === "matched").map((r) => targetOf(r.plan_id)?.id));
+  const matched = new Set(Object.entries(s.results ?? {}).filter(([, x]) => x.verdict === "matched").map(([id]) => id));
   const supported = s.targets.filter((t) => t.supported);
   const facts: Fact[] = [];
   if (gaps) facts.push({ label: `${gaps} detail${gaps > 1 ? "s" : ""} missing from the paper`, tone: "warn" });

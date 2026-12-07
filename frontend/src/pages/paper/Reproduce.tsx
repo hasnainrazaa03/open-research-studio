@@ -12,7 +12,9 @@ import type { Evidence, PaperState, PlanRec, Target } from "../../types";
 
 function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean }) {
   const runs = state.runs.filter((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id === t.id);
-  const best = runs.find((r) => r.verdict === "matched") ?? runs[0];
+  const status = state.results?.[t.id];
+  // Same rule as the report: your best own attempt; sensitivity variants never count as the reproduction.
+  const best = status?.run_id ? runs.find((r) => r.id === status.run_id) : undefined;
   const hasPy = state.materials.code.some((c) => c?.name?.toLowerCase().endsWith(".py"));
   const rows = t.table?.rows.slice(0, 6) ?? [];
   return (
@@ -314,9 +316,9 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
 export default function ReproduceTab({ state, reload, planId, setPlanId }: { state: PaperState; reload: () => Promise<void>; planId: string | null; setPlanId: (id: string | null) => void }) {
   const create = useAsyncAction();
   const plan = useResource<PlanRec>(planId ? `/api/plans/${planId}` : null);
-  const targetsChecked = new Set(state.runs.filter((r) => r.verdict && r.verdict !== "could_not_check")
-    .map((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id));
-  const matched = new Set(state.runs.filter((r) => r.verdict === "matched").map((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id));
+  const statuses = Object.values(state.results ?? {});
+  const targetsChecked = { size: statuses.filter((x) => x.verdict && x.verdict !== "could_not_check").length };
+  const matched = { size: statuses.filter((x) => x.verdict === "matched").length };
 
   if (planId) {
     if (plan.error) return <ErrorBox error={plan.error} onRetry={plan.reload} />;
@@ -336,7 +338,7 @@ export default function ReproduceTab({ state, reload, planId, setPlanId }: { sta
           <span className="badge ok">{matched.size} matched</span>
         </div>
         <Callout tone="neutral" icon="info">
-          <span className="small">Coverage so far: {matched.size} of {state.targets.length} detected results matched. {matched.size < state.targets.length || state.targets.length === 0
+          <span className="small">Coverage so far: {matched.size} of {state.targets.length} detected results matched by one of your own plans (runs that test other researcher decisions are not counted). {matched.size < state.targets.length || state.targets.length === 0
             ? "The paper as a whole has not been reproduced — only the results listed as matched have been checked."
             : "All detected tables and figures matched; claims in the text and results not detected as tables or figures have not been checked."}</span>
         </Callout>

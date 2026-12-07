@@ -168,9 +168,10 @@ def test_compare_two_runs(client, assets):
     assert client.get(f"/api/runs/compare?a={r1['id']}&b={r1['id']}").status_code == 400
     client.post(f"/api/projects/{p['id']}/notes", json={"body": "Region looks stronger than locale."})
     rep = client.get(f"/api/projects/{p['id']}/report").json()
-    assert rep["headline"].startswith("2 analyses of d.csv")
+    assert rep["headline"].startswith("1 analysis of d.csv")   # v2 of the same plan replaces v1, and says so
     md = client.get(f"/api/projects/{p['id']}/report.md").text
     assert "Data-quality findings" in md and "Region looks stronger than locale." in md and "cause and effect" in md
+    assert "**Earlier versions:** plan v1" in md
     client.delete(f"/api/projects/{p['id']}")
 
 
@@ -236,14 +237,17 @@ def test_decision_variants(client, assets):
     bad = client.get(f"/api/runs/compare?a={run['id']}&b={r1['id']}")
     assert bad.status_code == 400 and "different results" in bad.json()["error"]["message"]
     rep = client.get(f"/api/projects/{p['id']}/report").json()
-    # Table 2's latest own run is the edited plan (ages 18-64), which partly matched; earlier full matches are named
-    assert rep["kind"] == "paper" and rep["headline"].startswith("1 of 3 detected results reproduced within tolerance; 1 partly")
+    # Verdicts follow the project page's rule: the best of your own attempts (the drafted plan matched); the later
+    # edited attempt (ages 18-64) is reported as the latest attempt, and variants are counted, not used.
+    assert rep["kind"] == "paper" and rep["headline"].startswith("2 of 3 detected results reproduced within tolerance")
+    page = client.get(f"/api/papers/{p['id']}").json()["results"]
+    assert page["table-2"]["verdict"] == "matched" and page["figure-1"]["verdict"] is None
     titles = [s["title"] for s in rep["sections"]]
     assert titles[:2] == ["Summary", "What the study did"] and "Results checked against the paper" in titles
     md = client.get(f"/api/projects/{p['id']}/report.md")
     assert md.status_code == 200 and "Sensitivity to researcher decisions" in md.text and "Figure 1" in md.text
     assert "Not attempted yet." in md.text  # Figure 1 was never run: listed, not hidden
-    assert "sensitivity variants)" in md.text and "**Most values matched:** 8 of 8" in md.text
+    assert "of which 5 sensitivity variants" in md.text and "**Latest attempt:**" in md.text and "(base plan: " in md.text
     lite = {r["id"]: r for r in client.get(f"/api/runs?project_id={p['id']}").json()}
     assert lite[r1["id"]]["target_id"] == "table-1" and lite[run["id"]]["plan_version"] == 1
     client.delete(f"/api/projects/{p['id']}")
@@ -301,4 +305,19 @@ def test_new_data_version_flags_and_updates_plans(client, assets):
     new = client.post(f"/api/plans/{plan['id']}/use-latest-data").json()
     assert new["id"] != plan["id"] and new["status"] == "draft" and new["data"]["data"]["file_id"] == v2["id"]
     assert not any("was made for" in w for w in new["warnings"])
+    client.delete(f"/api/projects/{p['id']}")
+
+
+def test_report_markdown_is_literal_and_downloads_have_safe_names(client):
+    from app.services.report import md
+
+    assert md("a *b* _c_ <b>x</b> | #1") == r"a \*b\* \_c\_ \<b\>x\</b\> \| \#1"
+    assert md("# not a heading\n- not a list\n1. no", multiline=True) == "\\# not a heading  \n\\- not a list  \n1\\. no"
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Широкополосный 研究 *study*"}).json()
+    client.post(f"/api/projects/{p['id']}/notes", json={"body": "line one\nline two"})
+    r = client.get(f"/api/projects/{p['id']}/report.md")
+    assert r.status_code == 200 and "filename*=UTF-8''" in r.headers["content-disposition"]
+    assert "Широкополосный 研究 \\*study\\*" in r.text and "line one  \n  line two" in r.text
+    assert "No dataset has been profiled yet" in r.text
+    assert client.get(f"/api/projects/{p['id']}/export").status_code == 200
     client.delete(f"/api/projects/{p['id']}")

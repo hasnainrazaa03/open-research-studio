@@ -1,10 +1,14 @@
 """Project report: one document that hands a project off (to a supervisor, a class, a lab notebook).
 
-Built only from what the project recorded (walkthrough, guide, plans, runs, comparisons, notes), as generic
-sections and blocks, so the in-app printable page and the Markdown download say exactly the same thing. It never
-claims more than the runs checked: coverage is per result, unchecked results are listed, and samples say so.
+Built only from what the project recorded (walkthrough, plans, runs, comparisons, notes), as generic sections and
+blocks, so the in-app printable page and the Markdown download say exactly the same thing. It never claims more
+than the runs checked: verdicts follow the same rule as the project page (papers.coverage), unattempted results
+and unfinished processing are stated, sensitivity variants are reported but never count as the reproduction, and
+samples say so. All times are UTC.
 """
 from __future__ import annotations
+
+import re
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,12 +16,19 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import Artifact, Note, Plan, Project, Run, iso, utcnow
 from .common import latest_artifact, latest_file
+from .papers.coverage import coverage
 
 EVIDENCE = {"stated": "stated in the paper", "supplement": "from supplementary material", "inferred": "inferred",
             "missing": "missing or unclear", "user": "your decision", "background": "background"}
 VERDICT = {"matched": "Matched", "partial": "Partially matched", "not_matched": "Did not match",
            "could_not_check": "Could not be checked"}
 STATUS = {"match": "match", "mismatch": "mismatch", "not_checked": "not checked"}
+EFFECT_WORDS = {"no_change": "makes no difference to the computed values",
+                "within_rounding": "moves the values slightly; they still round to the printed numbers",
+                "worse": "matters: switching away from the base plan's choice matches fewer printed values",
+                "better": "matters: another option matches more printed values than the base plan's choice",
+                "mixed": "matters: some options match more printed values than the base plan's choice, others fewer",
+                "changes_unchecked": "changes the computed values (nothing is compared with the paper)"}
 
 
 def _fmt(v, digits: int = 5) -> str:
@@ -32,13 +43,27 @@ def _when(dt) -> str:
     return iso(dt)[:16].replace("T", " ") + " UTC" if dt else ""
 
 
+def _plan_v(run: Run) -> str:
+    return str(((run.plan_snapshot or {}).get("_plan") or {}).get("version", "?"))
+
+
+def _table_block(t: dict, title: str, max_rows: int = 20) -> dict:
+    rows = t.get("rows") or []
+    note = t.get("note") or ""
+    if len(rows) > max_rows:
+        note = (note + " " if note else "") + f"First {max_rows} of {len(rows)} rows; all rows are in the run's export."
+    return {"type": "table", "title": title, "columns": [str(c) for c in t.get("columns", [])],
+            "rows": [[_fmt(c, 4) for c in r] for r in rows[:max_rows]], "note": note}
+
+
 def _notes_section(db: Session, project: Project) -> dict | None:
     notes = list(db.scalars(select(Note).where(Note.project_id == project.id).order_by(Note.created_at)))
     if not notes:
         return None
     return {"id": "notes", "title": "Your notes", "intro": "Written by the researcher; not generated or checked by the app.",
             "blocks": [{"type": "list", "items": [
-                {"text": n.body, "meta": _when(n.created_at) + (f" · about {n.ref_kind} “{n.ref_label}”" if n.ref_kind else "")}
+                {"text": n.body, "multiline": True,
+                 "meta": _when(n.created_at) + (f" · about {n.ref_kind} {n.ref_id} (“{n.ref_label}”)" if n.ref_kind else "")}
                 for n in notes]}]}
 
 
@@ -51,114 +76,127 @@ def _environment(run: Run | None) -> dict | None:
                                        {"label": "Packages", "value": ", ".join(f"{k} {v}" for k, v in pk.items())}]}
 
 
-def _latest_finished(runs: list[Run]) -> Run | None:
-    return next((r for r in runs if r.status not in {"queued", "running"}), None)
+def _processing_note(project: Project, what: str) -> str | None:
+    proc = (project.state or {}).get("processing") or {}
+    if proc.get("status") == "running":
+        return f"The {what} is still being processed ({proc.get('detail') or proc.get('stage') or 'working'}). Open the report again when it finishes."
+    if proc.get("status") == "error":
+        err = proc.get("error") or {}
+        return f"Processing the {what} failed: {err.get('message', 'unknown error')}" + (f" {err['hint']}" if err.get("hint") else "")
+    return None
+
+
+def _decision_label(d: dict) -> str:
+    return next((o["label"] for o in d.get("options", []) if o.get("value") == d.get("choice")), str(d.get("choice")))
 
 
 def paper_report(db: Session, project: Project) -> dict:
     from .variants import summary as variant_summary
 
     doc = latest_artifact(db, project.id, "paper_document")
+    if doc is None:
+        status = _processing_note(project, "paper") or "No paper PDF has been processed yet. Add the PDF under Materials."
+        sections = [{"id": "summary", "title": "Summary", "blocks": [{"type": "callout", "tone": "warn", "text": status}]}]
+        notes = _notes_section(db, project)
+        return _wrap(project, "", status, sections + ([notes] if notes else []))
+
     wt = latest_artifact(db, project.id, "paper_walkthrough")
     tg = latest_artifact(db, project.id, "paper_targets")
     targets = (tg.data if tg else {}).get("targets", [])
     plans = {p.id: p for p in db.scalars(select(Plan).where(Plan.project_id == project.id))}
-    runs = list(db.scalars(select(Run).where(Run.project_id == project.id, Run.kind == "reproduction",
-                                             Run.code_origin == "template").order_by(Run.created_at.desc())))
-    by_target: dict[str, list[Run]] = {}
-    for r in runs:
-        tid = ((r.plan_snapshot or {}).get("target") or {}).get("id")
-        if tid:
-            by_target.setdefault(tid, []).append(r)
-
-    sections: list[dict] = []
-    counts = {"matched": 0, "partial": 0, "not_matched": 0, "could_not_check": 0, "not_attempted": 0}
-    result_blocks: list[dict] = []
-    last_run = None
+    runs = list(db.scalars(select(Run).where(Run.project_id == project.id, Run.kind == "reproduction")
+                           .order_by(Run.created_at.desc())))
+    by_id = {r.id: r for r in runs}
+    status = coverage(targets, runs)
+    counts = {"matched": 0, "partial": 0, "not_matched": 0, "could_not_check": 0, "not_attempted": 0, "in_progress": 0}
+    blocks: list[dict] = []
+    shown_runs: list[Run] = []
     for t in targets:
-        tr = by_target.get(t["id"], [])
-        finished = [r for r in tr if r.status not in {"queued", "running"}]
-        # The result's primary run is the latest one that is not a sensitivity variant: the report shows the
-        # researcher's own latest attempt, and says how many runs and variants were tried, so a match found by
-        # trying options is never presented as the only attempt.
-        run = next((r for r in finished if not (r.plan_snapshot or {}).get("variant_of")), None) or _latest_finished(tr)
-        result_blocks.append({"type": "heading", "text": f"{t['label']}: {t.get('title', '')}".strip()})
-        if run is None:
-            counts["not_attempted"] += 1
-            result_blocks.append({"type": "paragraph", "text": "Not attempted yet." + ("" if t.get("supported") else
-                                                                                     " " + (t.get("support_note") or ""))})
+        st = status[t["id"]]
+        blocks.append({"type": "heading", "text": f"{t['label']}: {t.get('title', '')}".strip()})
+        if st["verdict"] is None:
+            if st["in_progress"]:
+                counts["in_progress"] += 1
+                blocks.append({"type": "paragraph", "text": "A run of this result is in progress."})
+            else:
+                counts["not_attempted"] += 1
+                why = "Only sensitivity variants were run, with no approved plan of your own." if st["n_variants"] else "Not attempted yet."
+                blocks.append({"type": "paragraph", "text": why + ("" if t.get("supported") else " " + (t.get("support_note") or ""))})
             continue
-        last_run = last_run or run
+        run = by_id[st["run_id"]]
+        shown_runs.append(run)
+        counts[st["verdict"]] = counts.get(st["verdict"], 0) + 1
         cmp = run.comparison or {}
-        verdict = cmp.get("verdict") or "could_not_check"
-        counts[verdict] = counts.get(verdict, 0) + 1
-        snap = run.plan_snapshot or {}
-        decisions = snap.get("sample", {}).get("decisions", [])
-        facts = [{"label": "Verdict", "value": VERDICT.get(verdict, verdict), "tone": verdict},
-                 {"label": "Latest run", "value": f"{run.id} · {_when(run.created_at)} · plan v{(snap.get('_plan') or {}).get('version', '?')}"},
-                 {"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"}]
-        if len(finished) > 1:
-            n_var = sum(1 for r in finished if (r.plan_snapshot or {}).get("variant_of"))
-            facts.append({"label": "Runs of this result", "value": f"{len(finished)}" + (f" ({n_var} sensitivity variants)" if n_var else "")})
-            best = max(finished, key=lambda r: ((r.comparison or {}).get("n_matched") or 0, r.created_at))
-            bm, pm = (best.comparison or {}).get("n_matched") or 0, cmp.get("n_matched") or 0
-            if best.id != run.id and bm > pm:
-                facts.append({"label": "Most values matched", "value": f"{bm} of {(best.comparison or {}).get('n_checked')} "
-                                                                       f"in run {best.id} (“{best.title}”)"})
-        result_blocks.append({"type": "facts", "items": facts})
+        facts = [{"label": "Verdict", "value": VERDICT.get(st["verdict"], st["verdict"]), "tone": st["verdict"]},
+                 {"label": "Run shown", "value": f"{run.id} · {_when(run.created_at)} · plan v{_plan_v(run)} "
+                                                 "(your best attempt; sensitivity variants are not counted)"}]
+        if st["latest_run_id"] and st["latest_run_id"] != run.id:
+            lr = by_id[st["latest_run_id"]]
+            facts.append({"label": "Latest attempt", "value": f"{lr.id} · {_when(lr.created_at)} · plan v{_plan_v(lr)} · "
+                                                              f"{VERDICT.get(st['latest_verdict'], st['latest_verdict'])}"})
+        facts.append({"label": "Runs of this result",
+                      "value": f"{st['n_runs']}" + (f", of which {st['n_variants']} sensitivity variants" if st["n_variants"] else "")
+                      + ("; another run is in progress" if st["in_progress"] else "")})
+        facts.append({"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"})
+        blocks.append({"type": "facts", "items": facts})
         if cmp.get("summary"):
-            result_blocks.append({"type": "paragraph", "text": cmp["summary"]})
+            blocks.append({"type": "paragraph", "text": cmp["summary"]})
+        decisions = (run.plan_snapshot or {}).get("sample", {}).get("decisions", [])
         if decisions:
-            result_blocks.append({"type": "list", "title": "Researcher decisions in this run", "items": [
-                {"text": f"{d.get('question', d.get('id'))} → "
-                         f"{next((o['label'] for o in d.get('options', []) if o['value'] == d.get('choice')), d.get('choice'))}",
-                 "evidence": "user" if d.get("variant_choice") else d.get("evidence")} for d in decisions]})
+            blocks.append({"type": "list", "title": "Researcher decisions in the run shown", "items": [
+                {"text": f"{d.get('question', d.get('id'))} → {_decision_label(d)}", "evidence": d.get("evidence")}
+                for d in decisions]})
         rows = cmp.get("rows") or []
         if rows:
-            result_blocks.append({"type": "table", "columns": ["Value", "Paper", "Reproduced", "Difference", "Tolerance", "Status"],
-                                  "rows": [[r.get("label"), _fmt(r.get("reported_raw", r.get("reported"))), _fmt(r.get("computed")),
-                                            _fmt(r.get("difference"), 3), (r.get("tolerance") or {}).get("label", ""),
-                                            STATUS.get(r.get("status"), r.get("status")) + (" ✓ checked" if r.get("verified") else "")]
-                                           for r in rows],
-                                  "note": cmp.get("provenance") or ""})
-        # Sensitivity studies: every family of decision variants run for this result (usually one).
-        seen_bases: set[str] = set()
-        for r in finished:
+            blocks.append({"type": "table", "title": "Values compared with the paper",
+                           "columns": ["Value", "Paper", "Reproduced", "Difference", "Tolerance", "Status"],
+                           "rows": [[r.get("label"), _fmt(r.get("reported_raw", r.get("reported"))), _fmt(r.get("computed")),
+                                     _fmt(r.get("difference"), 3), (r.get("tolerance") or {}).get("label", ""),
+                                     STATUS.get(r.get("status"), r.get("status")) + (" (checked against the PDF)" if r.get("verified") else "")]
+                                    for r in rows],
+                           "note": cmp.get("provenance") or ""})
+        elif (run.outputs or {}).get("tables"):
+            blocks.append(_table_block(run.outputs["tables"][0], "Recomputed values (nothing to compare them with)"))
+        # Sensitivity studies run for this result (usually one family), stated relative to their named base plan.
+        seen: set[str] = set()
+        for r in runs:
             plan = plans.get(r.plan_id)
-            if plan is None or plan.status != "approved":
+            if (r.code_origin != "template" or ((r.plan_snapshot or {}).get("target") or {}).get("id") != t["id"]
+                    or plan is None or plan.status != "approved"):
                 continue
             v = variant_summary(db, plan)
-            if v["base_id"] in seen_bases or len(v["rows"]) < 2:
+            if v["base_id"] in seen or len(v["rows"]) < 2:
                 continue
-            seen_bases.add(v["base_id"])
-            effects = [e for e in v["sensitivity"] if e["effect"] != "untested"]
-            words = {"no_change": "makes no difference to the computed values",
-                     "within_rounding": "moves the values slightly; they still round to the printed numbers",
-                     "worse": "matters: other options match fewer printed values",
-                     "better": "matters: another option matches more printed values",
-                     "mixed": "matters: some options match more printed values, others fewer",
-                     "changes_unchecked": "changes the computed values (nothing compared)"}
-            items = [{"text": f"{e['short']} {words[e['effect']]}."} for e in effects]
+            seen.add(v["base_id"])
+            base_choice = {d["id"]: next((o["label"] for o in d["options"] if o["value"] == d["choice"]), d["choice"])
+                           for d in v["decisions"]}
+            items = [{"text": f"{e['short']} (base plan: {base_choice.get(e['id'], '?')}) {EFFECT_WORDS[e['effect']]}."}
+                     for e in v["sensitivity"] if e["effect"] != "untested"]
             if v.get("best"):
                 b = v["best"]
-                items.append({"text": f"{b['n_combinations']} combination{'s' if b['n_combinations'] != 1 else ''} of "
-                                      f"choices matched the most printed values ({b['n_matched']} of {b['n_checked']})."})
+                items.append({"text": f"{b['n_combinations']} combination{'s' if b['n_combinations'] != 1 else ''} of choices "
+                                      f"matched the most printed values ({b['n_matched']} of {b['n_checked']})."})
             if items:
-                result_blocks.append({"type": "list", "items": items,
-                                      "title": f"Sensitivity to researcher decisions ({len(v['rows'])} combinations run, "
-                                               f"based on plan “{v['base_title']}”)"})
+                blocks.append({"type": "list", "items": items,
+                               "title": f"Sensitivity to researcher decisions: {len(v['rows'])} combinations run from the "
+                                        f"base plan “{v['base_title']}” (plan {v['base_id']})"})
 
     n = len(targets)
-    headline = (f"{counts['matched']} of {n} detected result{'s' if n != 1 else ''} reproduced within tolerance"
-                + (f"; {counts['partial']} partly matched" if counts["partial"] else "")
-                + (f"; {counts['not_matched']} did not match" if counts["not_matched"] else "")
-                + (f"; {counts['could_not_check']} could not be checked" if counts["could_not_check"] else "")
-                + (f"; {counts['not_attempted']} not attempted" if counts["not_attempted"] else "") + ".")
-    sections.append({"id": "summary", "title": "Summary", "blocks": [
+    parts = [f"{counts['matched']} of {n} detected result{'s' if n != 1 else ''} reproduced within tolerance"]
+    for key, words in (("partial", "partly matched"), ("not_matched", "did not match"),
+                       ("could_not_check", "could not be checked"), ("in_progress", "in progress"),
+                       ("not_attempted", "not attempted")):
+        if counts[key]:
+            parts.append(f"{counts[key]} {words}")
+    headline = "; ".join(parts) + "."
+    if not targets:
+        headline = "No tables or figures were detected in the paper's text, so no result could be reproduced automatically."
+    sections: list[dict] = [{"id": "summary", "title": "Summary", "blocks": [
         {"type": "paragraph", "text": headline},
-        {"type": "callout", "tone": "neutral", "text": "Only results listed below as matched count as reproduced. "
-                                                       "Claims made in the text, and results not detected as tables or "
-                                                       "figures, were not checked."}]})
+        {"type": "callout", "tone": "neutral", "text": "A result counts as reproduced only when one of your own approved "
+                                                       "plans matched it. Runs created to test other researcher decisions "
+                                                       "are reported separately. Claims made in the text, and results not "
+                                                       "detected as tables or figures, were not checked."}]}]
     if wt:
         sections.append({"id": "study", "title": "What the study did", "intro": "From the source-linked walkthrough. "
                          "Each statement is labelled with where it comes from.", "blocks": [
@@ -168,98 +206,117 @@ def paper_report(db: Session, project: Project) -> dict:
         unclear = next((t for t in wt.data.get("topics", []) if t["key"] == "unclear"), None)
         if unclear and unclear["items"]:
             sections.append({"id": "unclear", "title": "Details the paper leaves unclear", "blocks": [
-                {"type": "list", "items": [{"text": i["text"], "evidence": i.get("evidence"),
-                                            "meta": (i.get("resolution") or {}).get("text", "") and
-                                            "Resolved by supplementary material: " + i["resolution"]["text"]}
+                {"type": "list", "items": [{"text": i["text"], "evidence": "supplement" if i.get("resolution") else i.get("evidence"),
+                                            "meta": ("Resolved by supplementary material: " + i["resolution"]["text"])
+                                            if i.get("resolution") else ""}
                                            for i in unclear["items"]]}]})
-    sections.append({"id": "results", "title": "Results checked against the paper", "blocks": result_blocks or [
-        {"type": "paragraph", "text": "No tables or figures were detected in the PDF text."}]})
+    if targets:
+        sections.append({"id": "results", "title": "Results checked against the paper", "blocks": blocks})
     notes = _notes_section(db, project)
     if notes:
         sections.append(notes)
-    env = _environment(last_run)
+    env = _environment(shown_runs[0] if shown_runs else None)
     sections.append({"id": "rerun", "title": "Reproducing these runs", "blocks": [
         {"type": "paragraph", "text": "Every run keeps its approved plan, exact code, inputs with SHA-256 checksums, "
-                                      "environment and logs. Export a run (Everything .zip) and run "
-                                      "`python reproduction.py` with the data in ./inputs/."}] + ([env] if env else [])})
-    subtitle = (doc.data.get("title") if doc else "") or ""
-    return _wrap(project, subtitle, headline, sections)
+                                      "environment and logs. Export a run (Everything .zip) and run python "
+                                      "reproduction.py with the data in the inputs folder."}] + ([env] if env else [])})
+    return _wrap(project, doc.data.get("title") or "", headline, sections)
+
+
+def _lineage_root(plan: Plan, plans: dict[str, Plan]) -> str:
+    seen = set()
+    while plan.parent_id and plan.parent_id in plans and plan.id not in seen:
+        seen.add(plan.id)
+        plan = plans[plan.parent_id]
+    return plan.id
 
 
 def dataset_report(db: Session, project: Project) -> dict:
     from .datasets.overrides import column_overrides, effective_profile
 
     prof = latest_artifact(db, project.id, "data_profile")
-    profile = effective_profile(prof.data, column_overrides(project)) if prof else None
+    if prof is None:
+        status = _processing_note(project, "dataset") or "No dataset has been profiled yet. Upload a data file to begin."
+        sections = [{"id": "summary", "title": "Summary", "blocks": [{"type": "callout", "tone": "warn", "text": status}]}]
+        notes = _notes_section(db, project)
+        return _wrap(project, "", status, sections + ([notes] if notes else []))
+    profile = effective_profile(prof.data, column_overrides(project))
     plans = {p.id: p for p in db.scalars(select(Plan).where(Plan.project_id == project.id))}
     runs = list(db.scalars(select(Run).where(Run.project_id == project.id).order_by(Run.created_at.desc())))
     assessments = list(db.scalars(select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == "assessment")
                                   .order_by(Artifact.version.desc())))
-    sections: list[dict] = []
-    done = [r for r in runs if r.status == "succeeded"]
-    seen_plans: set[str] = set()
-    latest_per_plan = []
-    for r in done:  # the latest successful run of each plan version
-        if r.plan_id not in seen_plans:
-            seen_plans.add(r.plan_id)
-            latest_per_plan.append(r)
-    file_name = (profile or {}).get("file_name", "")
-    if profile:
-        o = profile["overview"]
-        headline = (f"{len(latest_per_plan)} analys{'es' if len(latest_per_plan) != 1 else 'is'} of {file_name} "
-                    f"({o['n_rows']:,} rows, {o['n_columns']} columns).")
-    else:
-        headline = "The dataset has not been profiled yet."
-    sections.append({"id": "summary", "title": "Summary", "blocks": [
-        {"type": "paragraph", "text": headline},
+    # One entry per plan lineage (a plan and its edited versions): the newest successful run, earlier versions noted.
+    lineages: dict[str, list[Run]] = {}
+    for r in runs:
+        if r.status == "succeeded" and r.plan_id in plans:
+            lineages.setdefault(_lineage_root(plans[r.plan_id], plans), []).append(r)
+    shown = [rs[0] for rs in lineages.values()]
+    shown.sort(key=lambda r: r.created_at, reverse=True)
+    file_name = profile.get("file_name", "")
+    o = profile["overview"]
+    headline = (f"{len(shown)} analys{'es' if len(shown) != 1 else 'is'} of {file_name} "
+                f"({o['n_rows']:,} rows, {o['n_columns']} columns).")
+    note = _processing_note(project, "dataset")
+    sections: list[dict] = [{"id": "summary", "title": "Summary", "blocks": [
+        {"type": "paragraph", "text": headline}] + ([{"type": "callout", "tone": "warn", "text": note}] if note else []) + [
         {"type": "callout", "tone": "neutral", "text": "Results describe associations in this dataset. None of them "
-                                                       "establishes cause and effect."}]})
-    if profile:
-        o = profile["overview"]
-        st = o.get("structure", {})
-        data = latest_file(db, project.id, "data")
-        facts = [{"label": "File", "value": f"{file_name}" + (f" · version {data.version} · sha256 {data.sha256[:12]}…" if data else "")},
-                 {"label": "Rows", "value": f"{o['n_rows']:,} ({o['n_complete_rows']:,} complete)"},
-                 {"label": "Columns", "value": ", ".join(f"{v} {k}" for k, v in o.get("kinds", {}).items())},
-                 {"label": "Structure", "value": "Panel (" + f"{st.get('unit_column')} × {st.get('time_column')})" if st.get("type") == "panel" else "Cross-section"},
-                 {"label": "Duplicate rows", "value": f"{o['n_duplicate_rows']:,}"}]
-        corrected = [c for c in profile["columns"] if c.get("kind_source") == "user"]
-        blocks = [{"type": "facts", "items": facts}]
-        if corrected:
-            blocks.append({"type": "list", "title": "Column types you corrected", "items": [
-                {"text": f"{c['name']}: {c['kind_inferred']} → {c['kind']}", "evidence": "user"} for c in corrected]})
-        sections.append({"id": "data", "title": "The data", "blocks": blocks})
-        if profile.get("warnings"):
-            sev = {"critical": "Important", "warning": "Warning", "info": "Note"}
-            sections.append({"id": "quality", "title": "Data-quality findings", "blocks": [
-                {"type": "list", "items": [{"text": f"{sev.get(w['severity'], w['severity'])}: {w['message']}",
-                                            "meta": " ".join(x for x in (w.get("why"), w.get("suggestion")) if x)}
-                                           for w in profile["warnings"]]}]})
-    res_blocks: list[dict] = []
-    for r in latest_per_plan:
+                                                       "establishes cause and effect."}]}]
+    st = o.get("structure", {})
+    data = latest_file(db, project.id, "data")
+    facts = [{"label": "File", "value": file_name + (f" · version {data.version} · sha256 {data.sha256[:12]}…" if data else "")},
+             {"label": "Rows", "value": f"{o['n_rows']:,} ({o['n_complete_rows']:,} complete)"},
+             {"label": "Columns", "value": ", ".join(f"{v} {k}" for k, v in o.get("kinds", {}).items())},
+             {"label": "Structure", "value": f"Panel ({st.get('unit_column')} × {st.get('time_column')})" if st.get("type") == "panel" else "Cross-section"},
+             {"label": "Duplicate rows", "value": f"{o['n_duplicate_rows']:,}"}]
+    data_blocks: list[dict] = [{"type": "facts", "items": facts}]
+    corrected = [c for c in profile["columns"] if c.get("kind_source") == "user"]
+    if corrected:
+        data_blocks.append({"type": "list", "title": "Column types you corrected", "items": [
+            {"text": f"{c['name']}: {c['kind_inferred']} → {c['kind']}", "evidence": "user"} for c in corrected]})
+    sections.append({"id": "data", "title": "The data", "blocks": data_blocks})
+    if profile.get("warnings"):
+        sev = {"critical": "Important", "warning": "Warning", "info": "Note"}
+        sections.append({"id": "quality", "title": "Data-quality findings", "blocks": [
+            {"type": "list", "items": [{"text": f"{sev.get(w['severity'], w['severity'])}: {w['message']}",
+                                        "meta": " ".join(x for x in (w.get("why"), w.get("suggestion")) if x)}
+                                       for w in profile["warnings"]]}]})
+    res: list[dict] = []
+    for r in shown:
         snap = r.plan_snapshot or {}
         it = r.interpretation or {}
-        res_blocks.append({"type": "heading", "text": snap.get("question") or r.title})
-        res_blocks.append({"type": "facts", "items": [
-            {"label": "Method", "value": r.title.split(":")[0]},
-            {"label": "Run", "value": f"{r.id} · {_when(r.created_at)} · plan v{(snap.get('_plan') or {}).get('version', '?')}"},
-            {"label": "Result type", "value": {"associational": "Association, not a causal effect", "predictive": "Predictive",
-                                               "exploratory": "Exploratory", "descriptive": "Descriptive"}.get(it.get("result_type") or "", it.get("result_type") or "—")}]})
-        if snap.get("reframed_question"):
-            res_blocks.append({"type": "callout", "tone": "warn", "text": f"Reframed as an associational question: {snap['reframed_question']}"})
+        asked = snap.get("question") or r.title
+        reframed = snap.get("reframed_question")
+        res.append({"type": "heading", "text": reframed or asked})
+        earlier = [x for x in lineages[_lineage_root(plans[r.plan_id], plans)][1:]]
+        facts = [{"label": "Method", "value": r.title.split(":")[0]},
+                 {"label": "Run", "value": f"{r.id} · {_when(r.created_at)} · plan v{_plan_v(r)}"},
+                 {"label": "Result type", "value": {"associational": "Association, not a causal effect", "predictive": "Predictive",
+                                                    "exploratory": "Exploratory", "descriptive": "Descriptive"}.get(it.get("result_type") or "", it.get("result_type") or "—")}]
+        if reframed:
+            facts.insert(0, {"label": "Asked as", "value": asked})
+        if earlier:
+            facts.append({"label": "Earlier versions", "value": "; ".join(f"plan v{_plan_v(x)} (run {x.id})" for x in earlier[:5])
+                          + " — replaced by the version shown"})
+        res.append({"type": "facts", "items": facts})
+        if snap.get("causal_language") and not reframed:
+            res.append({"type": "callout", "tone": "warn", "text": "This question asks about cause and effect. The result "
+                                                                   "below only describes associations in the data."})
         if it.get("headline"):
-            res_blocks.append({"type": "paragraph", "text": it["headline"]})
+            res.append({"type": "paragraph", "text": it["headline"]})
         if it.get("findings"):
-            res_blocks.append({"type": "list", "items": [{"text": f} for f in it["findings"]]})
+            res.append({"type": "list", "items": [{"text": f} for f in it["findings"]]})
         if it.get("not_shown"):
-            res_blocks.append({"type": "callout", "tone": "neutral", "text": "What this does not show: " + " ".join(it["not_shown"])})
+            res.append({"type": "callout", "tone": "neutral", "text": "What this does not show: " + " ".join(it["not_shown"])})
         if it.get("caveats"):
-            res_blocks.append({"type": "list", "title": "Caveats", "items": [{"text": c} for c in it["caveats"]]})
+            res.append({"type": "list", "title": "Caveats", "items": [{"text": c} for c in it["caveats"]]})
+        tables = (r.outputs or {}).get("tables") or []
+        if tables:
+            res.append(_table_block(tables[0], tables[0].get("title") or "Main result table", max_rows=15))
         metrics = (r.outputs or {}).get("metrics") or []
         if metrics:
-            res_blocks.append({"type": "table", "columns": ["Measure", "Value"],
-                               "rows": [[m["name"], _fmt(m.get("value"), 4)] for m in metrics[:12]]})
-    sections.append({"id": "results", "title": "Questions and results", "blocks": res_blocks or [
+            res.append({"type": "table", "title": "Measures", "columns": ["Measure", "Value"],
+                        "rows": [[m["name"], _fmt(m.get("value"), 4)] for m in metrics[:12]]})
+    sections.append({"id": "results", "title": "Questions and results", "blocks": res or [
         {"type": "paragraph", "text": "No analysis has been run yet."}]})
     unanswered = [a.data for a in assessments if a.data.get("answerable") == "no"]
     if unanswered:
@@ -269,11 +326,11 @@ def dataset_report(db: Session, project: Project) -> dict:
     notes = _notes_section(db, project)
     if notes:
         sections.append(notes)
-    env = _environment(done[0] if done else None)
+    env = _environment(shown[0] if shown else None)
     sections.append({"id": "rerun", "title": "Reproducing these analyses", "blocks": [
         {"type": "paragraph", "text": "Every run keeps its approved plan, exact code, the data file's SHA-256, the "
-                                      "environment and logs. Export a run (Everything .zip) and run `python analysis.py` "
-                                      "with the data in ./inputs/. The uploaded file is never modified."}] + ([env] if env else [])})
+                                      "environment and logs. Export a run (Everything .zip) and run python analysis.py "
+                                      "with the data in the inputs folder. The uploaded file is never modified."}] + ([env] if env else [])})
     return _wrap(project, file_name, headline, sections)
 
 
@@ -288,39 +345,63 @@ def build_report(db: Session, project: Project) -> dict:
     return paper_report(db, project) if project.kind == "paper" else dataset_report(db, project)
 
 
+# ---- Markdown ---------------------------------------------------------------------------------------------------
+
+_SPECIAL = re.compile(r"([\\`*_\[\]<>#|~])")
+_LINE_START = re.compile(r"^(\s*)(?:([-+])|(\d+)([.)]))(\s)")
+
+
+def _no_list(line: str) -> str:
+    """Escape a leading list marker: "- x" -> "\\- x", "1. x" -> "1\\. x" (CommonMark escapes)."""
+    return _LINE_START.sub(lambda m: m.group(1) + ("\\" + m.group(2) if m.group(2) else m.group(3) + "\\" + m.group(4))
+                           + m.group(5), line)
+
+
+def md(text, multiline: bool = False, indent: str = "") -> str:
+    """Researcher and paper text as literal Markdown: no accidental emphasis, headings, lists or HTML."""
+    lines = str(text).split("\n") if multiline else [str(text).replace("\n", " ")]
+    out = [_no_list(_SPECIAL.sub(r"\\\1", ln)) for ln in lines]
+    return ("  \n" + indent).join(out)
+
+
 def report_markdown(rep: dict) -> str:
-    L = [f"# {rep['title']}", ""]
-    if rep.get("subtitle"):
-        L += [f"_{rep['subtitle']}_", ""]
-    L += [f"Project report generated by {rep['app']} on {rep['generated_at'][:16].replace('T', ' ')} UTC.", ""]
+    L = [f"# {md(rep['title'])}", ""]
+    if rep.get("subtitle") and rep["subtitle"] != rep["title"]:
+        L += [f"_{md(rep['subtitle'])}_", ""]
+    if rep.get("description"):
+        L += [md(rep["description"], multiline=True), ""]
+    L += [f"Project report generated by {md(rep['app'])} on {rep['generated_at'][:16].replace('T', ' ')} UTC.", ""]
     if rep.get("is_sample"):
         L += ["> **Sample project.** It uses simulated data" + (" and a fictional paper" if rep["kind"] == "paper" else "")
               + ". The computations are real; the results are not research findings.", ""]
     for s in rep["sections"]:
-        L += [f"## {s['title']}", ""]
+        L += [f"## {md(s['title'])}", ""]
         if s.get("intro"):
-            L += [f"_{s['intro']}_", ""]
+            L += [f"_{md(s['intro'])}_", ""]
         for b in s["blocks"]:
             t = b["type"]
             if t == "heading":
-                L += [f"### {b['text']}", ""]
+                L += [f"### {md(b['text'])}", ""]
             elif t == "paragraph":
-                L += [b["text"], ""]
+                L += [md(b["text"]), ""]
             elif t == "callout":
-                L += [f"> {b['text']}", ""]
+                L += [f"> {md(b['text'])}", ""]
             elif t == "facts":
-                L += [f"- **{i['label']}:** {i['value']}" + (f" _({EVIDENCE.get(i['evidence'], i['evidence'])})_" if i.get("evidence") else "")
-                      for i in b["items"]] + [""]
+                L += [f"- **{md(i['label'])}:** {md(i['value'])}"
+                      + (f" _({EVIDENCE.get(i['evidence'], i['evidence'])})_" if i.get("evidence") else "") for i in b["items"]] + [""]
             elif t == "list":
                 if b.get("title"):
-                    L += [f"**{b['title']}**", ""]
+                    L += [f"**{md(b['title'])}**", ""]
                 for i in b["items"]:
                     ev = f" _({EVIDENCE.get(i['evidence'], i['evidence'])})_" if i.get("evidence") else ""
-                    text = i["text"].replace("\n", "\n  ")
-                    L.append(f"- {text}{ev}" + (f"  \n  {i['meta']}" if i.get("meta") else ""))
+                    head = f"- {md(i['meta'])}  \n  " if i.get("meta") and i.get("multiline") else "- "
+                    tail = f"  \n  {md(i['meta'])}" if i.get("meta") and not i.get("multiline") else ""
+                    L.append(head + md(i["text"], multiline=bool(i.get("multiline")), indent="  ") + ev + tail)
                 L.append("")
             elif t == "table":
-                L += ["| " + " | ".join(b["columns"]) + " |", "|" + "---|" * len(b["columns"])]
-                L += ["| " + " | ".join(str(c).replace("|", "\\|") for c in row) + " |" for row in b["rows"]]
-                L += [""] + ([f"_{b['note']}_", ""] if b.get("note") else [])
+                if b.get("title"):
+                    L += [f"**{md(b['title'])}**", ""]
+                L += ["| " + " | ".join(md(c) for c in b["columns"]) + " |", "|" + "---|" * len(b["columns"])]
+                L += ["| " + " | ".join(md(c) for c in row) + " |" for row in b["rows"]]
+                L += [""] + ([f"_{md(b['note'])}_", ""] if b.get("note") else [])
     return "\n".join(L)

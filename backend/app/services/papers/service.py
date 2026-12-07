@@ -11,6 +11,7 @@ from ..common import (file_ref, files_by_role, latest_artifact, latest_file, sav
                       set_state)
 from ..execution.runner import run_system_script
 from ..llm import provider_info
+from .coverage import coverage
 from .assistant import build_walkthrough
 from .document import build_document
 from .guide import build_guide
@@ -117,6 +118,7 @@ def paper_state(db: Session, project: Project) -> dict:
                         "created_at": wt.to_dict()["created_at"]} if wt else None,
         "guide": {**guide.data, "version": guide.version, "created_at": guide.to_dict()["created_at"]} if guide else None,
         "targets": targets.data["targets"] if targets else [],
+        "results": coverage(targets.data["targets"] if targets else [], [r for r in runs if r.kind == "reproduction"]),
         "data_profile": {"overview": profile.data["overview"], "file_id": profile.data.get("file_id"),
                          "columns": [{k: c[k] for k in ("name", "kind", "pct_missing", "n_unique")}
                                      for c in profile.data["columns"]]} if profile else None,
