@@ -26,6 +26,7 @@ const P: Record<string, string> = {
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
   chevron: "M9 6l6 6-6 6",
+  chevleft: "M15 6l-6 6 6 6",
   chevdown: "M6 9l6 6 6-6",
   arrowup: "M12 19V5M6 11l6-6 6 6",
   arrowdown: "M12 5v14M6 13l6 6 6-6",

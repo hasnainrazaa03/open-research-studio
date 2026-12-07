@@ -172,3 +172,14 @@ def test_guide_decisions_prefill_plans_and_weights_follow_the_decision(sample):
     assert weight_column(sample_part) == "wt"
     sample_part["decisions"][0]["choice"] = "none"
     assert weight_column(sample_part) is None
+
+
+def test_comparison_records_values_checked_against_the_pdf(sample):
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    assert all(c["source"]["row"] for c in plan["comparisons"])  # the UI locates each value by its printed row
+    plan["comparisons"][0]["verified"] = plan["comparisons"][1]["verified"] = True
+    cmp = compare(plan, {"values": {}}, "succeeded")
+    assert cmp["n_verified"] == 2 and cmp["n_reported"] == len(plan["comparisons"])
+    assert cmp["rows"][0]["verified"] is True

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { EvidenceBadge, SourceChip, Sources } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
+import { PagePane, type PageFocus } from "../../components/PagePane";
 import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
 import { Callout, ErrorBox, Loading, Spinner } from "../../components/ui";
@@ -61,6 +62,14 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
   const a = data.analysis ?? {};
   const sample = data.sample ?? {};
   const authors = data.approach === "authors_code";
+  const [showPage, setShowPage] = useState(initial.status === "draft");
+  const [sel, setSel] = useState<string | null>(null);
+  const comps: any[] = data.comparisons ?? [];
+  const nComp = comps.length;
+  const nVerified = comps.filter((c) => c.verified).length;
+  const selected = comps.find((c) => c.id === sel);
+  const raw = selected ? String(selected.reported_raw ?? selected.reported ?? "").trim() : "";
+  const focus: PageFocus | null = selected && raw ? { row: selected.source?.row ?? selected.label, raw, label: selected.label } : null;
   const save = async () => {
     const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data });
     setDirty(false);
@@ -204,23 +213,40 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
             </div>
 
             <div className="plan-section">
-              <h3>4. Compare with the paper</h3>
-              <p className="small muted" style={{ marginBottom: 10 }}>Reported values were read from the PDF text — check them against the paper. A value matches when the reproduced number is within the tolerance (by default: it rounds to the printed value).</p>
-              {(data.comparisons ?? []).length === 0 ? <Callout tone="warn">No reported values to compare. Without them the result will be marked “could not be checked”. Add values you read from the paper below.</Callout> : (
-                <div className="table-wrap"><table className="table compact">
-                  <thead><tr><th>Value</th><th>Output key</th><th className="num">Reported</th><th className="num">Tolerance (±)</th><th /></tr></thead>
-                  <tbody>{data.comparisons.map((c: any, i: number) => (
-                    <tr key={c.id}>
-                      <td><input className="input" style={{ height: 28 }} value={c.label} onChange={(e) => change((d) => { d.comparisons[i].label = e.target.value; })} /></td>
-                      <td><input className="input mono" style={{ height: 28, minWidth: 180 }} list="keys" value={c.key} onChange={(e) => change((d) => { d.comparisons[i].key = e.target.value; })} /></td>
-                      <td className="num"><input className="input" style={{ height: 28, width: 100, textAlign: "right" }} type="number" step="any" value={c.reported} onChange={(e) => change((d) => { d.comparisons[i].reported = e.target.value === "" ? null : Number(e.target.value); d.comparisons[i].reported_raw = e.target.value; })} /></td>
-                      <td className="num"><input className="input" style={{ height: 28, width: 90, textAlign: "right" }} type="number" step="any" value={c.tolerance?.value ?? 0} onChange={(e) => change((d) => { d.comparisons[i].tolerance = { type: "abs", value: Number(e.target.value), label: `±${e.target.value}` }; })} /></td>
-                      <td><button className="icon-btn" aria-label="Remove" onClick={() => change((d) => { d.comparisons.splice(i, 1); })}><Icon name="x" size={14} /></button></td>
-                    </tr>))}</tbody>
-                </table></div>
+              <div className="row between wrap">
+                <h3>4. Compare with the paper</h3>
+                {nComp > 0 && <button className={`btn sm${showPage ? "" : " paper"}`} onClick={() => setShowPage(!showPage)} aria-pressed={showPage}>
+                  <Icon name="paper" size={14} />{showPage ? "Hide the page" : "Check against the paper"}</button>}
+              </div>
+              <p className="small muted" style={{ margin: "6px 0 10px" }}>Reported values were read automatically from the PDF text, so check them before you approve. Select a row to see where its number is printed, and tick <strong>Checked</strong> once it agrees with the paper. A reproduced value matches when it is within the tolerance (by default: it rounds to the printed value).</p>
+              {nComp > 0 && (
+                <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+                  <span className={`badge ${nVerified === nComp ? "ok" : nVerified ? "info" : "warn"}`}>{nVerified === nComp ? <Icon name="check" size={12} stroke={2.6} /> : null}{nVerified} of {nComp} values checked against the paper</span>
+                  {nVerified < nComp && <span className="tiny subtle">Unchecked values are still compared, and the run record says they were not checked.</span>}
+                </div>
               )}
-              <datalist id="keys">{keys.map((k) => <option key={k} value={k} />)}</datalist>
-              <div style={{ marginTop: 8 }}><button className="btn xs" onClick={() => change((d) => { d.comparisons = [...(d.comparisons ?? []), { id: `c${Date.now()}`, label: "New value", key: keys[0], kind: "value", reported: null, tolerance: { type: "abs", value: 0.001, label: "±0.001" }, evidence: "user" }]; })}><Icon name="plus" size={12} />Add a value to compare</button></div>
+              <div className={showPage && nComp > 0 ? "verify-grid" : ""}>
+                <div style={{ minWidth: 0 }}>
+                  {nComp === 0 ? <Callout tone="warn">No reported values to compare. Without them the result will be marked “could not be checked”. Add values you read from the paper below.</Callout> : (
+                    <div className="table-wrap"><table className="table compact verify-table">
+                      <thead><tr><th style={{ width: 70 }}>Checked</th><th>Value</th>{!showPage && <th>Output key</th>}<th className="num">Reported</th><th className="num">Tolerance (±)</th><th /></tr></thead>
+                      <tbody>{data.comparisons.map((c: any, i: number) => (
+                        <tr key={c.id} className={sel === c.id ? "selected" : undefined} onClick={() => setSel(c.id)} onFocusCapture={() => setSel(c.id)}>
+                          <td><input type="checkbox" checked={!!c.verified} aria-label={`Checked ${c.label} against the paper`}
+                            onChange={(e) => change((d) => { d.comparisons[i].verified = e.target.checked; })} /></td>
+                          <td>{showPage ? <span className="small">{c.label}</span> : <input className="input" style={{ height: 28 }} value={c.label} aria-label="Value label" onChange={(e) => change((d) => { d.comparisons[i].label = e.target.value; })} />}</td>
+                          {!showPage && <td><input className="input mono" style={{ height: 28, minWidth: 180 }} list="keys" value={c.key} aria-label={`Output key for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].key = e.target.value; })} /></td>}
+                          <td className="num"><input className="input" style={{ height: 28, width: 100, textAlign: "right" }} type="number" step="any" value={c.reported ?? ""} aria-label={`Reported value for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].reported = e.target.value === "" ? null : Number(e.target.value); d.comparisons[i].reported_raw = e.target.value; })} /></td>
+                          <td className="num"><input className="input" style={{ height: 28, width: 90, textAlign: "right" }} type="number" step="any" value={c.tolerance?.value ?? 0} aria-label={`Tolerance for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].tolerance = { type: "abs", value: Number(e.target.value), label: `±${e.target.value}` }; })} /></td>
+                          <td><button className="icon-btn" aria-label={`Remove ${c.label}`} onClick={(e) => { e.stopPropagation(); change((d) => { d.comparisons.splice(i, 1); }); }}><Icon name="x" size={14} /></button></td>
+                        </tr>))}</tbody>
+                    </table></div>
+                  )}
+                  <datalist id="keys">{keys.map((k) => <option key={k} value={k} />)}</datalist>
+                  <div style={{ marginTop: 8 }}><button className="btn xs" onClick={() => change((d) => { d.comparisons = [...(d.comparisons ?? []), { id: `c${Date.now()}`, label: "New value", key: keys[0], kind: "value", reported: null, tolerance: { type: "abs", value: 0.001, label: "±0.001" }, evidence: "user" }]; })}><Icon name="plus" size={12} />Add a value to compare</button></div>
+                </div>
+                {showPage && nComp > 0 && <PagePane projectId={state.project.id} page={data.target.page} anchor={data.target.label} focus={focus} />}
+              </div>
             </div>
           </>
         )}

@@ -843,9 +843,12 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
         summary = f"None of the {len(checked)} compared values match the paper within tolerance."
     if len(checked) < len(rows):
         summary += f" {len(rows) - len(checked)} value(s) could not be checked."
+    # Reported values the reviewer confirmed against the PDF before approving (2.1). Read from the PDF text,
+    # unconfirmed values may carry extraction errors, so the run record says how many were confirmed.
+    n_verified = sum(1 for c in plan.get("comparisons", []) if c.get("verified"))
     return {"verdict": verdict, "summary": summary, "rows": rows, "n_checked": len(checked),
-            "n_matched": len(matched), "causes": likely_causes(plan, rows, values),
-            "scope": plan.get("scope_statement", "")}
+            "n_matched": len(matched), "n_verified": n_verified, "n_reported": len(rows),
+            "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", "")}
 
 
 def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:

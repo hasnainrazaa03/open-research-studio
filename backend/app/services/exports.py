@@ -108,9 +108,13 @@ def run_summary(run: Run, project: Project) -> str:
         rows = [[r["label"], r.get("reported_raw", r.get("reported")),
                  None if r.get("computed") is None else round(r["computed"], 6),
                  None if r.get("difference") is None else round(r["difference"], 6),
-                 r["tolerance"].get("label", ""), r["status"]] for r in cmp.get("rows", [])]
+                 r["tolerance"].get("label", ""), r["status"], "yes" if r.get("verified") else "no"]
+                for r in cmp.get("rows", [])]
         if rows:
-            L += [_md_table(["Value", "Reported", "Reproduced", "Difference", "Tolerance", "Status"], rows), ""]
+            L += [_md_table(["Value", "Reported", "Reproduced", "Difference", "Tolerance", "Status",
+                             "Checked against PDF"], rows), ""]
+            L += [f"{cmp.get('n_verified', 0)} of {len(rows)} reported values were checked against the PDF by the "
+                  "reviewer before the plan was approved; the others were read from the PDF text automatically.", ""]
         if cmp.get("causes"):
             L += ["### Possible causes of discrepancies (inferred)", ""] + [
                 f"- **{c['title']}** — {c['detail']}" for c in cmp["causes"]] + [""]

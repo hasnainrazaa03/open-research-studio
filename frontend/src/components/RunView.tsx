@@ -84,7 +84,7 @@ function ComparisonPanel({ run }: { run: Run }) {
               {c.rows.map((r) => (
                 <tr key={r.id}>
                   <td>{r.label}{r.source?.page && <div className="tiny subtle">{r.source.label}, p. {r.source.page}</div>}</td>
-                  <td className="num">{r.reported_raw ?? fmtNum(r.reported, 4)}</td>
+                  <td className="num">{r.verified && <span className="verified-mark" title="You checked this value against the PDF before approving"><Icon name="check" size={11} stroke={2.6} /><span className="sr-only">checked against the PDF</span></span>}{r.reported_raw ?? fmtNum(r.reported, 4)}</td>
                   <td className="num">{r.computed === null ? "—" : fmtNum(r.computed, 5)}</td>
                   <td className="num">{r.difference === null ? "—" : (r.difference > 0 ? "+" : "") + (Math.abs(r.difference) < 1 ? r.difference.toFixed(5) : fmtNum(r.difference, 3))}</td>
                   <td className="small muted">{r.tolerance?.label ?? `±${r.tolerance?.value}`}</td>
@@ -99,6 +99,11 @@ function ComparisonPanel({ run }: { run: Run }) {
             </tbody>
           </table>
         </div>
+      )}
+      {!!c.rows?.length && c.n_verified !== undefined && (
+        <div className="small muted">{c.n_verified === c.rows.length
+          ? <><Icon name="check" size={13} /> You checked all {c.rows.length} reported values against the PDF before approving.</>
+          : `You checked ${c.n_verified} of ${c.rows.length} reported values against the PDF before approving (marked ✓); the others were read from the PDF text automatically.`}</div>
       )}
       {!!c.causes?.length && (
         <div className="card card-pad">

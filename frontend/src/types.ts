@@ -122,6 +122,8 @@ export interface ComparisonRow {
   reason: string;
   tolerance: { type: string; value: number; label?: string };
   source?: { page?: number; label?: string; row?: string };
+  /** The reviewer confirmed the reported value against the PDF before approving. */
+  verified?: boolean;
 }
 
 export interface Run extends RunLite {
@@ -157,6 +159,8 @@ export interface Run extends RunLite {
     rows?: ComparisonRow[];
     n_checked?: number;
     n_matched?: number;
+    n_verified?: number;
+    n_reported?: number;
     causes?: { category: string; title: string; detail: string; evidence: Evidence }[];
     scope?: string;
   };
