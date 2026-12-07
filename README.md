@@ -154,11 +154,15 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 - **Raw-data view** shows the first 100 rows and a reproducible random sample of 100 (paging through the full file is not offered).
 - **Excel:** only the first sheet is read (noted in the profile). Legacy `.xls` is not supported.
 - Limits (configurable): 50 MB per file, 1,000,000 rows, 300 columns, 80 PDF pages, 180 s / 2 GB per run.
-  `scripts/large_file_check.py` profiles and analyses files at these limits against an isolated server. Measured on
-  an Apple-silicon laptop (macOS sandbox): a 1,000,000-row Parquet file profiles in 11 s and every method finishes in
-  2–40 s; a 300-column file profiles in 4 s and prediction takes 94 s. To stay inside the time limit, prediction on
-  very large or wide data trains on a seeded sample of 30,000 rows (random forest) or 300,000 (linear), with fewer
-  trees and folds; every such reduction is stated in the results.
+  `scripts/large_file_check.py` profiles and analyses files at these limits against an isolated server and fails if
+  any run takes more than 70% of the time limit. Measured on an Apple-silicon laptop (macOS sandbox): a
+  1,000,000-row Parquet file profiles in 12 s and every method finishes in 2–43 s; a 300-column file profiles in 6 s
+  and prediction with all 299 features takes 54 s; a 20,000-row file with ten 8-level categorical columns takes 98 s,
+  the slowest run (55% of the limit). Prediction measures its own cost: a 10-tree forest is fitted on the training
+  rows first, and the number of trees and cross-validation folds is chosen to fit half the time limit, so a slower
+  machine uses fewer trees rather than timing out. Very large files are sampled to 30,000 rows (random forest; by
+  class, keeping rare classes whole) or 300,000 (linear). Every reduction (rows, trees, folds, importance rows and
+  shuffles, silhouette samples, points shown in charts) is stated in the results.
 
 ## Limitations and next steps
 
