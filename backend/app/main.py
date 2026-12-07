@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import REPO_ROOT, settings
 from .db import init_db
+from .schema import SchemaError
 from .routers import datasets, notes, papers, projects, runs
 from .services import plans as _plans  # noqa: F401  (registers run post-processors)
 from .services.execution.runner import recover_interrupted_runs
@@ -25,7 +26,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
+    try:
+        init_db()
+    except SchemaError as exc:  # a database this version must not use: say why, and do not start
+        logging.getLogger("ors").error("The server did not start: %s", exc)
+        raise
     recover_interrupted_runs()
     # In the background: remove containers a previous server process left behind (stopped mid-run), and check
     # Docker (which builds the worker image on a new server, if ORS_WORKER_AUTOBUILD is on).

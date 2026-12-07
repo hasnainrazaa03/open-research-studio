@@ -75,6 +75,7 @@ docker compose up -d --build    # or: make up
 - **Reaching it from other machines.** Leave the port on `127.0.0.1` and put a reverse proxy with HTTPS in front (Caddy, nginx, Traefik). Set `ORS_TRUSTED_PROXIES` to the proxy's address as the container sees it (for a proxy on the host, the Docker network's gateway, e.g. `172.18.0.1`) so client addresses and HTTPS are recognised.
 - **Updating:** `git pull && docker compose up -d --build`. If the update changes the worker recipe, the app builds the new worker image on start.
 - `ORS_PUBLISH_ADDRESS` / `ORS_PUBLISH_PORT` change where it is published, `ORS_IMAGE` the image name, `ORS_ENV_FILE` the settings file.
+- **Upgrades keep your projects.** The database schema is versioned with Alembic (`backend/app/migrations`), and on every start the server brings the database to the version it expects: a new database gets every migration; one made before migrations existed is checked and recorded as the baseline (any baseline table it lacks is added); an older one is upgraded after a consistent copy is saved in `data/backups/` (the newest five automatic copies are kept); and one written by a newer version of the app is refused with an explanation and left unchanged.
 - `make compose-check` (`scripts/compose_check.sh`) checks all of this end to end under a throwaway project name, volume and port: the samples' runs, including the authors' own code, executed in worker containers; the isolation check blocks everything; projects and runs survive a restart and a recreated container; and the container log has no errors.
 
 ---
@@ -209,6 +210,8 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 backend/
   app/
     main.py, config.py, db.py, models.py, storage.py
+    serve.py            production server (python -m app.serve) · web.py (security headers) · healthcheck.py
+    schema.py           upgrades the database on start (Alembic) · migrations/ (env.py, versions/0001_baseline.py …)
     routers/            projects (workspace, files, report) · papers · datasets · runs (plans, runs, compare,
                         variants, exports) · notes
     services/
@@ -234,11 +237,18 @@ frontend/src/
                         · ProjectRow · RunsTable
                         · Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
   styles.css            design tokens and components (DM Sans + Manrope, bundled locally via @fontsource)
+Dockerfile              the app's image: built UI + API, production settings · docker/entrypoint.sh · .dockerignore
+compose.yaml            the app with its data volume and the host's Docker for run containers (make up)
 worker/                 Dockerfile + requirements.txt (pinned from backend/uv.lock) for the container image runs use
 scripts/build-worker.sh builds it as ors-worker:<hash of the recipe> (make worker-image)
 e2e/run_through.py      browser run-through of both workflows (scripts/e2e.sh serves an isolated snapshot)
+e2e/container_check.py  checks a running container (scripts/compose_check.sh deploys a throwaway one)
 .claude/agents/         app-tester.md: brief for the independent tester used in the build → test → fix loop
 ```
+
+## Changing the database schema
+
+Edit `backend/app/models.py`, then run `make db-revision m="add notes.pinned"`: it brings your local database up to date and writes a migration in `backend/app/migrations/versions/` from the difference. Review it (SQLite changes go through Alembic's batch mode, which copies the table; foreign keys stay off while that happens, so rows that refer to it are kept), then restart the server, which applies it. `make test` fails while the models and the migrations differ.
 
 ## Testing
 

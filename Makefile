@@ -1,6 +1,6 @@
 # Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
 .PHONY: setup setup-anthropic dev run build test e2e samples worker-image worker-requirements clean-data \
-        image up down compose-check
+        db-revision image up down compose-check
 
 setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
 	cd backend && uv sync
@@ -36,6 +36,10 @@ worker-image:     ## Build the Docker image runs use when Docker is running (nee
 
 worker-requirements: ## Re-pin worker/requirements.txt to backend/uv.lock (after changing backend dependencies)
 	cd backend && .venv/bin/python scripts/worker_requirements.py
+
+db-revision:      ## Write a schema migration from model changes: make db-revision m="add notes.pinned"
+	@test -n "$(m)" || { echo 'Describe the change: make db-revision m="add notes.pinned"'; exit 1; }
+	cd backend && .venv/bin/alembic upgrade head && .venv/bin/alembic revision --autogenerate -m "$(m)"
 
 image:            ## Build the app's container image (web app + API) as open-research-studio:local
 	docker build -t open-research-studio:local .

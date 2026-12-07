@@ -54,7 +54,9 @@ def session_scope() -> Iterator[Session]:
         db.close()
 
 
-def init_db() -> None:
+def init_db() -> dict:
+    """Bring the database to this version's schema (Alembic migrations; see app/schema.py)."""
     from . import models  # noqa: F401  (register tables)
+    from .schema import upgrade_database
 
-    Base.metadata.create_all(engine)
+    return upgrade_database()
