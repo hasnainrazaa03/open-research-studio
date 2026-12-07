@@ -23,14 +23,14 @@ router = APIRouter(prefix="/api/papers")
 def _paper(db: Session, project_id: str):
     p = get_project(db, project_id)
     if p.kind != "paper":
-        raise HTTPException(400, "This is not a paper project.")
+        raise HTTPException(400, {"message": "This is not a paper project.", "hint": "Open it from Datasets instead."})
     return p
 
 
 def _doc(db: Session, project_id: str) -> dict:
     a = latest_artifact(db, project_id, "paper_document")
     if a is None:
-        raise HTTPException(409, "The paper has not been processed yet.")
+        raise HTTPException(409, {"message": "The paper has not been processed yet.", "hint": "Wait for processing to finish; if it failed, re-run it from the Materials tab."})
     return a.data
 
 
@@ -45,7 +45,7 @@ def get_page(project_id: str, page: int, db: Session = Depends(get_db)) -> dict:
     doc = _doc(db, project_id)
     pg = next((p for p in doc["pages"] if p["number"] == page), None)
     if pg is None:
-        raise HTTPException(404, "Page not found.")
+        raise HTTPException(404, {"message": "Page not found.", "hint": "Choose a page between 1 and the last page of the PDF."})
     return {"number": page, "text": pg["text"], "n_pages": doc["n_pages"], "file_id": doc["file_id"]}
 
 
@@ -67,9 +67,9 @@ def explain_endpoint(project_id: str, body: ExplainIn, db: Session = Depends(get
                 if it["id"] == body.item_id:
                     item = it
         if item is None:
-            raise HTTPException(404, "Walkthrough item not found.")
+            raise HTTPException(404, {"message": "Walkthrough item not found.", "hint": "The walkthrough may have been rebuilt. Reload the page and choose the item again."})
     if not (item or body.section_id or body.question.strip()):
-        raise HTTPException(400, "Choose an item or section, or ask a question.")
+        raise HTTPException(400, {"message": "Choose an item or section, or ask a question.", "hint": "Type a question, or pick an item or section to explain."})
     result, stamp = explain(doc, wt.data if wt else None, item=item, section_id=body.section_id,
                             question=body.question.strip())
     return {**result, "provider": stamp}
@@ -85,7 +85,7 @@ def save_guide(project_id: str, body: GuideIn, db: Session = Depends(get_db)) ->
     _paper(db, project_id)
     old = latest_artifact(db, project_id, "paper_guide")
     if old is None:
-        raise HTTPException(409, "Generate the guide first.")
+        raise HTTPException(409, {"message": "Generate the guide first.", "hint": "Wait for processing to finish, then open the Replication guide tab."})
     if body.base_version is not None and body.base_version != old.version:
         raise HTTPException(409, {"message": f"The guide was changed in another tab or window (it is now version "
                                              f"{old.version}). Load the latest version; nothing was saved here.",
@@ -117,7 +117,7 @@ def export_guide(project_id: str, db: Session = Depends(get_db)) -> Response:
     p = _paper(db, project_id)
     g = latest_artifact(db, project_id, "paper_guide")
     if g is None:
-        raise HTTPException(404, "No guide yet.")
+        raise HTTPException(404, {"message": "No guide yet.", "hint": "Wait for processing to finish, then try again."})
     return Response(guide_markdown(g.data, p.title), media_type="text/markdown",
                     headers={"Content-Disposition": 'attachment; filename="replication_guide.md"'})
 
@@ -127,7 +127,7 @@ def export_walkthrough(project_id: str, db: Session = Depends(get_db)) -> Respon
     _paper(db, project_id)
     w = latest_artifact(db, project_id, "paper_walkthrough")
     if w is None:
-        raise HTTPException(404, "No walkthrough yet.")
+        raise HTTPException(404, {"message": "No walkthrough yet.", "hint": "Wait for processing to finish, then try again."})
     return Response(walkthrough_markdown(w.data), media_type="text/markdown",
                     headers={"Content-Disposition": 'attachment; filename="walkthrough.md"'})
 
@@ -144,7 +144,7 @@ def create_repro_plan(project_id: str, body: PlanIn, db: Session = Depends(get_d
     targets = latest_artifact(db, project_id, "paper_targets")
     target = next((t for t in (targets.data["targets"] if targets else []) if t["id"] == body.target_id), None)
     if target is None:
-        raise HTTPException(404, "Result not found in the paper.")
+        raise HTTPException(404, {"message": "Result not found in the paper.", "hint": "The detected results may have changed after re-processing. Reload the Reproduce tab and choose again."})
     wt = latest_artifact(db, project_id, "paper_walkthrough")
     prof = current_profile(db, project_id)
     sup = latest_artifact(db, project_id, "paper_supplements")

@@ -44,7 +44,7 @@ def _resolve_ref(db: Session, project_id: str, kind: str | None, ref_id: str | N
 def _note(db: Session, note_id: str) -> Note:
     n = db.get(Note, note_id)
     if n is None:
-        raise HTTPException(404, "Note not found.")
+        raise HTTPException(404, {"message": "Note not found.", "hint": "It may have been deleted, or its project was. Reload the page."})
     return n
 
 

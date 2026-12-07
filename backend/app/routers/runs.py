@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api")
 def _plan(db: Session, plan_id: str) -> Plan:
     p = db.get(Plan, plan_id)
     if p is None:
-        raise HTTPException(404, "Plan not found.")
+        raise HTTPException(404, {"message": "Plan not found.", "hint": "It may have been deleted with its project. Open the project and choose a plan again."})
     return p
 
 
@@ -138,7 +138,7 @@ def run_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
 def delete_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     plan = _plan(db, plan_id)
     if db.scalar(select(Run).where(Run.plan_id == plan_id).limit(1)):
-        raise HTTPException(409, "This plan has runs; it is kept as part of their record.")
+        raise HTTPException(409, {"message": "This plan has runs; it is kept as part of their record.", "hint": "Edit it instead: editing an approved plan creates a new version, and past runs keep this one."})
     for n in db.scalars(select(Note).where(Note.ref_kind == "plan", Note.ref_id == plan_id)):
         n.ref_kind, n.ref_id, n.ref_label = None, None, ""  # keep the note, drop the dead link
         n.body = n.body + f"\n\n(Written about plan “{plan.title}”, since deleted.)"
@@ -197,4 +197,4 @@ def export_run(run_id: str, fmt: str, include_inputs: bool = False, db: Session 
     if fmt == "zip":
         return Response(run_bundle(db, r, include_inputs=include_inputs), media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="run_{r.id}.zip"'})
-    raise HTTPException(404, "Unknown export format.")
+    raise HTTPException(404, {"message": "Unknown export format.", "hint": "Use one of: notebook, script, summary, results, zip."})

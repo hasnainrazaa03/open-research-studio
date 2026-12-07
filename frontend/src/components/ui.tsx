@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import type { ApiError } from "../api";
 import { Icon } from "./Icon";
 
@@ -222,6 +223,17 @@ export function UploadProgress({ name, fraction, index, total }: { name: string;
         <span className="num" aria-hidden="true">{pct < 100 ? `${pct}%` : ""}</span>
       </div>
       <div className="upload-bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+}
+
+/** Page-level load failure: retry for temporary problems; a way back when the thing no longer exists. */
+export function LoadError({ error, onRetry, back }: { error: ApiError | Error; onRetry: () => void; back: { to: string; label: string } }) {
+  const gone = (error as ApiError).status === 404;
+  return (
+    <div className="stack">
+      <ErrorBox error={error} onRetry={gone ? undefined : onRetry} />
+      {gone && <div><Link className="btn" to={back.to}>{back.label}</Link></div>}
     </div>
   );
 }

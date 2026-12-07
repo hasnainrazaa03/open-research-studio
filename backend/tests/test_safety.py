@@ -165,3 +165,16 @@ def test_log_scrubbing():
 
 if sys.platform == "darwin":  # pragma: no cover - documentation for readers of the test
     pass
+
+
+def test_common_run_failures_are_explained(tmp_path):
+    from app.services.execution.runner import ExecResult, explain_failure
+
+    def explain(stderr):
+        return explain_failure(ExecResult(exit_code=1, stdout="", stderr=stderr, duration_s=1.0), tmp_path)
+
+    e = explain("Traceback...\npandas.errors.EmptyDataError: No columns to parse from file")
+    assert e["message"] == "The data file has no rows or columns to read." and e["hint"]
+    assert "contains text (about 78.9)" in explain("ValueError: could not convert string to float: 'about 78.9'")["message"]
+    assert explain("pandas.errors.ParserError: Error tokenizing data. C error")["message"].startswith("The file could not be read")
+    assert explain("weird failure")["hint"].startswith("Open the Logs tab")

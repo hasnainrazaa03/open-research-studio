@@ -5,6 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -50,6 +51,18 @@ def restore_samples() -> dict:
 async def http_error(_request: Request, exc: HTTPException):
     detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
     return JSONResponse(status_code=exc.status_code, content={"error": detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError):
+    # Readable validation errors: which field, what was wrong (not a raw pydantic dump).
+    parts = []
+    for e in exc.errors()[:5]:
+        field = " → ".join(str(x) for x in e.get("loc", []) if x not in {"body", "query", "path"})
+        parts.append(f"{field}: {e.get('msg', 'invalid')}" if field else str(e.get("msg", "invalid")))
+    return JSONResponse(status_code=422, content={"error": {
+        "message": "Some of the information sent was not valid (" + "; ".join(parts) + ").",
+        "hint": "Reload the page and try again. If it keeps happening, the page may be out of date with the server."}})
 
 
 @app.exception_handler(Exception)

@@ -8,7 +8,7 @@ import { PlanStatus } from "../../components/PlanCommon";
 import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge } from "../../components/RunView";
-import { ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs, UploadProgress } from "../../components/ui";
+import { LoadError, ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs, UploadProgress } from "../../components/ui";
 import { useAsyncAction, useDocumentTitle, useHealth, useResource } from "../../hooks";
 import type { DatasetState, PlanRec, Run } from "../../types";
 import AnalysisPlanEditor from "./AnalysisPlan";
@@ -151,7 +151,7 @@ export default function DatasetProject() {
   const planId = params.get("plan");
   const plan = useResource<PlanRec>(planId ? `/api/plans/${planId}` : null);
 
-  if (st.error) return <div className="page"><ErrorBox error={st.error} onRetry={st.reload} /></div>;
+  if (st.error) return <div className="page"><LoadError error={st.error} onRetry={st.reload} back={{ to: "/datasets", label: "Back to datasets" }} /></div>;
   if (!st.data) return <div className="page"><Loading label="Loading project…" /></div>;
   const s = st.data;
   const p = s.project;

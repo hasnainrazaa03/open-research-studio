@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api")
 def get_project(db: Session, project_id: str) -> Project:
     p = db.get(Project, project_id)
     if p is None:
-        raise HTTPException(404, "Project not found.")
+        raise HTTPException(404, {"message": "Project not found.", "hint": "It may have been deleted. Open Paper studies or Datasets to see your projects."})
     return p
 
 
@@ -106,9 +106,9 @@ def upload_file(project_id: str, role: str = Form(...), file: UploadFile = File(
                 process: bool = Form(True), db: Session = Depends(get_db)) -> dict:
     p = get_project(db, project_id)
     if p.kind == "dataset" and role != "data":
-        raise HTTPException(400, "Dataset projects accept data files only.")
+        raise HTTPException(400, {"message": "Dataset projects accept data files only.", "hint": "Upload a CSV, Excel (.xlsx) or Parquet file."})
     if p.kind == "paper" and role not in {"paper", "data", "code", "codebook", "supplement"}:
-        raise HTTPException(400, "Unsupported file role.")
+        raise HTTPException(400, {"message": "Unsupported file role.", "hint": "Use one of: paper, data, code, codebook, supplement."})
     previous = latest_file(db, project_id, role) if role == "data" else None
     try:
         sf = save_upload(db, p, role, file.filename or "upload", file.file)
@@ -164,10 +164,10 @@ def reprocess(project_id: str, db: Session = Depends(get_db)) -> dict:
 def file_content(file_id: str, db: Session = Depends(get_db)):
     sf = db.get(StoredFile, file_id)
     if sf is None or not sf.stored_path:
-        raise HTTPException(404, "File not found.")
+        raise HTTPException(404, {"message": "File not found.", "hint": "It may have been deleted. Reload the project page."})
     path = file_path(sf)
     if not path.exists():
-        raise HTTPException(404, "File is missing on disk.")
+        raise HTTPException(404, {"message": "File is missing on disk.", "hint": "The file was removed outside the app. Upload it again."})
     inline = sf.media_type == "application/pdf"
     return FileResponse(path, media_type=sf.media_type if inline else "application/octet-stream",
                         filename=sf.original_name, content_disposition_type="inline" if inline else "attachment",
@@ -181,10 +181,10 @@ def file_text(file_id: str, db: Session = Depends(get_db)) -> dict:
 
     sf = db.get(StoredFile, file_id)
     if sf is None:
-        raise HTTPException(404, "File not found.")
+        raise HTTPException(404, {"message": "File not found.", "hint": "It may have been deleted. Reload the project page."})
     ext = "." + sf.original_name.rsplit(".", 1)[-1].lower() if "." in sf.original_name else ""
     if ext not in TEXT_EXT:
-        raise HTTPException(400, "This file is not a text file.")
+        raise HTTPException(400, {"message": "This file is not a text file.", "hint": "Only code and text files can be shown here. Download the file instead."})
     return {"name": sf.original_name, "text": read_text(sf, limit=500_000)}
 
 
@@ -192,7 +192,7 @@ def file_text(file_id: str, db: Session = Depends(get_db)) -> dict:
 def remove_file(file_id: str, db: Session = Depends(get_db)) -> dict:
     sf = db.get(StoredFile, file_id)
     if sf is None:
-        raise HTTPException(404, "File not found.")
+        raise HTTPException(404, {"message": "File not found.", "hint": "It may have been deleted. Reload the project page."})
     pid = sf.project_id
     delete_file(db, sf)
     db.commit()

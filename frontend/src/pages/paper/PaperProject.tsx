@@ -7,7 +7,7 @@ import { Icon } from "../../components/Icon";
 import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
-import { ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
+import { LoadError, ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
 import { useAsyncAction, useDocumentTitle, useResource } from "../../hooks";
 import type { PaperState } from "../../types";
 import GuideTab from "./Guide";
@@ -135,7 +135,7 @@ export default function PaperProject() {
   const del = useAsyncAction();
   const retry = useAsyncAction();
 
-  if (st.error) return <div className="page"><ErrorBox error={st.error} onRetry={st.reload} /></div>;
+  if (st.error) return <div className="page"><LoadError error={st.error} onRetry={st.reload} back={{ to: "/papers", label: "Back to paper studies" }} /></div>;
   if (!st.data) return <div className="page"><Loading label="Loading project…" /></div>;
   const s = st.data;
   const p = s.project;

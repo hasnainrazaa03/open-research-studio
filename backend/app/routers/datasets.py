@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/datasets")
 def _dataset(db: Session, project_id: str):
     p = get_project(db, project_id)
     if p.kind != "dataset":
-        raise HTTPException(400, "This is not a dataset project.")
+        raise HTTPException(400, {"message": "This is not a dataset project.", "hint": "Open it from Paper studies instead."})
     return p
 
 
@@ -38,10 +38,10 @@ def assess_question(project_id: str, body: AssessIn, db: Session = Depends(get_d
     project = _dataset(db, project_id)
     prof = current_profile(db, project_id)
     if prof is None:
-        raise HTTPException(409, "The dataset has not been profiled yet.")
+        raise HTTPException(409, {"message": "The dataset has not been profiled yet.", "hint": "Wait for profiling to finish on the project page; if it failed, upload the file again or retry there."})
     data = latest_file(db, project_id, "data")
     if data is None:
-        raise HTTPException(409, "No dataset has been uploaded.")
+        raise HTTPException(409, {"message": "No dataset has been uploaded.", "hint": "Upload a CSV, Excel (.xlsx) or Parquet file on the project page."})
     out, stamp = assess(body.question, effective_profile(prof.data, column_overrides(project)), file_ref(data))
     plan_dict = None
     if out["plan"]:
@@ -68,7 +68,7 @@ def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(g
     project = _dataset(db, project_id)
     prof = current_profile(db, project_id)
     if prof is None:
-        raise HTTPException(409, "The dataset has not been profiled yet.")
+        raise HTTPException(409, {"message": "The dataset has not been profiled yet.", "hint": "Wait for profiling to finish on the project page; if it failed, upload the file again or retry there."})
     overrides = column_overrides(project)
     in_data = any(c["name"] == body.column for c in prof.data["columns"])
     if body.kind is None and not in_data and body.column in overrides:
