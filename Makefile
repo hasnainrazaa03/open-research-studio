@@ -1,6 +1,6 @@
 # Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
 .PHONY: setup setup-anthropic dev run build test e2e samples worker-image worker-requirements clean-data \
-        db-revision image up down compose-check
+        ci db-revision image up down compose-check
 
 setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
 	cd backend && uv sync
@@ -27,6 +27,8 @@ e2e:              ## Browser run-through on an isolated snapshot of HEAD (needs 
 test:             ## Backend tests + frontend type-check
 	cd backend && .venv/bin/python -m pytest -q
 	cd frontend && npx tsc -b
+
+ci: test build e2e compose-check  ## Everything CI checks (.github/workflows/ci.yml), on this machine
 
 samples:          ## Regenerate the bundled sample paper/data (already committed)
 	cd backend && .venv/bin/python scripts/make_samples.py

@@ -6,6 +6,8 @@
 #
 #   scripts/compose_check.sh [port]      default port 8790
 #   ORS_CHECK_KEEP=1 scripts/compose_check.sh   leave it running afterwards (remove it with the command printed)
+#   ORS_E2E_PYTHON=<python with Playwright>     also run the browser run-through against it (default: python3, if it
+#                                               has Playwright; otherwise that part is skipped)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${1:-8790}"
@@ -28,9 +30,10 @@ check() { ORS_BASE="http://127.0.0.1:$PORT" python3 "$ROOT/e2e/container_check.p
 echo "== Building and starting $PROJECT on port $PORT"
 dc up -d --build --wait --wait-timeout 300
 check --snapshot "$WORK/ids.json"
-if python3 -c "import playwright" 2>/dev/null; then
+E2E_PY="${ORS_E2E_PYTHON:-python3}"  # a Python with Playwright installed
+if "$E2E_PY" -c "import playwright" 2>/dev/null; then
   echo "== Browser run-through against the container (fails on any console error, e.g. a blocked resource)"
-  ORS_BASE="http://127.0.0.1:$PORT" ORS_SHOTS="$WORK/shots" python3 "$ROOT/e2e/run_through.py"
+  ORS_BASE="http://127.0.0.1:$PORT" ORS_SHOTS="$WORK/shots" "$E2E_PY" "$ROOT/e2e/run_through.py"
 else
   echo "== Skipped the browser run-through (Python Playwright is not installed)"
 fi

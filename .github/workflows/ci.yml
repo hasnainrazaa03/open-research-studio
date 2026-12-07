@@ -1,0 +1,127 @@
+# Checks every push and pull request: backend tests (including the Docker sandbox against real containers), the
+# web app's type-check and build, the browser run-through and accessibility check, and the app's container from
+# compose.yaml on a fresh machine. Nothing here needs a secret: the language model is the offline one.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.21"
+  NODE_VERSION: "24"
+  PLAYWRIGHT_VERSION: "1.64.1"
+  ORS_LLM_PROVIDER: mock
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install uv
+        run: pipx install "uv==$UV_VERSION"
+      - name: Install Python dependencies (exactly as locked)
+        working-directory: backend
+        run: uv sync --locked --python 3.12
+      - name: Build the worker image (the Docker sandbox tests run in it)
+        run: ./scripts/build-worker.sh
+      - name: Tests
+        working-directory: backend
+        run: .venv/bin/python -m pytest -q -rs
+
+  frontend:
+    name: Web app type-check and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Type-check
+        working-directory: frontend
+        run: npx tsc -b
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  browser:
+    name: Browser run-through and accessibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install uv
+        run: pipx install "uv==$UV_VERSION"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies and build the web app
+        run: |
+          (cd backend && uv sync --locked --python 3.12)
+          (cd frontend && npm ci --no-audit --no-fund && npm run build)
+      - name: Build the worker image
+        run: ./scripts/build-worker.sh
+      - name: Install Playwright (drives the runner's Google Chrome)
+        run: |
+          uv venv "$RUNNER_TEMP/e2e" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/e2e" "playwright==$PLAYWRIGHT_VERSION"
+      - name: Start the app (production settings, empty workspace)
+        run: |
+          mkdir -p "$RUNNER_TEMP/data"
+          cd backend
+          ORS_DATA_DIR="$RUNNER_TEMP/data" ORS_PORT=8765 nohup .venv/bin/python -m app.serve > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8765/api/health/live && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Run-through of both workflows
+        env:
+          ORS_BASE: http://127.0.0.1:8765
+          ORS_SHOTS: ${{ runner.temp }}/shots
+        run: '"$RUNNER_TEMP/e2e/bin/python" e2e/run_through.py'
+      - name: Accessibility check (axe-core, every page)
+        env:
+          ORS_BASE: http://127.0.0.1:8765
+        run: '"$RUNNER_TEMP/e2e/bin/python" e2e/a11y_check.py'
+      - name: Keep the server log and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: browser-check
+          path: |
+            ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/shots
+          retention-days: 7
+
+  container:
+    name: Container (compose.yaml on a fresh machine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install uv
+        run: pipx install "uv==$UV_VERSION"
+      - name: Install Playwright (for the run-through against the container)
+        run: |
+          uv venv "$RUNNER_TEMP/e2e" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/e2e" "playwright==$PLAYWRIGHT_VERSION"
+      - name: Build, start, check, restart and recreate the app's container
+        # No worker image is built beforehand: the app builds it on first start, as on a new server.
+        env:
+          ORS_E2E_PYTHON: ${{ runner.temp }}/e2e/bin/python
+        run: ./scripts/compose_check.sh 8790
