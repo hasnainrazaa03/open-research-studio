@@ -180,9 +180,21 @@ def test_comparison_records_values_checked_against_the_pdf(sample):
     plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
     assert all(c["source"]["row"] for c in plan["comparisons"])  # the UI locates each value by its printed row
     plan["comparisons"][0]["verified"] = plan["comparisons"][1]["verified"] = True
+    assert all(isinstance(c["source"]["col"], int) for c in plan["comparisons"])  # printed column, for highlighting
+    # an edited value and a value the reviewer added count as entered, not read from the PDF
+    plan["comparisons"][2].update({"printed_raw": plan["comparisons"][2]["reported_raw"], "reported_raw": "0.061",
+                                   "reported": 0.061})
+    plan["comparisons"].append({"id": "u1", "label": "Mine", "key": "n:sample", "kind": "n", "reported": 1,
+                                "reported_raw": "1", "tolerance": {"type": "abs", "value": 0}, "evidence": "user"})
     cmp = compare(plan, {"values": {}}, "succeeded")
-    assert cmp["n_verified"] == 2 and cmp["n_reported"] == len(plan["comparisons"])
-    assert cmp["rows"][0]["verified"] is True
+    n = len(plan["comparisons"])
+    assert cmp["n_verified"] == 2 and cmp["n_entered"] == 2 and cmp["n_reported"] == n
+    assert cmp["rows"][0]["verified"] is True and cmp["rows"][2]["origin"] == "entered" and cmp["rows"][0]["origin"] == "pdf"
+    from app.services.papers.reproduction import provenance_sentence
+    assert provenance_sentence(cmp) == (f"2 of {n} reported values were marked as checked against the PDF before "
+                                        f"approval; 2 were entered or edited by the reviewer; {n - 2} were read from "
+                                        "the PDF text automatically.")
+    assert provenance_sentence({"rows": []}) == ""   # runs made before this was recorded say nothing
 
 
 def test_plan_diff_names_the_changed_decision(sample):

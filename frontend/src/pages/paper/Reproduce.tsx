@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
 import { EvidenceBadge, SourceChip, Sources } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
-import { PagePane, type PageFocus } from "../../components/PagePane";
+import { locatedMessage, PagePane, type Located, type PageFocus } from "../../components/PagePane";
 import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
 import { Callout, ErrorBox, Loading, Spinner } from "../../components/ui";
@@ -68,8 +68,16 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
   const nComp = comps.length;
   const nVerified = comps.filter((c) => c.verified).length;
   const selected = comps.find((c) => c.id === sel);
-  const raw = selected ? String(selected.reported_raw ?? selected.reported ?? "").trim() : "";
-  const focus: PageFocus | null = selected && raw ? { row: selected.source?.row ?? selected.label, raw, label: selected.label } : null;
+  const [editRow, setEditRow] = useState<string | null>(null);
+  const [located, setLocated] = useState<{ located: Located; line: string } | null>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const printedOf = (c: any) => String(c.printed_raw ?? c.reported_raw ?? c.reported ?? "").trim();
+  const enteredOf = (c: any) => c.evidence === "user" || !c.source;
+  const focus: PageFocus | null = useMemo(() => selected ? {
+    label: selected.label, row: selected.source?.row ?? selected.label, printed: printedOf(selected),
+    value: typeof selected.reported === "number" ? selected.reported : null, col: selected.source?.col,
+    se: selected.source?.line === "se" || selected.kind === "se", entered: enteredOf(selected),
+  } : null, [selected]);
   const save = async () => {
     const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data });
     setDirty(false);
@@ -215,7 +223,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
             <div className="plan-section">
               <div className="row between wrap">
                 <h3>4. Compare with the paper</h3>
-                {nComp > 0 && <button className={`btn sm${showPage ? "" : " paper"}`} onClick={() => setShowPage(!showPage)} aria-pressed={showPage}>
+                {nComp > 0 && <button className={`btn sm${showPage ? "" : " paper"}`} onClick={() => setShowPage(!showPage)}>
                   <Icon name="paper" size={14} />{showPage ? "Hide the page" : "Check against the paper"}</button>}
               </div>
               <p className="small muted" style={{ margin: "6px 0 10px" }}>Reported values were read automatically from the PDF text, so check them before you approve. Select a row to see where its number is printed, and tick <strong>Checked</strong> once it agrees with the paper. A reproduced value matches when it is within the tolerance (by default: it rounds to the printed value).</p>
@@ -230,22 +238,62 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                   {nComp === 0 ? <Callout tone="warn">No reported values to compare. Without them the result will be marked “could not be checked”. Add values you read from the paper below.</Callout> : (
                     <div className="table-wrap"><table className="table compact verify-table">
                       <thead><tr><th style={{ width: 70 }}>Checked</th><th>Value</th>{!showPage && <th>Output key</th>}<th className="num">Reported</th><th className="num">Tolerance (±)</th><th /></tr></thead>
-                      <tbody>{data.comparisons.map((c: any, i: number) => (
-                        <tr key={c.id} className={sel === c.id ? "selected" : undefined} onClick={() => setSel(c.id)} onFocusCapture={() => setSel(c.id)}>
-                          <td><input type="checkbox" checked={!!c.verified} aria-label={`Checked ${c.label} against the paper`}
-                            onChange={(e) => change((d) => { d.comparisons[i].verified = e.target.checked; })} /></td>
-                          <td>{showPage ? <span className="small">{c.label}</span> : <input className="input" style={{ height: 28 }} value={c.label} aria-label="Value label" onChange={(e) => change((d) => { d.comparisons[i].label = e.target.value; })} />}</td>
-                          {!showPage && <td><input className="input mono" style={{ height: 28, minWidth: 180 }} list="keys" value={c.key} aria-label={`Output key for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].key = e.target.value; })} /></td>}
-                          <td className="num"><input className="input" style={{ height: 28, width: 100, textAlign: "right" }} type="number" step="any" value={c.reported ?? ""} aria-label={`Reported value for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].reported = e.target.value === "" ? null : Number(e.target.value); d.comparisons[i].reported_raw = e.target.value; })} /></td>
-                          <td className="num"><input className="input" style={{ height: 28, width: 90, textAlign: "right" }} type="number" step="any" value={c.tolerance?.value ?? 0} aria-label={`Tolerance for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].tolerance = { type: "abs", value: Number(e.target.value), label: `±${e.target.value}` }; })} /></td>
-                          <td><button className="icon-btn" aria-label={`Remove ${c.label}`} onClick={(e) => { e.stopPropagation(); change((d) => { d.comparisons.splice(i, 1); }); }}><Icon name="x" size={14} /></button></td>
-                        </tr>))}</tbody>
+                      <tbody>{data.comparisons.map((c: any, i: number) => {
+                        const editing = !showPage || editRow === c.id;
+                        const printed = printedOf(c);
+                        const edited = !enteredOf(c) && c.printed_raw !== undefined && String(c.printed_raw) !== String(c.reported_raw);
+                        const preview = showPage && sel === c.id && focus && located ? locatedMessage(located.located, focus) : null;
+                        return (
+                          <Fragment key={c.id}>
+                            <tr className={sel === c.id ? "selected" : undefined} onClick={() => setSel(c.id)} onFocusCapture={() => setSel(c.id)}>
+                              <td><input type="checkbox" checked={!!c.verified} aria-label={`Checked ${c.label} against the paper`}
+                                onChange={(e) => change((d) => { d.comparisons[i].verified = e.target.checked; })} /></td>
+                              {editing ? (
+                                <td className={showPage ? "stack tight" : undefined}>
+                                  <input className="input" style={{ height: 28 }} value={c.label} aria-label="Value label" onChange={(e) => change((d) => { d.comparisons[i].label = e.target.value; })} />
+                                  {showPage && <input className="input mono" style={{ height: 28 }} list="keys" value={c.key} aria-label={`Output key for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].key = e.target.value; })} />}
+                                  {showPage && <button className="btn xs ghost" onClick={(e) => { e.stopPropagation(); setEditRow(null); }}>Done</button>}
+                                </td>
+                              ) : (
+                                <td>
+                                  <div className="row" style={{ gap: 4, alignItems: "flex-start" }}>
+                                    <div className="grow"><div className="small">{c.label}</div><div className="tiny subtle mono">{c.key}</div></div>
+                                    <button className="icon-btn" aria-label={`Edit the label and output key of ${c.label}`} onClick={(e) => { e.stopPropagation(); setEditRow(c.id); }}><Icon name="edit" size={13} /></button>
+                                  </div>
+                                </td>
+                              )}
+                              {!showPage && <td><input className="input mono" style={{ height: 28, minWidth: 180 }} list="keys" value={c.key} aria-label={`Output key for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].key = e.target.value; })} /></td>}
+                              <td className="num">
+                                <input className="input" style={{ height: 28, width: 100, textAlign: "right" }} type="number" step="any" value={c.reported ?? ""} aria-label={`Reported value for ${c.label}`}
+                                  onChange={(e) => change((d) => {
+                                    const x = d.comparisons[i];
+                                    if (x.source && x.printed_raw === undefined) x.printed_raw = x.reported_raw; // keep the printed form once
+                                    x.reported = e.target.value === "" ? null : Number(e.target.value);
+                                    x.reported_raw = e.target.value;
+                                    x.verified = false; // a changed value has to be checked again
+                                  })} />
+                                <div className="tiny subtle">{enteredOf(c) ? "entered by you" : edited ? <span style={{ color: "var(--warn)" }}>edited · printed {printed}</span> : printed && printed !== String(c.reported) ? `printed ${printed}` : null}</div>
+                              </td>
+                              <td className="num"><input className="input" style={{ height: 28, width: 90, textAlign: "right" }} type="number" step="any" value={c.tolerance?.value ?? 0} aria-label={`Tolerance for ${c.label}`} onChange={(e) => change((d) => { d.comparisons[i].tolerance = { type: "abs", value: Number(e.target.value), label: `±${e.target.value}` }; })} /></td>
+                              <td><button className="icon-btn" aria-label={`Remove ${c.label}`} onClick={(e) => { e.stopPropagation(); if (sel === c.id) setSel(null); change((d) => { d.comparisons.splice(i, 1); }); requestAnimationFrame(() => addRef.current?.focus()); }}><Icon name="x" size={14} /></button></td>
+                            </tr>
+                            {preview && (
+                              <tr className="pp-preview" aria-live="polite">
+                                <td colSpan={5}>
+                                  <div className={`small ${preview.tone === "warn" ? "t-warn" : "muted"}`}>{preview.text}</div>
+                                  {located?.line && "span" in located.located && <code className="pp-preview-line">{located.line.slice(0, located.located.span[0])}<mark>{located.line.slice(located.located.span[0], located.located.span[1])}</mark>{located.line.slice(located.located.span[1])}</code>}
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}</tbody>
                     </table></div>
                   )}
                   <datalist id="keys">{keys.map((k) => <option key={k} value={k} />)}</datalist>
-                  <div style={{ marginTop: 8 }}><button className="btn xs" onClick={() => change((d) => { d.comparisons = [...(d.comparisons ?? []), { id: `c${Date.now()}`, label: "New value", key: keys[0], kind: "value", reported: null, tolerance: { type: "abs", value: 0.001, label: "±0.001" }, evidence: "user" }]; })}><Icon name="plus" size={12} />Add a value to compare</button></div>
+                  <div style={{ marginTop: 8 }}><button ref={addRef} className="btn xs" onClick={() => { const id = `c${Date.now()}`; change((d) => { d.comparisons = [...(d.comparisons ?? []), { id, label: "New value", key: keys[0], kind: "value", reported: null, tolerance: { type: "abs", value: 0.001, label: "±0.001" }, evidence: "user" }]; }); setEditRow(id); setSel(id); }}><Icon name="plus" size={12} />Add a value to compare</button></div>
                 </div>
-                {showPage && nComp > 0 && <PagePane projectId={state.project.id} page={data.target.page} anchor={data.target.label} focus={focus} />}
+                {showPage && nComp > 0 && <PagePane projectId={state.project.id} page={data.target.page} anchor={data.target.label} focus={focus} onLocate={setLocated} />}
               </div>
             </div>
           </>

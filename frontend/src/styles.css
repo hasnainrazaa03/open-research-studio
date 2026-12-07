@@ -754,12 +754,18 @@ ul.clean li + li { margin-top: 4px; }
 @media (max-width: 1100px) { .page-pane { position: static; max-height: 460px; } }
 .page-pane-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); }
 .page-pane-focus { padding: 8px 12px; font-size: 12.5px; background: var(--accent-tint); color: var(--accent-ink); }
-.page-pane-focus.missing { background: var(--warn-bg); color: var(--warn); }
+.page-pane-focus.warn { background: var(--warn-bg); color: var(--warn); }
 .page-pane-text { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 8px 14px; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--ink-2); }
 .pp-line { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 6px; border-radius: 4px; }
 .pp-line.caption { background: var(--sunken); color: var(--ink); font-weight: 600; }
 .pp-line.active { background: var(--amber-tint); color: var(--ink); }
-.pp-line mark { background: var(--amber); color: #1b1300; border-radius: 3px; padding: 0 2px; }
+.pp-line mark, .pp-preview-line mark { background: var(--amber); color: #1b1300; border-radius: 3px; padding: 0 2px; }
+.page-pane-text::after { content: ""; display: block; height: 40%; min-height: 120px; } /* lets the last lines be centred */
+.verify-table tr.pp-preview { display: none; }
+.verify-table tr.pp-preview td { background: var(--accent-tint); padding-top: 0; }
+.pp-preview .t-warn { color: var(--warn); }
+.pp-preview-line { display: block; margin-top: 4px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+@media (max-width: 1100px) { .verify-table tr.pp-preview { display: table-row; } }
 .verified-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); vertical-align: -3px; }
 
 /* comparing two runs */

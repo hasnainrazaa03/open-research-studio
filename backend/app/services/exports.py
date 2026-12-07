@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Note, Artifact, Plan, Project, Run, StoredFile, iso, utcnow
+from .papers.reproduction import provenance_sentence
 from ..storage import file_path
 from .execution.runner import run_output_dir
 from .papers.guide import guide_markdown
@@ -105,16 +106,19 @@ def run_summary(run: Run, project: Project) -> str:
     if cmp:
         L += ["## Comparison with the paper", "", f"**Verdict: {VERDICT_LABEL.get(cmp.get('verdict'), '')}** — "
                                                     f"{cmp.get('summary', '')}", "", cmp.get("scope", ""), ""]
+        tracked = "n_verified" in cmp  # runs made before checked values were recorded have no such column
+        origin = {"entered": "entered by reviewer", "pdf": "read from PDF"}
         rows = [[r["label"], r.get("reported_raw", r.get("reported")),
                  None if r.get("computed") is None else round(r["computed"], 6),
                  None if r.get("difference") is None else round(r["difference"], 6),
-                 r["tolerance"].get("label", ""), r["status"], "yes" if r.get("verified") else "no"]
+                 r["tolerance"].get("label", ""), r["status"]]
+                + ([origin.get(r.get("origin", "pdf"), ""), "yes" if r.get("verified") else "no"] if tracked else [])
                 for r in cmp.get("rows", [])]
         if rows:
-            L += [_md_table(["Value", "Reported", "Reproduced", "Difference", "Tolerance", "Status",
-                             "Checked against PDF"], rows), ""]
-            L += [f"{cmp.get('n_verified', 0)} of {len(rows)} reported values were checked against the PDF by the "
-                  "reviewer before the plan was approved; the others were read from the PDF text automatically.", ""]
+            L += [_md_table(["Value", "Reported", "Reproduced", "Difference", "Tolerance", "Status"]
+                            + (["Reported value", "Checked against PDF"] if tracked else []), rows), ""]
+            if provenance_sentence(cmp):
+                L += [provenance_sentence(cmp), ""]
         if cmp.get("causes"):
             L += ["### Possible causes of discrepancies (inferred)", ""] + [
                 f"- **{c['title']}** — {c['detail']}" for c in cmp["causes"]] + [""]

@@ -3,46 +3,99 @@ import { api, fileUrl } from "../api";
 import { Icon } from "./Icon";
 import { ErrorBox, Loading } from "./ui";
 
-export interface PageFocus { row: string; raw: string; label: string }
-
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const squash = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[–—−]/g, "-").replace(/\s+/g, " ").trim();
-
-/** Where a printed number sits in a line: tolerant of stars, brackets and minus-sign variants. */
-function findToken(line: string, raw: string): [number, number] | null {
-  const base = raw.trim();
-  const variants = [base, base.replace(/[*†‡]+$/, ""), base.replace(/^[([]|[)\]]$/g, "").replace(/[*†‡]+$/, "")]
-    .filter((v, i, a) => v && a.indexOf(v) === i);
-  for (const v of variants) {
-    const pat = esc(v).replace(/^-/, "[-−–]");
-    const m = new RegExp(`(?<![\\d.])${pat}(?![\\d])`).exec(line);
-    if (m) return [m.index, m.index + m[0].length];
-  }
-  return null;
+/** The reported value to find on the page. */
+export interface PageFocus {
+  label: string;
+  /** The row label as printed in the table. */
+  row: string;
+  /** The value as printed in the PDF (e.g. "0.060**", "(0.027)", "1,500"). */
+  printed: string;
+  /** The value in the plan (may have been edited). */
+  value: number | null;
+  /** 0-based printed column, when known. */
+  col?: number;
+  /** Standard errors are printed on the line below their coefficient. */
+  se?: boolean;
+  /** Added or typed by the user: it has no printed source to find. */
+  entered?: boolean;
 }
 
-/**
- * The paper's page text, line by line as extracted (table rows stay on their own lines), with the result's
- * caption marked and the currently selected reported value highlighted where it is printed.
- */
-export function PagePane({ projectId, page: initialPage, anchor, focus }: {
-  projectId: string; page: number; anchor: string; focus: PageFocus | null;
-}) {
-  const [page, setPage] = useState(initialPage);
+type Span = [number, number];
+export type Located =
+  | { status: "found"; line: number; span: Span; printed: string; differs: boolean }
+  | { status: "value_only"; line: number; span: Span; printed: string; differs: boolean }
+  | { status: "ambiguous" | "not_found" | "no_source" };
+
+const squash = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[–—−]/g, "-").replace(/\s+/g, " ").trim();
+const NUM = /[-−–]?\(?\d[\d,]*(?:\.\d+)?\)?[*†‡]*/g;
+const toNumber = (t: string) => {
+  const v = Number(t.replace(/[*†‡()\s,]/g, "").replace(/[−–]/g, "-"));
+  return t.trim() && Number.isFinite(v) ? v : null;
+};
+const same = (a: number | null, b: number | null) => a !== null && b !== null && Math.abs(a - b) < 1e-9;
+
+function tokens(line: string, from = 0): { text: string; start: number; end: number }[] {
+  const out = [];
+  for (const m of line.slice(from).matchAll(NUM)) out.push({ text: m[0], start: from + m.index!, end: from + m.index! + m[0].length });
+  return out;
+}
+
+/** Find where a reported value is printed: on its row's line, in its column. Never guesses between equal copies. */
+export function locateValue(lines: string[], anchor: string, f: PageFocus): Located {
+  if (f.entered) return { status: "no_source" };
+  const target = toNumber(f.printed);
+  const capIdx = Math.max(0, lines.findIndex((l) => squash(l).startsWith(squash(anchor))));
+  const rowKey = squash(f.row).slice(0, 40);
+  const rowIdx = rowKey ? lines.findIndex((l, i) => i >= capIdx && squash(l).includes(rowKey)) : -1;
+  if (rowIdx >= 0) {
+    for (const i of f.se ? [rowIdx + 1, rowIdx + 2, rowIdx] : [rowIdx, rowIdx + 1]) {
+      if (i >= lines.length) continue;
+      // On the row's own line, skip the label so numbers inside it (e.g. "Age 25–64") are not counted as cells.
+      let from = 0;
+      if (i === rowIdx) {
+        const at = squash(lines[i]).indexOf(rowKey);
+        from = at >= 0 ? Math.min(lines[i].length, at + f.row.trim().length) : 0;
+      }
+      const toks = tokens(lines[i], from);
+      const bracketed = toks.filter((t) => t.text.includes("("));
+      const pool = f.se && i !== rowIdx && bracketed.length ? bracketed : toks;
+      const pick = (t: { text: string; start: number; end: number }): Located =>
+        ({ status: "found", line: i, span: [t.start, t.end], printed: t.text, differs: !same(toNumber(t.text), f.value) });
+      if (f.col !== undefined && pool.length > f.col && same(toNumber(pool[f.col].text), target)) return pick(pool[f.col]);
+      const matches = pool.filter((t) => same(toNumber(t.text), target));
+      if (matches.length === 1) return pick(matches[0]);
+      if (matches.length > 1) return { status: "ambiguous" };
+    }
+  }
+  // Row label not found: accept the value only if it is printed exactly once in the table region.
+  const region: { line: number; t: { text: string; start: number; end: number } }[] = [];
+  for (let i = capIdx; i < Math.min(lines.length, capIdx + 60); i++) {
+    for (const t of tokens(lines[i])) if (same(toNumber(t.text), target)) region.push({ line: i, t });
+  }
+  if (region.length === 1) {
+    const { line, t } = region[0];
+    return { status: "value_only", line, span: [t.start, t.end], printed: t.text, differs: !same(toNumber(t.text), f.value) };
+  }
+  return { status: region.length > 1 ? "ambiguous" : "not_found" };
+}
+
+export function locatedMessage(r: Located, f: PageFocus): { tone: "ok" | "warn"; text: string } {
+  switch (r.status) {
+    case "found":
+    case "value_only":
+      if (r.differs) return { tone: "warn", text: `The page prints ${r.printed}; the plan has ${f.value ?? "no value"}. Check which is right.` };
+      return r.status === "found"
+        ? { tone: "ok", text: `Printed as ${r.printed} on the “${f.row}” row.` }
+        : { tone: "warn", text: `The “${f.row}” row was not found; ${r.printed} appears once in the table. Check it is the right cell.` };
+    case "ambiguous": return { tone: "warn", text: `${f.printed} is printed in more than one place and its row could not be pinned down. Check the PDF.` };
+    case "no_source": return { tone: "warn", text: "Entered by you: there is no printed source to highlight." };
+    default: return { tone: "warn", text: `${f.printed} was not found on this page. Check the value in the PDF.` };
+  }
+}
+
+export function usePageText(projectId: string, page: number) {
   const [res, setRes] = useState<{ text?: string; n?: number; fileId?: string; error?: Error }>({});
-  const markRef = useRef<HTMLElement | null>(null);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  // Scroll only inside the pane, so selecting a value never moves the page under the user's cursor.
-  const scrollPane = (el: HTMLElement | null | undefined, where: "center" | "top") => {
-    const box = boxRef.current;
-    if (!box || !el) return;
-    const top = el.offsetTop; // the pane is position: relative, so this is relative to it
-    // Centre within the part of the pane that is on screen (the pane can extend below the fold).
-    const r = box.getBoundingClientRect();
-    const visible = Math.max(120, Math.min(box.clientHeight, window.innerHeight - Math.max(r.top, 0)));
-    box.scrollTo({ top: where === "center" ? top - visible / 2 + el.offsetHeight : top - 8 });
-  };
-  useEffect(() => setPage(initialPage), [initialPage]);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     setRes({});
@@ -50,39 +103,46 @@ export function PagePane({ projectId, page: initialPage, anchor, focus }: {
       .then((r) => alive && setRes({ text: r.text, n: r.n_pages, fileId: r.file_id }))
       .catch((e) => alive && setRes({ error: e }));
     return () => { alive = false; };
-  }, [projectId, page]);
+  }, [projectId, page, attempt]);
+  return { ...res, retry: () => setAttempt((x) => x + 1) };
+}
+
+/**
+ * The paper's page text, line by line as extracted (table rows stay on their own lines), with the result's
+ * caption marked and the selected reported value highlighted where it is printed.
+ */
+export function PagePane({ projectId, page: targetPage, anchor, focus, onLocate }: {
+  projectId: string; page: number; anchor: string; focus: PageFocus | null; onLocate?: (r: { located: Located; line: string } | null) => void;
+}) {
+  const [page, setPage] = useState(targetPage);
+  const res = usePageText(projectId, page);
+  const markRef = useRef<HTMLElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  // Selecting a value always brings the result's own page back.
+  useEffect(() => setPage(targetPage), [targetPage, focus]);
 
   const lines = useMemo(() => (res.text ?? "").split("\n"), [res.text]);
   const captionIdx = useMemo(() => {
-    // Prefer a caption-style line ("Table 2." / "Table 2:") over body text that starts with the same words.
     const a = squash(anchor);
-    const caption = lines.findIndex((l) => new RegExp(`^${esc(a)}\\s*[.:—-]`).test(squash(l)));
+    const esc = a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const caption = lines.findIndex((l) => new RegExp(`^${esc}\\s*[.:—-]`).test(squash(l)));
     return caption >= 0 ? caption : lines.findIndex((l) => squash(l).startsWith(a));
   }, [lines, anchor]);
-  // Locate the selected value: the row's line after the caption, then the number on it or the next two lines
-  // (standard errors are usually printed on the line below the coefficient).
-  const hit = useMemo((): { line: number; span: [number, number] } | null => {
-    if (!focus || page !== initialPage || !lines.length) return null;
-    const start = Math.max(0, captionIdx);
-    const rowKey = squash(focus.row).slice(0, 28);
-    const rowIdx = rowKey ? lines.findIndex((l, i) => i >= start && squash(l).includes(rowKey)) : -1;
-    const tryLines = rowIdx >= 0 ? [rowIdx, rowIdx + 1, rowIdx + 2] : [];
-    for (const i of tryLines) {
-      const sp = i < lines.length ? findToken(lines[i], focus.raw) : null;
-      if (sp) return { line: i, span: sp };
-    }
-    for (let i = start; i < lines.length; i++) {
-      const sp = findToken(lines[i], focus.raw);
-      if (sp) return { line: i, span: sp };
-    }
-    return null;
-  }, [focus, lines, captionIdx, page, initialPage]);
+  const onTarget = page === targetPage && !!res.text;
+  const hit = useMemo(() => (focus && onTarget ? locateValue(lines, anchor, focus) : null), [focus, onTarget, lines, anchor]);
+  useEffect(() => { onLocate?.(hit ? { located: hit, line: "line" in hit ? lines[hit.line] : "" } : null); }, [hit, lines, onLocate]);
 
+  // Scroll only inside the pane, so selecting a value never moves the page under the user's cursor.
   useEffect(() => {
-    if (hit) scrollPane(markRef.current?.parentElement, "center");
-    else if (captionIdx >= 0) scrollPane(document.getElementById(`pp-line-${captionIdx}`), "top");
+    const box = boxRef.current;
+    const el = hit && "line" in hit ? markRef.current?.parentElement : captionIdx >= 0 ? document.getElementById(`pp-line-${captionIdx}`) : null;
+    if (!box || !el) return;
+    const r = box.getBoundingClientRect();
+    const visible = Math.max(120, Math.min(box.clientHeight, window.innerHeight - Math.max(r.top, 0)));
+    box.scrollTo({ top: hit && "line" in hit ? el.offsetTop - visible / 2 + el.offsetHeight : el.offsetTop - 8 });
   }, [captionIdx, hit, res.text]);
 
+  const msg = hit && focus ? locatedMessage(hit, focus) : null;
   return (
     <aside className="page-pane" aria-label={`Paper, page ${page}`}>
       <div className="page-pane-head">
@@ -96,20 +156,20 @@ export function PagePane({ projectId, page: initialPage, anchor, focus }: {
           {res.fileId && <a className="btn xs" href={fileUrl(res.fileId, page)} target="_blank" rel="noreferrer"><Icon name="external" size={12} />PDF</a>}
         </div>
       </div>
-      {focus && page === initialPage && (
-        <div className={`page-pane-focus${hit ? "" : " missing"}`} role="status">
-          {hit ? <>Highlighted: <strong>{focus.raw}</strong> for {focus.label}</> : <><Icon name="alert" size={13} /> “{focus.raw}” was not found on this page. Check the value in the PDF.</>}
-        </div>
-      )}
-      <ErrorBox error={res.error} />
+      {focus && msg && <div className={`page-pane-focus ${msg.tone}`} role="status">{msg.tone === "warn" && <Icon name="alert" size={13} />} {msg.text}</div>}
+      {focus && page !== targetPage && <div className="page-pane-focus warn" role="status">This value is on page {targetPage}.</div>}
+      {res.error && <div style={{ padding: 10 }}><ErrorBox error={res.error} onRetry={res.retry} title="The page text could not be loaded." /></div>}
       {!res.text && !res.error && <Loading label="Loading the page…" />}
       {res.text && (
         <div className="page-pane-text" ref={boxRef}>
-          {lines.map((l, i) => (
-            <div key={i} id={`pp-line-${i}`} className={`pp-line${i === captionIdx && page === initialPage ? " caption" : ""}${hit?.line === i ? " active" : ""}`}>
-              {hit?.line === i ? <>{l.slice(0, hit.span[0])}<mark ref={markRef}>{l.slice(hit.span[0], hit.span[1])}</mark>{l.slice(hit.span[1])}</> : l || " "}
-            </div>
-          ))}
+          {lines.map((l, i) => {
+            const span = hit && "span" in hit && hit.line === i && page === targetPage ? hit.span : null;
+            return (
+              <div key={i} id={`pp-line-${i}`} className={`pp-line${i === captionIdx && page === targetPage ? " caption" : ""}${span ? " active" : ""}`}>
+                {span ? <>{l.slice(0, span[0])}<mark ref={markRef}>{l.slice(span[0], span[1])}</mark>{l.slice(span[1])}</> : l || " "}
+              </div>
+            );
+          })}
         </div>
       )}
     </aside>

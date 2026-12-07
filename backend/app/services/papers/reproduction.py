@@ -375,7 +375,7 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
             comparisons.append({"id": f"c{len(comparisons) + 1}", "label": name, "key": key, "kind": kind,
                                 "reported": cell["value"], "reported_raw": cell["raw"], "stars": cell.get("stars", 0),
                                 "tolerance": tolerance_for(cell["decimals"], kind), "evidence": "stated",
-                                "source": {"page": target["page"], "label": target["label"], "row": label}})
+                                "source": {"page": target["page"], "label": target["label"], "row": label, "col": i}})
             if var and r.get("se") and i < len(r["se"]) and r["se"][i]["value"] is not None:
                 se = r["se"][i]
                 comparisons.append({"id": f"c{len(comparisons) + 1}", "label": f"{label} standard error, column "
@@ -383,7 +383,8 @@ def draft_regression(target: dict, document: dict, walkthrough: dict, profile: d
                                     "key": f"se:{mname}:{var}", "kind": "se", "reported": se["value"],
                                     "reported_raw": se["raw"], "tolerance": tolerance_for(se["decimals"], "se"),
                                     "evidence": "stated",
-                                    "source": {"page": target["page"], "label": target["label"], "row": label}})
+                                    "source": {"page": target["page"], "label": target["label"], "row": label,
+                                               "col": i, "line": "se"}})
     analysis = {
         "type": "regression", "model": model_type, "outcome": outcome, "outcome_evidence": outcome_ev,
         "models": models, "key_terms": key_terms, "controls_source": _src(document, controls_sent),
@@ -455,7 +456,7 @@ def draft_descriptive(target: dict, document: dict, walkthrough: dict, profile: 
                                 "reported_raw": cell["raw"],
                                 "tolerance": tolerance_for(cell["decimals"], "n" if stat == "count" else stat),
                                 "evidence": "stated",
-                                "source": {"page": target["page"], "label": target["label"], "row": r["label"]}})
+                                "source": {"page": target["page"], "label": target["label"], "row": r["label"], "col": i}})
     analysis = {"type": "group_summary", "group": group_col, "group_values": group_values,
                 "group_labels": header, "rows": rows}
     return {"analysis": analysis, "comparisons": comparisons}, notes
@@ -800,6 +801,33 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
 # Comparison (post-processing of a finished run)
 # ------------------------------------------------------------------------------------------------
 
+def comparison_origin(c: dict) -> str:
+    """Where a reported value came from: 'entered' (added or changed by the user) or 'pdf' (read automatically)."""
+    if c.get("evidence") == "user" or not c.get("source"):
+        return "entered"
+    printed = c.get("printed_raw")
+    if printed is not None and str(printed) != str(c.get("reported_raw")):
+        return "entered"
+    return "pdf"
+
+
+def provenance_sentence(cmp: dict) -> str:
+    """One honest sentence about how the reported values were obtained (empty for runs made before this existed)."""
+    if "n_verified" not in cmp:
+        return ""
+    n, v, e = cmp.get("n_reported", len(cmp.get("rows", []))), cmp["n_verified"], cmp.get("n_entered", 0)
+    if not n:
+        return ""
+    auto = n - e
+    parts = [f"{v} of {n} reported values were marked as checked against the PDF before approval" if v else
+             "No reported value was marked as checked against the PDF before approval"]
+    if e:
+        parts.append(f"{e} {'was' if e == 1 else 'were'} entered or edited by the reviewer")
+    if auto:
+        parts.append(f"{auto} {'was' if auto == 1 else 'were'} read from the PDF text automatically")
+    return "; ".join(parts) + "."
+
+
 def compare(plan: dict, outputs: dict, run_status: str) -> dict:
     values = (outputs or {}).get("values", {}) or {}
     rows = []
@@ -809,7 +837,8 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
             reported = float(c["reported"])
         except (TypeError, ValueError):
             reported = None
-        row = {**c, "computed": computed, "difference": None, "status": "not_checked", "reason": ""}
+        row = {**c, "computed": computed, "difference": None, "status": "not_checked", "reason": "",
+               "origin": comparison_origin(c)}
         if run_status != "succeeded":
             row["reason"] = "The run did not complete."
         elif computed is None or (isinstance(computed, float) and math.isnan(computed)):
@@ -845,10 +874,14 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
         summary += f" {len(rows) - len(checked)} value(s) could not be checked."
     # Reported values the reviewer confirmed against the PDF before approving (2.1). Read from the PDF text,
     # unconfirmed values may carry extraction errors, so the run record says how many were confirmed.
-    n_verified = sum(1 for c in plan.get("comparisons", []) if c.get("verified"))
-    return {"verdict": verdict, "summary": summary, "rows": rows, "n_checked": len(checked),
-            "n_matched": len(matched), "n_verified": n_verified, "n_reported": len(rows),
-            "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", "")}
+    comps = plan.get("comparisons", [])
+    n_verified = sum(1 for c in comps if c.get("verified"))
+    n_entered = sum(1 for c in comps if comparison_origin(c) == "entered")
+    out = {"verdict": verdict, "summary": summary, "rows": rows, "n_checked": len(checked),
+           "n_matched": len(matched), "n_verified": n_verified, "n_entered": n_entered, "n_reported": len(rows),
+           "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", "")}
+    out["provenance"] = provenance_sentence(out)
+    return out
 
 
 def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:

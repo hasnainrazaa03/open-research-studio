@@ -124,6 +124,8 @@ export interface ComparisonRow {
   source?: { page?: number; label?: string; row?: string };
   /** The reviewer confirmed the reported value against the PDF before approving. */
   verified?: boolean;
+  /** "entered": added or changed by the reviewer; "pdf": read from the PDF text automatically. */
+  origin?: "entered" | "pdf";
 }
 
 export interface Run extends RunLite {
@@ -161,6 +163,8 @@ export interface Run extends RunLite {
     n_matched?: number;
     n_verified?: number;
     n_reported?: number;
+    n_entered?: number;
+    provenance?: string;
     causes?: { category: string; title: string; detail: string; evidence: Evidence }[];
     scope?: string;
   };
