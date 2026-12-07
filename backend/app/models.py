@@ -214,6 +214,7 @@ class Run(Base):
             "target_label": ((self.plan_snapshot or {}).get("target") or {}).get("label"),
             "data_file_id": next((i.get("file_id") for i in self.inputs or [] if i.get("role") == "data"), None),
             "data_version": next((i.get("version") for i in self.inputs or [] if i.get("role") == "data"), None),
+            "is_variant": bool((self.plan_snapshot or {}).get("variant_of")),
         }
         if full:
             out.update(

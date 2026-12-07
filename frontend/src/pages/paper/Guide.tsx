@@ -11,6 +11,7 @@ const STATUS: Record<GuideStep["status"], { label: string; cls: string }> = {
   ready: { label: "Ready", cls: "ok" },
   needs_decision: { label: "Decision needed", cls: "warn" },
   blocked: { label: "Blocked — missing material", cls: "bad" },
+  assumption: { label: "Assumption to record", cls: "info" },
 };
 
 function StepEditor({ step, onDone, onCancel }: { step: GuideStep; onDone: (s: GuideStep) => void; onCancel: () => void }) {
@@ -28,7 +29,7 @@ function StepEditor({ step, onDone, onCancel }: { step: GuideStep; onDone: (s: G
       <div className="grid-2">
         <div className="field"><label>Status</label>
           <select className="select" value={s.status} onChange={(e) => set("status", e.target.value)}>
-            <option value="ready">Ready</option><option value="needs_decision">Decision needed</option><option value="blocked">Blocked — missing material</option>
+            <option value="ready">Ready</option><option value="needs_decision">Decision needed</option><option value="assumption">Assumption to record</option><option value="blocked">Blocked — missing material</option>
           </select></div>
         <div className="field"><label>Stage</label>
           <select className="select" value={s.stage} onChange={(e) => set("stage", e.target.value)}>
@@ -100,6 +101,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
             <span key={e} className={`ev ev-${e}`}><Icon name={EVIDENCE[e].icon} size={12} stroke={2.2} />{sm.by_evidence[e]} {EVIDENCE[e].short.toLowerCase()}</span>)}
           {sm.needs_decision > 0 && <span className="badge warn">{sm.needs_decision} decision{sm.needs_decision > 1 ? "s" : ""} needed</span>}
           {sm.blocked > 0 && <span className="badge bad">{sm.blocked} blocked</span>}
+          {!!sm.assumptions && <span className="badge info" title="Details the paper does not report and nobody can decide: write down what you assume">{sm.assumptions} assumption{sm.assumptions > 1 ? "s" : ""} to record</span>}
           <span className="badge ok">{reviewedCount} reviewed by you</span>
         </div>
         {guide.blockers?.length > 0 && (

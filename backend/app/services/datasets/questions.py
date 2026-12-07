@@ -348,6 +348,17 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
                         "The columns mentioned do not fit any of the supported analyses together."})
     else:
         used = _used_columns(method, variables)
+        # Part of the question must never be dropped silently: columns the question names that the proposed
+        # analysis does not use make the question only partly answerable.
+        unused = [c["name"] for c in mentioned if c["name"] not in used and c["kind"] != "identifier"]
+        if unused:
+            verdict = "partial"
+            reasons.append({"level": "warning", "text": f"The question seems to also refer to {', '.join(repr(u) for u in unused)} "
+                                                        "(matched from its wording), "
+                                                        f"but the proposed {METHODS[method]['label'].lower()} does not use "
+                                                        f"{'it' if len(unused) == 1 else 'them'}. Ask about "
+                                                        f"{'it' if len(unused) == 1 else 'them'} separately, or change the "
+                                                        "method in the plan (e.g. a regression with both)."})
         for name in used:
             c = cols.get(name)
             if not c:
@@ -421,6 +432,8 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
     assessment = {
         "question": question, "intent": intent, "causal_language": causal,
         "columns_mentioned": [c["name"] for c in mentioned],
+        "unused_columns": [c["name"] for c in mentioned if method and c["name"] not in _used_columns(method, variables)
+                           and c["kind"] != "identifier"],
         "answerable": verdict, "reasons": reasons, "warnings": warnings,
         "result_type": result_type, "reframed_question": reframed, "narrower_question": narrower,
         "method": method, "method_label": METHODS[method]["label"] if method else None,
@@ -503,6 +516,7 @@ def draft_plan(assessment: dict, profile: dict, data_file: dict) -> dict:
         "reframed_question": assessment.get("reframed_question"),
         "result_type": assessment["result_type"],
         "causal_language": assessment["causal_language"],
+        "unused_columns": assessment.get("unused_columns", []),
         "method": method,
         "variables": assessment["variables"],
         "options": options,

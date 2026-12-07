@@ -246,7 +246,17 @@ def start_run(db: Session, plan: Plan) -> Run:
 
 def _post_analysis(db: Session, run: Run) -> None:
     if run.status == "succeeded":
-        run.interpretation = interpret(run.plan_snapshot, run.outputs)
+        it = interpret(run.plan_snapshot, run.outputs)
+        data = next((i for i in run.inputs or [] if i.get("role") == "data"), {})
+        prof = profile_for_file(db, run.project_id, data.get("file_id"))
+        structure = ((prof.data if prof else {}).get("overview") or {}).get("structure") or {}
+        if structure.get("type") == "panel" and run.plan_snapshot.get("method") in {
+                "regression", "group_comparison", "correlation", "prediction"}:
+            it.setdefault("caveats", []).append(
+                f"Rows repeat the same units over time (panel data: {structure.get('unit_column')} × "
+                f"{structure.get('time_column')}). This analysis treats every row as independent, so its p-values and "
+                "confidence intervals are too optimistic; consider one period or unit-level averages.")
+        run.interpretation = it
 
 
 def _post_reproduction(db: Session, run: Run) -> None:

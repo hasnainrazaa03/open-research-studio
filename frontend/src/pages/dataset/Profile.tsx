@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api } from "../../api";
 import { Chart, Sparkbars } from "../../components/charts/Charts";
 import { DataTable } from "../../components/DataTable";
@@ -55,7 +55,7 @@ function ColumnDrawer({ col, onClose, editing }: { col: ColumnProfile; onClose: 
       <div className="stack loose">
         {editing && <TypeField col={col} editing={editing} />}
         <div className="grid-3">
-          <div className="metric"><div className="k">Missing</div><div className="v">{col.pct_missing}%</div><div className="d">{col.n_missing.toLocaleString()} rows</div></div>
+          <div className="metric"><div className="k">Missing</div><div className="v">{col.pct_missing}%</div><div className="d">{col.n_missing.toLocaleString()} rows{col.n_coded_missing ? <><br />+{col.n_coded_missing.toLocaleString()} coded as {st?.codes_excluded?.map((v) => Number.isInteger(v) ? v : v).join(", ")}</> : null}</div></div>
           <div className="metric"><div className="k">Distinct values</div><div className="v">{col.n_unique.toLocaleString()}</div></div>
           <div className="metric"><div className="k">Inferred role</div><div className="v" style={{ fontSize: 15 }}>{col.roles.map((r) => ROLE_LABEL[r] ?? r).join(", ") || "—"}</div></div>
         </div>
@@ -63,6 +63,7 @@ function ColumnDrawer({ col, onClose, editing }: { col: ColumnProfile; onClose: 
         {!!st?.sentinel_values?.length && <Callout tone="bad" title="Possible missing-data codes">{st.sentinel_values.map((s) => `${s.value} appears ${s.count} times`).join("; ")}. Check the codebook; analysis plans treat these as missing by default.</Callout>}
         {st && (
           <>
+            {!!st.codes_excluded?.length && <div className="small muted">Statistics and the chart below leave out the {col.n_coded_missing?.toLocaleString()} values coded as {st.codes_excluded.join(", ")}.</div>}
             <Chart spec={{ type: "histogram", id: "h", title: `Distribution of ${col.name}`, x_label: col.name, y_label: "Rows", x_plain: col.kind === "year",
               note: st.histogram.clipped_to_percentiles ? "Range clipped to the 0.5–99.5th percentiles; extreme values are counted in the edge bins" : undefined,
               data: st.histogram.counts.map((c, i) => ({ x0: st.histogram.edges[i], x1: st.histogram.edges[i + 1], count: c })) }} />
@@ -93,6 +94,7 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
   const col = colName ? profile.columns.find((c) => c.name === colName) ?? null : null;
   const setCol = (c: ColumnProfile | null) => setColName(c?.name ?? null);
   const corrected = profile.columns.filter((c) => c.kind_source === "user").length;
+  const [openRows, setOpenRows] = useState<number | null>(null);
   const o = profile.overview;
   const sev = { critical: "bad", warning: "warn", info: "info" } as const;
   return (
@@ -116,14 +118,25 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
         <div className="card-head"><h3>Data-quality checks</h3><span className="small subtle">{profile.warnings.length} finding{profile.warnings.length === 1 ? "" : "s"}</span></div>
         <div className="card-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
           {profile.warnings.length === 0 ? <div className="small muted" style={{ padding: "10px 0" }}>No data-quality problems were detected. Still review the columns below.</div> : profile.warnings.map((w, i) => (
-            <div key={i} className="warn-item">
+            <Fragment key={i}><div className="warn-item">
               <span className={`badge ${sev[w.severity]}`} style={{ minWidth: 70, justifyContent: "center" }}>{w.severity === "critical" ? "Important" : w.severity === "warning" ? "Warning" : "Note"}</span>
               <div className="grow">
                 <div style={{ fontWeight: 560 }}>{w.message}</div>
                 <div className="small muted">{w.why}{w.suggestion ? ` ${w.suggestion}` : ""}</div>
               </div>
-              {w.column && <button className="btn xs" onClick={() => setCol(profile.columns.find((c) => c.name === w.column) ?? null)}>Inspect</button>}
+              <div className="row" style={{ gap: 6 }}>
+                {!!w.rows?.length && <button className="btn xs" aria-expanded={openRows === i} onClick={() => setOpenRows(openRows === i ? null : i)}>
+                  {openRows === i ? "Hide rows" : `Show ${w.n_rows_matched && w.n_rows_matched > w.rows.length ? `first ${w.rows.length} of ${w.n_rows_matched.toLocaleString()}` : w.rows.length} row${w.rows.length === 1 ? "" : "s"}`}</button>}
+                {w.column && <button className="btn xs" onClick={() => setCol(profile.columns.find((c) => c.name === w.column) ?? null)}>Inspect column</button>}
+              </div>
             </div>
+            {openRows === i && w.rows && (
+              <div className="warn-rows">
+                <DataTable columns={["_row", ...profile.preview.columns]} rows={w.rows.map((r) => ["_row", ...profile.preview.columns].map((c) => r[c]))} maxHeight={320} compact rowLabel="Rows" />
+                <div className="tiny subtle">Values exactly as stored in the file; “_row” is the row number in the file.</div>
+              </div>
+            )}
+            </Fragment>
           ))}
         </div>
       </div>

@@ -221,7 +221,7 @@ def build_guide(document: dict, walkthrough: dict, profile: dict | None, code_hi
                 continue
             short = it["text"].split(". ")[0].rstrip(".")
             add("outputs", f"Unresolved: {short[:110]}", it["text"] + (" " + it["note"] if it.get("note") else ""),
-                "missing", it.get("sources", []), status="needs_decision" if not it.get("resolution") else "ready")
+                "missing", it.get("sources", []), status="assumption" if not it.get("resolution") else "ready")
 
     order = {s["key"]: i for i, s in enumerate(STAGES)}
     steps.sort(key=lambda s: order[s["stage"]])
@@ -237,6 +237,7 @@ def summarize(guide: dict) -> dict:
         "by_evidence": {e: sum(1 for s in steps if s["evidence"] == e) for e in
                         ("stated", "supplement", "inferred", "missing", "user")},
         "needs_decision": sum(1 for s in steps if s["status"] == "needs_decision"),
+        "assumptions": sum(1 for s in steps if s["status"] == "assumption"),
         "blocked": sum(1 for s in steps if s["status"] == "blocked"),
         "reviewed": sum(1 for s in steps if s.get("reviewed")),
     }
@@ -259,7 +260,7 @@ def apply_edits(old: dict, new_steps: list[dict]) -> dict:
         prev = old_by_id.get(s.get("id"))
         if s.get("stage") not in stages:
             s["stage"] = "analysis"
-        if s.get("status") not in {"ready", "needs_decision", "blocked"}:
+        if s.get("status") not in {"ready", "needs_decision", "blocked", "assumption"}:
             s["status"] = "ready"
         for f in ("title", "instructions", "code", "expected_output", "check", "note"):
             s[f] = str(s.get(f, "") or "")[:8000]
@@ -304,7 +305,8 @@ def guide_markdown(guide: dict, title: str) -> str:
             continue
         lines += [f"## {st['title']}", ""]
         for s in steps:
-            flag = {"needs_decision": " — DECISION NEEDED", "blocked": " — BLOCKED"}.get(s["status"], "")
+            flag = {"needs_decision": " — DECISION NEEDED", "blocked": " — BLOCKED",
+                    "assumption": " — ASSUMPTION TO RECORD"}.get(s["status"], "")
             lines += [f"### {s['title']}{flag}", f"*{label.get(s['evidence'], s['evidence'])}*"
                       + (" · edited" if s.get("edited") else "") + (" · reviewed" if s.get("reviewed") else ""), "",
                       s["instructions"], ""]

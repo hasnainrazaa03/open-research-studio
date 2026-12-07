@@ -36,6 +36,13 @@ def test_profile_flags_known_problems(profile):
     kinds = {c["name"]: c["kind"] for c in profile["columns"]}
     assert kinds["district_id"] == "identifier" and kinds["year"] == "year" and kinds["per_pupil_spending"] == "numeric"
     assert len(profile["preview"]["head"]) == 100
+    # Missing-data codes are excluded from the statistics and the finding carries the rows behind it
+    g = next(c for c in profile["columns"] if c["name"] == "grad_rate")
+    assert g["stats"]["codes_excluded"] == [999.0] and g["stats"]["max"] < 999 and g["n_coded_missing"] >= 3
+    w = next(w for w in profile["warnings"] if "missing-data codes" in w["message"] and w["column"] == "grad_rate")
+    assert w["n_rows_matched"] == g["n_coded_missing"] and all(float(r["grad_rate"]) == 999 for r in w["rows"])
+    dup = next(w for w in profile["warnings"] if "duplicated row" in w["message"])
+    assert dup["rows"] and dup["n_rows_matched"] >= 2
 
 
 def test_causal_question_is_flagged_and_reframed(profile):
@@ -123,3 +130,14 @@ def test_corrections_from_an_earlier_version_are_rechecked():
     assert out["columns"][0]["kind"] == "numeric"   # binary no longer fits 3 distinct values: not applied
     reasons = {i["column"]: i["reason"] for i in out["ignored_overrides"]}
     assert "3 distinct values" in reasons["yr"] and "not in the current data file" in reasons["gone"]
+
+
+def test_compound_question_is_never_dropped_silently(profile):
+    out, _ = assess("Do districts with more low-income students have lower math proficiency, and does that differ "
+                    "by region?", profile, DATA)
+    a = out["assessment"]
+    used = set(sum([v if isinstance(v, list) else [v] for v in a["variables"].values() if v], []))
+    missing = [c for c in a["columns_mentioned"] if c not in used and c != "district_id"]
+    if missing:   # the chosen method left part of the question out: it must say so
+        assert a["answerable"] == "partial" and set(a["unused_columns"]) == set(missing)
+        assert any("seems to also refer to" in r["text"] for r in a["reasons"])

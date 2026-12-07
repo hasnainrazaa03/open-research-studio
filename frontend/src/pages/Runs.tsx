@@ -13,7 +13,9 @@ export default function RunsPage() {
   const { ws } = useWorkspace();
   const [filter, setFilter] = useState<Filter>("all");
   const runs = ws?.runs ?? [];
-  const problem = (r: (typeof runs)[number]) => r.status === "failed" || r.status === "not_executed" || r.verdict === "not_matched" || r.verdict === "partial";
+  // "Needs a look": your own runs that failed or did not match. Sensitivity variants that do not match are expected
+  // (that is what they test), and "not executed" runs are a deliberate safety outcome, not a fault.
+  const problem = (r: (typeof runs)[number]) => !r.is_variant && (r.status === "failed" || r.verdict === "not_matched" || r.verdict === "partial");
   const shown = runs.filter((r) => filter === "all" || (filter === "problems" ? problem(r) : r.kind === filter));
   const counts = { all: runs.length, reproduction: runs.filter((r) => r.kind === "reproduction").length, analysis: runs.filter((r) => r.kind === "analysis").length, problems: runs.filter(problem).length };
 

@@ -144,6 +144,9 @@ def test_guide_labels_and_user_edits(sample):
     edited = apply_edits(g, steps)
     assert edited["steps"][0]["edited"] is True and edited["steps"][0]["evidence"] == g["steps"][0]["evidence"]
     assert edited["steps"][-1]["evidence"] == "user"
+    # details nobody can decide (e.g. software versions) are assumptions to record, not decisions
+    assert any(s["status"] == "assumption" and s["title"].startswith("Unresolved") for s in g["steps"])
+    assert g["summary"]["assumptions"] >= 1
 
 
 def test_guide_decisions_prefill_plans_and_weights_follow_the_decision(sample):

@@ -98,7 +98,24 @@ def numeric_series(s: pd.Series, notes: dict) -> pd.Series:
 
 
 def profile_numeric(name: str, x: pd.Series) -> dict:
-    x = x.dropna().astype(float)
+    """Statistics of a numeric column. Values that look like missing-data codes (999, -1, ...) are detected first
+    and excluded from the statistics, so a mean or maximum is not computed from codes."""
+    first = _numeric_stats(x.dropna().astype(float))
+    hits = first.get("sentinel_values") or []
+    if not hits:
+        return first
+    codes = [h["value"] for h in hits]
+    clean = x.dropna().astype(float)
+    st = _numeric_stats(clean[~clean.isin(codes)], detect=False)
+    if not st:
+        return first
+    st["sentinel_values"] = hits
+    st["codes_excluded"] = codes
+    st["n_coded"] = int(sum(h["count"] for h in hits))
+    return st
+
+
+def _numeric_stats(x: pd.Series, detect: bool = True) -> dict:
     if x.empty:
         return {}
     q = x.quantile([0.0, 0.005, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995, 1.0]).tolist()
@@ -114,7 +131,7 @@ def profile_numeric(name: str, x: pd.Series) -> dict:
     sentinel_hits = [
         {"value": float(v), "count": int(c)} for v, c in vc.items()
         if float(v) in SENTINELS and c >= 3 and (float(v) > hi or float(v) < lo or float(v) < 0 <= q[1])
-    ]
+    ] if detect else []
     return {
         "mean": x.mean(), "std": x.std(), "min": q[0], "p5": q[2], "q1": q[3], "median": q[4], "q3": q[5],
         "p95": q[6], "max": q[8], "skew": float(x.skew()) if len(x) > 2 else None,
@@ -153,9 +170,12 @@ def main() -> None:
     n_rows, n_cols = df.shape
     warnings: list[dict] = []
 
-    def warn(severity: str, message: str, why: str, suggestion: str = "", column: str | None = None) -> None:
-        warnings.append({"severity": severity, "message": message, "why": why, "suggestion": suggestion,
-                         "column": column})
+    def warn(severity: str, message: str, why: str, suggestion: str = "", column: str | None = None,
+             mask: pd.Series | None = None) -> None:
+        w = {"severity": severity, "message": message, "why": why, "suggestion": suggestion, "column": column}
+        if mask is not None:
+            w["_mask"] = mask  # replaced by the matching rows (first 20) before writing
+        warnings.append(w)
 
     for w in read_info.get("warnings", []):
         warn("warning", w, "Reading problems can silently change the data you analyse.", "Inspect the raw data.")
@@ -174,6 +194,7 @@ def main() -> None:
             n_blank = int(blank.sum())
         else:
             n_blank = 0
+        xnum = numeric_series(s, notes) if kind in {"numeric", "year", "binary"} else None
         col = {
             "name": name, "kind": kind, "dtype": str(s.dtype), "n_missing": n_missing,
             "pct_missing": round(100 * n_missing / n_rows, 2) if n_rows else 0.0,
@@ -182,8 +203,10 @@ def main() -> None:
         }
         if kind in {"numeric", "year", "binary"} and (pd.api.types.is_numeric_dtype(s) or
                                                      notes.get("numbers_stored_as_text")):
-            x = numeric_series(s, notes)
+            x = xnum
             col["stats"] = profile_numeric(name, x)
+            if col["stats"].get("n_coded"):
+                col["n_coded_missing"] = col["stats"]["n_coded"]
             if kind in {"numeric", "year"}:
                 numeric_cols.append(name)
         if kind in {"categorical", "binary"} or (kind == "numeric" and col["n_unique"] <= 12):
@@ -222,7 +245,7 @@ def main() -> None:
                  "Check which rows are missing before relying on this column.", name)
         if n_blank:
             warn("warning", f"'{name}' has {n_blank} placeholder values such as 'NA' or blanks stored as text.",
-                 "They are not recognized as missing and can distort counts.", "Treat them as missing.", name)
+                 "They are not recognized as missing and can distort counts.", "Treat them as missing.", name, blank)
         if col["n_unique"] == 1 and n_rows > 1:
             warn("info", f"'{name}' has a single value.", "A constant column carries no information for analysis.",
                  "Exclude it from analyses.", name)
@@ -230,32 +253,39 @@ def main() -> None:
             ex = ", ".join(map(str, notes.get("non_numeric_examples", [])))
             warn("warning", f"'{name}' contains numbers stored as text" + (f" (e.g. {ex})" if ex else "") + ".",
                  "Formatting like thousands separators or symbols must be removed before analysis.",
-                 "The analysis will convert these values to numbers; unconvertible values become missing.", name)
+                 "The analysis will convert these values to numbers; unconvertible values become missing.", name,
+                 s.notna() & s.astype(str).str.contains(r"[^0-9.\-]", regex=True))
         st = col.get("stats") or {}
         if st.get("sentinel_values"):
             vals = ", ".join(f"{int(v['value']) if float(v['value']).is_integer() else v['value']} (×{v['count']})"
                              for v in st["sentinel_values"])
             warn("critical", f"'{name}' contains values that look like missing-data codes: {vals}.",
                  "Codes such as 999 or -1 are often used for 'unknown' and will distort means and models.",
-                 "Confirm the coding in the codebook; treat them as missing if appropriate.", name)
+                 "Confirm the coding in the codebook; treat them as missing if appropriate.", name,
+                 xnum.isin([v["value"] for v in st["sentinel_values"]]) if xnum is not None else None)
         elif st.get("outliers", {}).get("count"):
             oc = st["outliers"]["count"]
             warn("info", f"'{name}' has {oc} extreme value{'s' if oc != 1 else ''} (beyond 3×IQR).",
                  "Extreme values can dominate means, correlations and regressions.",
-                 "Check whether they are errors; consider medians or robustness checks.", name)
+                 "Check whether they are errors; consider medians or robustness checks.", name,
+                 ((xnum < st["outliers"]["low_fence"]) | (xnum > st["outliers"]["high_fence"]))
+                 if xnum is not None and st["outliers"].get("low_fence") is not None else None)
         if st and PCT_NAME.search(name) and st.get("max") is not None:
             if st["max"] > 100 or (st.get("min") is not None and st["min"] < 0):
                 warn("warning", f"'{name}' looks like a percentage or rate but has values outside 0–100.",
                      "Impossible values usually indicate data-entry errors or missing-data codes.",
-                     "Inspect these rows.", name)
+                     "Inspect these rows.", name, ((xnum > 100) | (xnum < 0)) if xnum is not None else None)
         if st and COUNT_NAME.search(name) and st.get("n_negative"):
             warn("warning", f"'{name}' has {st['n_negative']} negative values but looks like a count or amount.",
-                 "Negative values may be errors or missing-data codes.", "Inspect these rows.", name)
+                 "Negative values may be errors or missing-data codes.", "Inspect these rows.", name,
+                 (xnum < 0) if xnum is not None else None)
         cats = col.get("categories") or {}
         if cats.get("inconsistent_variants"):
             ex = "; ".join(" / ".join(f"'{f}'" for f in v["forms"][:3]) for v in cats["inconsistent_variants"][:3])
+            forms = [f for v in cats["inconsistent_variants"] for f in v["forms"]]
             warn("warning", f"'{name}' has inconsistent spellings of the same category: {ex}.",
-                 "They will be counted as different groups.", "Standardize capitalization and spacing.", name)
+                 "They will be counted as different groups.", "Standardize capitalization and spacing.", name,
+                 s.astype(str).isin(forms))
         if notes.get("date_parse_failures"):
             warn("warning", f"'{name}': {notes['date_parse_failures']} values could not be read as dates.",
                  "Unreadable dates become missing in time-based analyses.", "Check the date format.", name)
@@ -266,7 +296,8 @@ def main() -> None:
     if dup_rows:
         warn("warning", f"{dup_rows} fully duplicated row{'s' if dup_rows != 1 else ''} "
                         f"({100 * dup_rows / n_rows:.1f}%).",
-             "Duplicates over-weight some observations.", "Check whether they are genuine repeats.")
+             "Duplicates over-weight some observations.", "Check whether they are genuine repeats.", None,
+             df.duplicated(keep=False))
     id_cols = [c["name"] for c in columns if "identifier" in c["roles"]]
     time_cols = [c["name"] for c in columns if "time" in c["roles"]]
     structure = {"type": "cross-section", "unit_column": id_cols[0] if id_cols else None,
@@ -283,7 +314,7 @@ def main() -> None:
             label = f"'{idc}'" + (f" + '{time_cols[0]}'" if time_cols else "")
             warn("warning", f"{d} rows repeat an identifier ({label}).",
                  "Repeated identifiers can mean duplicate records or a different unit of observation than expected.",
-                 "Confirm what one row represents.", idc)
+                 "Confirm what one row represents.", idc, df.duplicated(subset=keys, keep=False))
     if n_rows < 30:
         warn("critical", f"Only {n_rows} rows.", "Statistical estimates from very small samples are unreliable.",
              "Treat any analysis as descriptive only.")
@@ -310,6 +341,13 @@ def main() -> None:
 
     head = df.head(100)
     sample = df.sample(n=min(100, n_rows), random_state=0).sort_index() if n_rows else df
+
+    for w in warnings:
+        mask = w.pop("_mask", None)
+        if mask is not None:
+            mask = mask.fillna(False).astype(bool)
+            w["n_rows_matched"] = int(mask.sum())
+            w["rows"] = rows(df[mask].head(20))
 
     severity_order = {"critical": 0, "warning": 1, "info": 2}
     warnings.sort(key=lambda w: severity_order.get(w["severity"], 3))

@@ -83,6 +83,8 @@ export interface RunLite {
   target_label?: string | null;
   data_file_id?: string | null;
   data_version?: number | null;
+  /** A sensitivity variant created to test a researcher decision. */
+  is_variant?: boolean;
   project_title?: string;
   project_kind?: Kind;
 }
@@ -259,7 +261,7 @@ export interface GuideStep {
   code_evidence: string;
   expected_output: string;
   check: string;
-  status: "ready" | "needs_decision" | "blocked";
+  status: "ready" | "needs_decision" | "blocked" | "assumption";
   decision: { id: string; options: { value: string; label: string }[]; choice: string } | null;
   note: string;
   reviewed: boolean;
@@ -270,7 +272,7 @@ export interface GuideStep {
 export interface Guide {
   stages: { key: string; title: string }[];
   steps: GuideStep[];
-  summary: { n_steps: number; by_evidence: Record<string, number>; needs_decision: number; blocked: number; reviewed: number };
+  summary: { n_steps: number; by_evidence: Record<string, number>; needs_decision: number; blocked: number; reviewed: number; assumptions?: number };
   blockers: { step_id: string; title: string; instructions: string }[];
   version: number;
   created_at?: string;
@@ -324,6 +326,8 @@ export interface ColumnProfile {
   kind_source?: "user";
   dtype: string;
   n_missing: number;
+  /** Values that look like missing-data codes (e.g. 999); excluded from the statistics. */
+  n_coded_missing?: number;
   pct_missing: number;
   n_blank_strings: number;
   n_unique: number;
@@ -336,6 +340,7 @@ export interface ColumnProfile {
     outliers: { rule: string; count: number; examples: number[] };
     histogram: { counts: number[]; edges: number[]; clipped_to_percentiles: boolean };
     sentinel_values: { value: number; count: number }[];
+    codes_excluded?: number[];
   };
   categories?: { top_values: { value: string; count: number }[]; other_count: number; n_categories: number;
     inconsistent_variants: { normalized: string; forms: string[]; count: number }[]; rare_categories: number };
@@ -352,7 +357,9 @@ export interface Profile {
   };
   read_info: { format: string; encoding?: string; delimiter?: string; sheets?: string[]; sheet?: string; warnings: string[] };
   columns: ColumnProfile[];
-  warnings: { severity: "critical" | "warning" | "info"; message: string; why: string; suggestion: string; column: string | null }[];
+  warnings: { severity: "critical" | "warning" | "info"; message: string; why: string; suggestion: string; column: string | null;
+    /** The first rows behind the finding, and how many rows match in total. */
+    rows?: Record<string, unknown>[]; n_rows_matched?: number }[];
   correlations: { a: string; b: string; r: number; n: number }[];
   preview: { columns: string[]; head: Record<string, unknown>[]; sample: Record<string, unknown>[]; sample_note: string };
   file_id: string;

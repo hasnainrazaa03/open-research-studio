@@ -913,7 +913,9 @@ def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
                       "the difference." if d in changed_dec else
                       f"This plan used '{d['choice']}'. The paper does not settle this choice "
                       f"({d.get('rationale', '')}). Try the alternative option.")
-            causes.append({"category": "ambiguous_method", "title": f"Researcher decision: {d['question'][:90]}",
+            q = d.get("question", "")
+            short = q if len(q) <= 90 else q[:90].rsplit(" ", 1)[0] + "…"
+            causes.append({"category": "ambiguous_method", "title": f"Researcher decision: {short}",
                            "detail": detail, "evidence": "inferred"})
     if coef_bad and not n_bad:
         causes.append({"category": "implementation", "title": "Same sample, different estimates",

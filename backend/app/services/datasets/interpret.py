@@ -143,6 +143,14 @@ def interpret(plan: dict, result: dict | None) -> dict:
     if plan.get("causal_language"):
         caveats.insert(0, "Your question used causal language. These results describe associations in observational "
                           "data and cannot establish cause and effect.")
+    used = set(plan.get("variables", {}).get("variables") or []) | {v for k, v in plan.get("variables", {}).items()
+                                                                     if isinstance(v, str)}
+    for k in ("predictors", "features"):
+        used |= set(plan.get("variables", {}).get(k) or [])
+    left_out = [c for c in plan.get("unused_columns") or [] if c not in used]
+    if left_out:
+        caveats.insert(0, f"Your question seems to also refer to {', '.join(left_out)} (matched from its wording), which "
+                          "this analysis does not use; this result may answer only part of the question.")
     steps = result.get("steps") or []
     if steps and n is not None:
         start = steps[0]["rows"]

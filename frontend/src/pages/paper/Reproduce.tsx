@@ -40,6 +40,7 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
             ))}</tbody>
           </table></div>
         )}
+        {(t.table?.rows.length ?? 0) > rows.length && <div className="tiny subtle">Showing {rows.length} of {t.table!.rows.length} rows; the plan includes all of them.</div>}
         <div className="small muted">{t.support_note}</div>
         <div className="row wrap">
           <button className="btn paper" disabled={!t.supported || busy} onClick={() => onPlan("template")}><Icon name="target" size={15} />Plan reproduction</button>

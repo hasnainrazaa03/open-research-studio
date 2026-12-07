@@ -40,6 +40,7 @@ def test_dataset_flow_requires_approval(client, assets):
     run = _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"})
     assert run["status"] == "succeeded", run["error"]
     assert run["interpretation"]["headline"] and run["inputs"][0]["sha256"]
+    assert any("panel data" in c for c in run["interpretation"]["caveats"])   # district-years are not independent
     assert run["mode"] == "executed" and run["sandbox"]["name"] in {"macos", "docker", "process"}
     for fmt in ("notebook", "script", "summary", "results", "zip"):
         assert client.get(f"/api/runs/{run['id']}/export/{fmt}").status_code == 200

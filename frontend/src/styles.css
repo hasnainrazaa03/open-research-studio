@@ -850,3 +850,5 @@ ol.clean.variant-list li { padding-left: 4px; }
 .upload-progress .row > .ellipsis { flex: 1 1 auto; }
 .modal { overflow-wrap: anywhere; }
 .page-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.warn-rows { padding: 0 0 14px 82px; display: grid; gap: 6px; }
+@media (max-width: 600px) { .warn-rows { padding-left: 0; } }
