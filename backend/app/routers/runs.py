@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Plan, Project, Run
+from ..models import Note, Plan, Project, Run
 from ..services import plans as plan_service
 from ..services import variants
 from ..services.compare import comparable, compare_runs
@@ -95,6 +95,9 @@ def delete_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     plan = _plan(db, plan_id)
     if db.scalar(select(Run).where(Run.plan_id == plan_id).limit(1)):
         raise HTTPException(409, "This plan has runs; it is kept as part of their record.")
+    for n in db.scalars(select(Note).where(Note.ref_kind == "plan", Note.ref_id == plan_id)):
+        n.ref_kind, n.ref_id, n.ref_label = None, None, ""  # keep the note, drop the dead link
+        n.body = n.body + f"\n\n(Written about plan “{plan.title}”, since deleted.)"
     db.delete(plan)
     db.commit()
     return {"deleted": plan_id}

@@ -259,6 +259,8 @@ def test_project_notes(client, assets):
     a = client.post(url, json={"body": "  First thought about locale.  "}).json()
     assert a["body"] == "First thought about locale." and a["ref_kind"] is None
     assert client.post(url, json={"body": "   "}).status_code == 400
+    assert client.post(url, json={"body": ""}).status_code == 400   # friendly message, not a validation dump
+    assert client.get(f"{url}?ref_kind=run").status_code == 400
     assert client.post(url, json={"body": "x", "ref_kind": "run", "ref_id": "nope"}).status_code == 400
     assert client.post(url, json={"body": "x", "ref_kind": "file", "ref_id": "x"}).status_code == 422
     b = client.post(url, json={"body": "Second"}).json()
@@ -266,7 +268,8 @@ def test_project_notes(client, assets):
     assert client.patch(f"/api/notes/{a['id']}", json={"body": "Edited"}).json()["body"] == "Edited"
     assert client.get(f"/api/projects/{other['id']}/notes").json() == []
     z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{p['id']}/export").content))
-    assert "Edited" in z.read("notes.md").decode()
+    md = z.read("notes.md").decode()
+    assert "> Edited" in md   # bodies are quoted so a "# line" in a note cannot pose as a heading
     assert client.delete(f"/api/notes/{b['id']}").status_code == 200
     assert client.delete(f"/api/projects/{p['id']}").status_code == 200
     assert client.patch(f"/api/notes/{a['id']}", json={"body": "gone"}).status_code == 404   # deleted with the project

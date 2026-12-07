@@ -68,6 +68,7 @@ with sync_playwright() as pw:
     pg.set_input_files("input[type=file]", [A + "rural_broadband_paper.pdf", A + "rural_broadband_survey.csv"])
     pg.get_by_role("button", name="Create project & build walkthrough").click()
     pg.wait_for_url("**/papers/**"); print("12 paper project created")
+    paper_id = pg.url.split("/papers/")[1].split("?")[0]
     expect(pg.get_by_role("heading", name="At a glance")).to_be_visible(timeout=60000)
     expect(pg.locator(".next-step")).to_contain_text("Choose a result to reproduce", timeout=10000)
     print("13 next step:", pg.locator(".next-step .next-title").inner_text())
@@ -107,6 +108,7 @@ with sync_playwright() as pw:
     m = br.new_page(viewport={"width": 390, "height": 844}); m.goto(B + "/"); m.get_by_label("Open menu").click()
     m.locator(".sidebar").get_by_role("link", name="Run history").click(); m.wait_for_url("**/runs")
     expect(m.locator(".sidebar.open")).to_have_count(0); print("22 mobile menu navigates and closes")
+    pg.request.delete(f"{B}/api/projects/{paper_id}")  # leave the workspace as we found it
     br.close()
     print("Console errors:", errs or "none")
     if errs:

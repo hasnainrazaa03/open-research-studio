@@ -183,8 +183,8 @@ export default function PaperProject() {
 
         {tab === "materials" && <MaterialsTab state={s} reload={st.reload} />}
         {tab === "notes" && <ProjectNotes projectId={p.id} kind="paper" onChanged={() => void st.reload()}
-          refs={[...s.runs.map((r) => ({ kind: "run" as const, id: r.id, label: `${r.title} · ${fmtDate(r.created_at)}` })),
-                 ...s.plans.map((x) => ({ kind: "plan" as const, id: x.id, label: `${x.title} · v${x.version}` }))]} />}
+          refs={[...s.runs.map((r) => ({ kind: "run" as const, id: r.id, label: `Run #${r.id.slice(0, 6)} · ${fmtDate(r.created_at)} · ${r.title}` })),
+                 ...s.plans.map((x) => ({ kind: "plan" as const, id: x.id, label: `Plan v${x.version} · ${x.title}` }))]} />}
         {tab !== "materials" && tab !== "runs" && tab !== "notes" && !ready && proc?.status !== "running" && (
           <div className="card"><EmptyState icon="paper" title={s.files.some((f) => f.role === "paper") ? "The walkthrough is not ready" : "Add the paper to begin"}
             action={<button className="btn paper" onClick={() => setTab("materials")}>Go to materials</button>}>
@@ -214,7 +214,7 @@ export default function PaperProject() {
         {deleting && (
           <ConfirmDialog title="Delete this project?" danger confirmLabel="Delete project and files" busy={del.busy} onCancel={() => setDeleting(false)}
             onConfirm={() => del.run(async () => { await api.del(`/api/projects/${p.id}`); reloadProjects(); nav("/workspace"); })}>
-            This permanently deletes <strong>{p.title}</strong>, its {s.files.length} files ({fmtBytes(s.files.reduce((a, f) => a + f.size_bytes, 0))}), walkthrough, guide, plans and all run outputs from this machine.
+            This permanently deletes <strong>{p.title}</strong>, its {s.files.length} files ({fmtBytes(s.files.reduce((a, f) => a + f.size_bytes, 0))}), walkthrough, guide, plans, notes and all run outputs from this machine.
             <ErrorBox error={del.error} />
           </ConfirmDialog>
         )}

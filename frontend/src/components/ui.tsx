@@ -191,8 +191,13 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
   tabs: { key: T; label: ReactNode; count?: number; icon?: string; step?: number; done?: boolean }[];
   value: T; onChange: (k: T) => void;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (el && list.current && list.current.scrollWidth > list.current.clientWidth) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [value]);
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" ref={list}>
       {tabs.map((t) => (
         <button key={t.key} role="tab" aria-selected={value === t.key}
           className={`tab${value === t.key ? " active" : ""}${t.done ? " done" : ""}`} onClick={() => onChange(t.key)}>

@@ -235,7 +235,12 @@ def notes_markdown(notes: list, title: str) -> str:
     L = [f"# Research notes — {title}", "", "Written by the researcher. Not generated, and not checked by the app.", ""]
     for n in notes:
         about = f" — about {n.ref_kind} “{n.ref_label}” ({n.ref_id})" if n.ref_kind else ""
-        L += [f"## {iso(n.created_at)[:16].replace('T', ' ')} UTC{about}", "", n.body, ""]
+        edited = (n.updated_at and n.created_at and (n.updated_at - n.created_at).total_seconds() > 2)
+        when = iso(n.created_at)[:16].replace("T", " ") + " UTC"
+        if edited:
+            when += f" (edited {iso(n.updated_at)[:16].replace('T', ' ')} UTC)"
+        # Quote the body so a line starting with "#" in a note can't pose as a heading.
+        L += [f"## {when}{about}", ""] + [f"> {line}" if line else ">" for line in n.body.split("\n")] + [""]
     return "\n".join(L)
 
 

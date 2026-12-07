@@ -832,3 +832,8 @@ ol.clean.variant-list li { padding-left: 4px; }
   .table-wrap { overflow: visible; box-shadow: none; }
   a { color: inherit; text-decoration: none; }
 }
+.note-ref { max-width: 100%; min-width: 0; }
+.note-ref > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.note-actions { justify-content: flex-end; margin-top: 6px; }
+.note-about { flex: 1 1 260px; min-width: 0; }
+.note-about .select { height: 30px; width: 100%; max-width: 460px; min-width: 0; }

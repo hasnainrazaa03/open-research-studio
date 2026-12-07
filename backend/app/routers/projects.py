@@ -38,7 +38,7 @@ def health() -> dict:
                    "run_timeout_s": settings.run_timeout_s, "run_memory_mb": settings.run_memory_mb},
         "storage": {"location": "local disk (./data by default)",
                     "note": "Uploaded files are stored on this machine only, never modified, and never used to train "
-                            "models. Deleting a project deletes its files and run outputs."},
+                            "models. Deleting a project deletes its files, notes, plans and run outputs."},
     }
 
 

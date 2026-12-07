@@ -152,10 +152,10 @@ export default function DatasetProject() {
         { key: "notes", label: "Notes", count: s.n_notes },
       ]} />
       {step === "notes" && <ProjectNotes projectId={p.id} kind="dataset" onChanged={() => void st.reload()}
-        refs={[...s.runs.map((r) => ({ kind: "run" as const, id: r.id, label: `${r.title} · ${fmtDate(r.created_at)}` })),
-               ...s.plans.map((x) => ({ kind: "plan" as const, id: x.id, label: `${x.title} · v${x.version}` }))]} />}
+        refs={[...s.runs.map((r) => ({ kind: "run" as const, id: r.id, label: `Run #${r.id.slice(0, 6)} · ${fmtDate(r.created_at)} · ${r.title}` })),
+               ...s.plans.map((x) => ({ kind: "plan" as const, id: x.id, label: `Plan v${x.version} · ${x.title}` }))]} />}
 
-      {!s.profile && proc?.status !== "running" && (
+      {!s.profile && proc?.status !== "running" && step !== "notes" && (
         <div className="card card-pad stack">
           <EmptyState icon="upload" title={s.data_file ? "The profile is not available" : "Upload a dataset"}>CSV, Excel (.xlsx) or Parquet. The file is stored unchanged and profiled in an isolated worker.</EmptyState>
           <Dropzone accept=".csv,.tsv,.xlsx,.parquet" title={up.busy ? "Uploading…" : "Drop a data file here"} disabled={up.busy}
@@ -163,7 +163,7 @@ export default function DatasetProject() {
           <ErrorBox error={up.error} />
         </div>
       )}
-      {!s.profile && proc?.status === "running" && <Loading label="The profile will appear here when it is ready…" />}
+      {!s.profile && proc?.status === "running" && step !== "notes" && <Loading label="The profile will appear here when it is ready…" />}
 
       {s.profile && step === "profile" && (
         <div className="stack loose">
@@ -233,7 +233,7 @@ export default function DatasetProject() {
       {deleting && (
         <ConfirmDialog title="Delete this project?" danger confirmLabel="Delete project and files" busy={del.busy} onCancel={() => setDeleting(false)}
           onConfirm={() => del.run(async () => { await api.del(`/api/projects/${p.id}`); reloadProjects(); nav("/workspace"); })}>
-          This permanently deletes <strong>{p.title}</strong>, its uploaded file, profile, plans and all run outputs from this machine.
+          This permanently deletes <strong>{p.title}</strong>, its uploaded file, profile, plans, notes and all run outputs from this machine.
           <ErrorBox error={del.error} />
         </ConfirmDialog>
       )}

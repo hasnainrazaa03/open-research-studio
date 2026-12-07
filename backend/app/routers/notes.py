@@ -18,13 +18,27 @@ router = APIRouter(prefix="/api")
 
 
 class NoteIn(BaseModel):
-    body: str = Field(min_length=1, max_length=10_000)
+    body: str = Field(default="", max_length=10_000)
     ref_kind: str | None = Field(default=None, pattern="^(plan|run)$")
     ref_id: str | None = Field(default=None, max_length=32)
 
 
 class NotePatch(BaseModel):
-    body: str = Field(min_length=1, max_length=10_000)
+    body: str = Field(default="", max_length=10_000)
+    # When set, the note's "about" link is replaced (ref_kind None = about the project in general).
+    relink: bool = False
+    ref_kind: str | None = Field(default=None, pattern="^(plan|run)$")
+    ref_id: str | None = Field(default=None, max_length=32)
+
+
+def _resolve_ref(db: Session, project_id: str, kind: str | None, ref_id: str | None) -> tuple[str | None, str | None, str]:
+    if not kind:
+        return None, None, ""
+    model = Plan if kind == "plan" else Run
+    ref = db.get(model, ref_id or "")
+    if ref is None or ref.project_id != project_id:
+        raise HTTPException(400, f"That {kind} is not part of this project.")
+    return kind, ref.id, ref.title[:300]
 
 
 def _note(db: Session, note_id: str) -> Note:
@@ -38,6 +52,8 @@ def _note(db: Session, note_id: str) -> Note:
 def list_notes(project_id: str, ref_kind: str | None = None, ref_id: str | None = None,
                db: Session = Depends(get_db)) -> list[dict]:
     get_project(db, project_id)
+    if bool(ref_kind) != bool(ref_id):
+        raise HTTPException(400, "Filter by both ref_kind and ref_id, or by neither.")
     q = select(Note).where(Note.project_id == project_id).order_by(Note.created_at.desc())
     if ref_kind and ref_id:
         q = q.where(Note.ref_kind == ref_kind, Note.ref_id == ref_id)
@@ -50,15 +66,8 @@ def add_note(project_id: str, body: NoteIn, db: Session = Depends(get_db)) -> di
     text = body.body.strip()
     if not text:
         raise HTTPException(400, "A note cannot be empty.")
-    label = ""
-    if body.ref_kind:
-        model = Plan if body.ref_kind == "plan" else Run
-        ref = db.get(model, body.ref_id or "")
-        if ref is None or ref.project_id != project_id:
-            raise HTTPException(400, f"That {body.ref_kind} is not part of this project.")
-        label = ref.title
-    n = Note(project_id=project_id, body=text, ref_kind=body.ref_kind if body.ref_kind else None,
-             ref_id=body.ref_id if body.ref_kind else None, ref_label=label[:300])
+    kind, ref_id, label = _resolve_ref(db, project_id, body.ref_kind, body.ref_id)
+    n = Note(project_id=project_id, body=text, ref_kind=kind, ref_id=ref_id, ref_label=label)
     db.add(n)
     db.commit()
     return n.to_dict()
@@ -71,6 +80,8 @@ def edit_note(note_id: str, body: NotePatch, db: Session = Depends(get_db)) -> d
     if not text:
         raise HTTPException(400, "A note cannot be empty.")
     n.body = text
+    if body.relink:
+        n.ref_kind, n.ref_id, n.ref_label = _resolve_ref(db, n.project_id, body.ref_kind, body.ref_id)
     db.commit()
     return n.to_dict()
 
