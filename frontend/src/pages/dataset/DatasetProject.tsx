@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { displayTitle, useAppName, useCrumbs, useProjects } from "../../context";
+import { CompareWith } from "../../components/CompareWith";
 import { Icon } from "../../components/Icon";
 import { PlanStatus } from "../../components/PlanCommon";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
@@ -26,7 +27,7 @@ function RunPanel({ runId }: { runId: string }) {
       <div className="row between wrap">
         <div><h2>{r.title}</h2><div className="row wrap" style={{ gap: 6, marginTop: 6 }}><StatusBadge run={r} /><SandboxBadge run={r} /><span className="small subtle">{fmtDate(r.created_at)}</span>
           <Link className="small" to={`/runs/${r.id}`}>Open full run page</Link></div></div>
-        {r.status !== "queued" && r.status !== "running" && <ExportMenu run={r} />}
+        {r.status !== "queued" && r.status !== "running" && <div className="stack tight" style={{ alignItems: "flex-end" }}><ExportMenu run={r} /><CompareWith run={r} /></div>}
       </div>
       <RunView run={r} compact />
     </div>

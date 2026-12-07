@@ -137,3 +137,33 @@ def test_column_type_corrections(client, assets):
     assert client.put(url, json={"column": "year", "kind": None}).json()["column_overrides"] == {"grad_rate": "categorical"}
     assert client.put(url, json={"column": "grad_rate", "kind": "numeric"}).json()["column_overrides"] == {}
     client.delete(f"/api/projects/{p['id']}")
+
+
+def test_compare_two_runs(client, assets):
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Compare"}).json()
+    with (assets / "district_indicators.csv").open("rb") as f:
+        client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", f)})
+    _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None)
+    plan = client.post(f"/api/datasets/{p['id']}/assess",
+                       json={"question": "How do graduation rates differ by locale?"}).json()["plan"]
+
+    def approve_and_run(plan_id):
+        client.post(f"/api/plans/{plan_id}/approve")
+        r = client.post(f"/api/plans/{plan_id}/run").json()
+        return _wait(client, f"/api/runs/{r['id']}", lambda x: x["status"] not in {"queued", "running"})
+
+    r1 = approve_and_run(plan["id"])
+    data = client.get(f"/api/plans/{plan['id']}").json()["data"]
+    data["variables"]["group"] = "region"
+    v2 = client.put(f"/api/plans/{plan['id']}", json={"data": data}).json()
+    r2 = approve_and_run(v2["id"])
+    assert r1["status"] == r2["status"] == "succeeded"
+
+    cmp = client.get(f"/api/runs/compare?a={r2['id']}&b={r1['id']}").json()  # order is normalized
+    assert cmp["a"]["id"] == r1["id"] and cmp["b"]["id"] == r2["id"]
+    changed = {d["path"]: d for d in cmp["plan_diff"]}
+    assert changed["variables.group"]["a"] == "locale" and changed["variables.group"]["b"] == "region"
+    assert "column_types" in changed  # the pinned type of the new grouping column
+    assert cmp["same_data"] and any(v["key"] == "n_used" for v in cmp["values"])
+    assert client.get(f"/api/runs/compare?a={r1['id']}&b={r1['id']}").status_code == 400
+    client.delete(f"/api/projects/{p['id']}")

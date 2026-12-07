@@ -3,6 +3,7 @@ import { displayTitle, useAppName, useCrumbs } from "../context";
 import { SourceProvider } from "../components/Evidence";
 import { Icon } from "../components/Icon";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge, VerdictBadge } from "../components/RunView";
+import { CompareWith } from "../components/CompareWith";
 import { ErrorBox, fmtDate, Loading } from "../components/ui";
 import { useDocumentTitle, useResource } from "../hooks";
 import type { Run } from "../types";
@@ -34,7 +35,7 @@ export default function RunPage() {
               <span className={`badge ${r.kind === "reproduction" ? "paper" : "dataset"}`}>{r.kind === "reproduction" ? "Reproduction" : "Analysis"}</span>
               <span className="small subtle">· {fmtDate(r.created_at)}</span>
             </div>
-            {r.status !== "queued" && r.status !== "running" && <div style={{ marginTop: 14 }}><ExportMenu run={r} /></div>}
+            {r.status !== "queued" && r.status !== "running" && <div className="row wrap between" style={{ marginTop: 14, gap: 10 }}><ExportMenu run={r} /><CompareWith run={r} /></div>}
           </div>
         </div>
         <RunView run={r} />

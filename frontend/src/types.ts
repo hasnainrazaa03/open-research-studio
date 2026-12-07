@@ -394,3 +394,20 @@ export interface Workspace {
     project_kind: Kind; run_id?: string; plan_id?: string; title: string; message?: string; hint?: string;
   }[];
 }
+
+export interface CompareSide {
+  id: string; title: string; status: RunStatus; verdict: Verdict | null; created_at: string;
+  plan_id: string | null; plan_version: number | null; summary: string; data_sha256: string | null;
+}
+
+export interface RunComparison {
+  kind: "analysis" | "reproduction";
+  a: CompareSide;
+  b: CompareSide;
+  plan_diff: { path: string; label: string; a: string; b: string }[];
+  values: { key: string; label: string; reported?: string | number | null; a: number | null; b: number | null;
+    change: number | null; status_a?: string | null; status_b?: string | null }[];
+  summary: string;
+  same_data: boolean;
+  project: Project | null;
+}

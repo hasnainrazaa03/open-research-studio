@@ -29,10 +29,12 @@ The person who starts you gives you:
 1. **Serve the snapshot** in the background and wait until `/api/health` answers (sample projects seed in
    about 10 seconds):
    `scripts/snapshot-server.sh <commit> <port> <work dir> > <work dir>/server.log 2>&1 &`
-2. **Automated checks**, from the repository root:
-   - `cd backend && .venv/bin/python -m pytest -q` (backend tests; they use their own temp data)
-   - `cd frontend && npx tsc -b` (type-check)
-   - `ORS_BASE=http://127.0.0.1:<port> ORS_SHOTS=<work dir>/shots python3 e2e/run_through.py` (browser run-through)
+2. **Automated checks**, inside the snapshot (`<work dir>/src`), never the main checkout, which may hold
+   the builder's unfinished edits. `<repo>` is the main checkout, whose installed tools the snapshot reuses:
+   - `cd <work dir>/src/backend && <repo>/backend/.venv/bin/python -m pytest -q` (backend tests; own temp data)
+   - `cd <work dir>/src/frontend && npx tsc -b` (type-check)
+   - `ORS_BASE=http://127.0.0.1:<port> ORS_SHOTS=<work dir>/shots python3 <work dir>/src/e2e/run_through.py`
+     (browser run-through; it creates and deletes its own projects)
 3. **Explore the feature** with Python Playwright (`channel="chrome"`, headless) against your port. Write your
    scripts in your work dir. For the feature you were given:
    - walk the happy path a first-time user would take, then the paths they would take by mistake;

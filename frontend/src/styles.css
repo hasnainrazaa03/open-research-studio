@@ -761,3 +761,14 @@ ul.clean li + li { margin-top: 4px; }
 .pp-line.active { background: var(--amber-tint); color: var(--ink); }
 .pp-line mark { background: var(--amber); color: #1b1300; border-radius: 3px; padding: 0 2px; }
 .verified-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); vertical-align: -3px; }
+
+/* comparing two runs */
+.compare-with { display: inline-flex; align-items: center; gap: 8px; }
+.compare-with .select { height: 32px; width: 230px; }
+.cmp-letter { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--accent-tint); color: var(--accent-ink); font-weight: 750; font-size: 13px; }
+.cmp-diff td.cmp-old { color: var(--ink-3); }
+.cmp-diff td.cmp-new { color: var(--ink); font-weight: 600; }
+.table tr.cmp-flip td { background: var(--amber-tint); }
+.cmp-side { display: flex; flex-direction: column; }
+.cmp-pick { display: grid; gap: 4px; margin-top: auto; padding-top: 12px; }
+.cmp-pick .select { height: 32px; width: 100%; }

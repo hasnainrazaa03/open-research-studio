@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Plan, Project, Run
 from ..services import plans as plan_service
+from ..services.compare import compare_runs
 from ..services.exports import notebook, run_bundle, run_summary, script_name
 
 router = APIRouter(prefix="/api")
@@ -88,6 +89,20 @@ def list_runs(project_id: str | None = None, db: Session = Depends(get_db)) -> l
     if project_id:
         q = q.where(Run.project_id == project_id)
     return [r.to_dict(full=False) for r in db.scalars(q)]
+
+
+@router.get("/runs/compare")
+def compare(a: str, b: str, db: Session = Depends(get_db)) -> dict:
+    """Compare two runs of the same project. The earlier run is always shown as A."""
+    ra, rb = _run(db, a), _run(db, b)
+    if ra.id == rb.id:
+        raise HTTPException(400, "Choose two different runs to compare.")
+    if ra.project_id != rb.project_id or ra.kind != rb.kind:
+        raise HTTPException(400, "Only runs of the same kind from the same project can be compared.")
+    if (ra.created_at or 0) > (rb.created_at or 0):
+        ra, rb = rb, ra
+    p = db.get(Project, ra.project_id)
+    return {**compare_runs(ra, rb), "project": p.to_dict() if p else None}
 
 
 @router.get("/runs/{run_id}")

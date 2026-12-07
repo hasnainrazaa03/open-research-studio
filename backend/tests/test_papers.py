@@ -183,3 +183,24 @@ def test_comparison_records_values_checked_against_the_pdf(sample):
     cmp = compare(plan, {"values": {}}, "succeeded")
     assert cmp["n_verified"] == 2 and cmp["n_reported"] == len(plan["comparisons"])
     assert cmp["rows"][0]["verified"] is True
+
+
+def test_plan_diff_names_the_changed_decision(sample):
+    import copy
+
+    from app.services.compare import plan_diff
+
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    a = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    b = copy.deepcopy(a)
+    assert plan_diff(a, b) == []
+    for d in b["sample"]["decisions"]:
+        if d["kind"] == "log_zero":
+            d["choice"], d["rationale"] = "log1p", "changed"   # rationale is provenance, not a setting
+    b["sample"]["filters"][0]["value"] = [18, 64]
+    rows = {r["path"]: r for r in plan_diff(a, b)}
+    assert set(rows) == {"decision.zero_household_income", "sample.filters"}
+    assert rows["decision.zero_household_income"]["a"] == "Drop rows with values ≤ 0"
+    assert rows["decision.zero_household_income"]["b"] == "Use log(1 + x) and keep zeros"
+    assert "18–64" in rows["sample.filters"]["b"]

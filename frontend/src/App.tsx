@@ -10,6 +10,7 @@ import HowItWorks from "./pages/HowItWorks";
 import NewProject from "./pages/NewProject";
 import ProjectsPage from "./pages/Projects";
 import RunPage from "./pages/RunPage";
+import ComparePage from "./pages/ComparePage";
 import RunsPage from "./pages/Runs";
 import SettingsPage from "./pages/System";
 import Workspace from "./pages/Workspace";
@@ -65,6 +66,7 @@ export default function App() {
                 <Route path="/papers/:id" element={<PaperProject />} />
                 <Route path="/datasets/new" element={<NewProject kind="dataset" />} />
                 <Route path="/datasets/:id" element={<DatasetProject />} />
+                <Route path="/runs/compare" element={<ComparePage />} />
                 <Route path="/runs/:id" element={<RunPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/system" element={<Navigate to="/settings" replace />} />
