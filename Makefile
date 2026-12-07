@@ -1,10 +1,12 @@
 # Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
-.PHONY: setup setup-anthropic dev run build test e2e samples worker-image clean-data
+.PHONY: setup setup-anthropic dev run build test e2e samples worker-image worker-requirements clean-data
 
 setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
 	cd backend && uv sync
 	cd frontend && npm install
 	@test -f .env || cp .env.example .env
+	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then ./scripts/build-worker.sh; \
+	else echo "Docker is not running: skipped the worker image. Runs use the macOS sandbox (or a separate process) until you start Docker and run 'make worker-image'."; fi
 
 setup-anthropic:  ## Also install the optional Anthropic SDK
 	cd backend && uv sync --extra anthropic
@@ -28,8 +30,11 @@ test:             ## Backend tests + frontend type-check
 samples:          ## Regenerate the bundled sample paper/data (already committed)
 	cd backend && .venv/bin/python scripts/make_samples.py
 
-worker-image:     ## Build the Docker image used for container isolation (optional)
-	docker build -t ors-worker:latest worker/
+worker-image:     ## Build the Docker image runs use when Docker is running (needed to run authors' uploaded code)
+	./scripts/build-worker.sh
+
+worker-requirements: ## Re-pin worker/requirements.txt to backend/uv.lock (after changing backend dependencies)
+	cd backend && .venv/bin/python scripts/worker_requirements.py
 
 clean-data:       ## Delete ALL local projects, files and runs (./data)
 	rm -rf data

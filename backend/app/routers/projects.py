@@ -16,6 +16,7 @@ from ..models import Artifact, Plan, Project, Run, StoredFile
 from ..services.common import latest_file, submit_job
 from ..services.datasets.service import process_dataset
 from ..services.execution.sandbox import sandbox_status
+from ..services.execution.selfcheck import check_isolation
 from ..services.exports import project_bundle
 from ..services.report import build_report, report_markdown
 from ..services.llm import provider_info
@@ -30,6 +31,12 @@ def get_project(db: Session, project_id: str) -> Project:
     if p is None:
         raise HTTPException(404, {"message": "Project not found.", "hint": "It may have been deleted. Open Paper studies or Datasets to see your projects."})
     return p
+
+
+@router.post("/sandbox/check")
+def sandbox_check() -> dict:
+    """Re-check Docker and run the isolation probe in each sandbox in use (a few seconds)."""
+    return check_isolation()
 
 
 @router.get("/health")

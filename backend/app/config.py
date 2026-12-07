@@ -65,7 +65,8 @@ class Settings:
 
     # Execution sandbox: auto | docker | macos | process | demo
     sandbox: str = field(default_factory=lambda: os.environ.get("ORS_SANDBOX", "auto").lower())
-    docker_image: str = field(default_factory=lambda: os.environ.get("ORS_DOCKER_IMAGE", "ors-worker:latest"))
+    # Empty means the image built from this version's worker/ recipe (make worker-image), which the app checks for.
+    docker_image: str = field(default_factory=lambda: os.environ.get("ORS_DOCKER_IMAGE", "").strip())
     run_timeout_s: int = field(default_factory=lambda: _int("ORS_RUN_TIMEOUT_S", 180))
     run_memory_mb: int = field(default_factory=lambda: _int("ORS_RUN_MEMORY_MB", 2048))
     run_cpu_s: int = field(default_factory=lambda: _int("ORS_RUN_CPU_S", 240))

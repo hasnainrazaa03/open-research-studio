@@ -61,6 +61,34 @@ export interface SandboxInfo {
   filesystem_confined?: boolean;
   description: string;
   limits?: Record<string, number>;
+  /** Container backends: the image a run used. */
+  image?: string | null;
+  image_id?: string | null;
+}
+
+export interface DockerStatus {
+  available: boolean;
+  state: "ready" | "not_installed" | "not_running" | "image_missing" | "image_outdated";
+  reason: string;
+  image: string;
+  custom_image: boolean;
+  image_id?: string;
+  created?: string;
+  python?: string;
+}
+
+export interface IsolationCheck {
+  checked_at: string;
+  status: Health["sandbox"];
+  results: {
+    backend: string;
+    label: string;
+    used_for: ("system" | "template" | "uploaded")[];
+    ok: boolean;
+    checks: { key: string; label: string; blocked: boolean; detail: string }[];
+    limits: { memory_bytes?: string; processes?: string; cpu?: string };
+    error?: { message: string; hint?: string } | null;
+  }[];
 }
 
 export interface RunLite {
@@ -218,7 +246,8 @@ export interface Health {
   provider: ProviderInfo;
   sandbox: {
     configured: string;
-    backends: Record<string, SandboxInfo & { available: boolean }>;
+    backends: Record<string, SandboxInfo & { available: boolean; reason: string }>;
+    docker: DockerStatus;
     system: { backend: string | null; reason: string };
     template: { backend: string | null; reason: string };
     uploaded: { backend: string | null; reason: string };

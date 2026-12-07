@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -16,6 +17,7 @@ from .db import init_db
 from .routers import datasets, notes, papers, projects, runs
 from .services import plans as _plans  # noqa: F401  (registers run post-processors)
 from .services.execution.runner import recover_interrupted_runs
+from .services.execution.sandbox import cleanup_containers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -24,6 +26,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_app: FastAPI):
     init_db()
     recover_interrupted_runs()
+    # Containers left running by a previous server process (stopped mid-run) are removed in the background.
+    threading.Thread(target=cleanup_containers, name="ors-cleanup", daemon=True).start()
     if settings.seed_samples:
         from .samples.seed import seed_in_background
 

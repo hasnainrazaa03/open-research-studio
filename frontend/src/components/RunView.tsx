@@ -228,12 +228,13 @@ function Provenance({ run }: { run: Run }) {
           <h3 style={{ marginBottom: 10 }}>Execution</h3>
           <dl className="kv">
             <dt>Status</dt><dd><StatusBadge run={run} /></dd>
-            <dt>Sandbox</dt><dd>{run.sandbox?.label ?? "—"}<div className="small muted">{run.sandbox?.description}</div></dd>
+            <dt>Sandbox</dt><dd>{run.sandbox?.label ?? "—"}<div className="small muted">{run.sandbox?.description}</div>
+              {run.sandbox?.image_id && <div className="small subtle">Image id <span className="mono">{run.sandbox.image_id}</span></div>}</dd>
             <dt>Code origin</dt><dd>{run.code_origin === "template" ? "Generated from a vetted template (shown in Code)" : "Supplied with the paper (uploaded)"}</dd>
             <dt>Command</dt><dd className="mono">{run.command}</dd>
             <dt>Started</dt><dd>{fmtDate(run.started_at)}</dd>
             <dt>Duration</dt><dd>{run.duration_s ? `${run.duration_s.toFixed(1)} s` : "—"}</dd>
-            {run.sandbox?.limits && <><dt>Limits</dt><dd className="small">{run.sandbox.limits.timeout_s}s wall clock · {run.sandbox.limits.memory_mb} MB memory · {run.sandbox.limits.cpu_s}s CPU</dd></>}
+            {run.sandbox?.limits && <><dt>Limits</dt><dd className="small">{run.sandbox.limits.timeout_s}s wall clock · {run.sandbox.limits.memory_mb} MB memory · {run.sandbox.limits.cpu_s}s CPU{run.sandbox.limits.cpus ? ` · ${run.sandbox.limits.cpus} CPU · at most ${run.sandbox.limits.processes} processes` : ""}</dd></>}
           </dl>
         </div>
         <div className="card card-pad">

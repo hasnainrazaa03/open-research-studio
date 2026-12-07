@@ -16,10 +16,10 @@ Neither offering depends on the other, and nothing runs until you approve a plan
 
 ## Quick start
 
-**Requirements:** [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you), Node.js 20+ and npm. macOS or Linux. Docker is optional.
+**Requirements:** [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you), Node.js 20+ and npm. macOS or Linux. Docker is optional but recommended: with it, every run uses a disposable container, and code uploaded with papers can run.
 
 ```bash
-make setup      # backend deps (uv) + frontend deps (npm) + .env from .env.example
+make setup      # backend deps (uv) + frontend deps (npm) + .env from .env.example (+ the worker image, if Docker is running)
 make dev        # API on http://127.0.0.1:8000, web app on http://127.0.0.1:5173
 ```
 
@@ -34,7 +34,7 @@ cd backend && uv sync && .venv/bin/uvicorn app.main:app --port 8000        # ter
 cd frontend && npm install && npm run dev                                   # terminal 2
 ```
 
-Other tasks: `make test` (backend tests + frontend type-check), `make e2e` (browser run-through of both workflows on an isolated snapshot of HEAD; needs Python Playwright and Chrome), `make worker-image` (optional Docker isolation), `make samples` (regenerate sample assets), `make clean-data` (delete all local projects).
+Other tasks: `make test` (backend tests + frontend type-check), `make e2e` (browser run-through of both workflows on an isolated snapshot of HEAD; needs Python Playwright and Chrome), `make worker-image` (the Docker image runs use), `make samples` (regenerate sample assets), `make clean-data` (delete all local projects).
 
 ### Optional: a language model
 
@@ -49,9 +49,13 @@ ANTHROPIC_API_KEY=...            # stays on the server; never sent to the browse
 
 The default model is `claude-opus-5-5` (`ORS_ANTHROPIC_MODEL`), called with structured JSON outputs and the API's server-side refusal fallback enabled (`ORS_ANTHROPIC_FALLBACKS=off` to disable). If a call fails, the app falls back to the offline assistant and says so in the UI.
 
-### Optional: Docker isolation
+### Docker isolation (recommended)
 
-With Docker running, `make worker-image` builds `ors-worker:latest`; the app then uses containers automatically (`ORS_SANDBOX=auto`). This is also what enables running **code uploaded with a paper**.
+With Docker running, `make worker-image` (also run by `make setup`) builds the worker image, about a minute the first time. From then on every run — data profiling, PDF text, analyses, reproductions and **code uploaded with a paper** — uses a new, disposable container (`ORS_SANDBOX=auto`). Without Docker, runs use the macOS sandbox (or a separate process on Linux), and uploaded code is shown but not run.
+
+- The image installs exactly the library versions in `backend/uv.lock` (`worker/requirements.txt`, every package checked by hash), so a run gives the same numbers whichever sandbox ran it. After changing backend dependencies, `make worker-requirements` re-pins it.
+- The image is tagged with a hash of its recipe (`ors-worker:<hash>`). The app only uses the image built for its own version and never pulls one from a registry; after an update that changes the recipe, Settings & privacy asks you to rebuild.
+- **Settings & privacy → Check isolation** runs a small probe inside each sandbox in use and shows what code there could actually do: open network connections, write outside its run folder, see your other projects or home folder, see the app's API keys, run as root.
 
 ---
 
@@ -117,7 +121,7 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 | Analyses and reproductions (generated from vetted templates, parameters validated) | Docker → macOS sandbox → separate process; **not executed** if `ORS_SANDBOX=demo` | Column names and text are embedded only as escaped literals; formulas use sanitized identifiers. |
 | Code uploaded with a paper | **Docker only** | Without Docker the run is recorded as *not executed* (safe demo) with the reason and the code shown. |
 
-- **Docker**: `--network none`, read-only root filesystem, non-root user, all capabilities dropped, `no-new-privileges`, memory/CPU/PID limits, read-only inputs.
+- **Docker** (the default whenever it is running): a new container per run with `--network none`; read-only root filesystem; the run's inputs and code mounted read-only and only its outputs folder writable; `/tmp` in memory and not executable; the server's own non-root user; all capabilities dropped and `no-new-privileges`; 1 CPU, memory equal to the run limit with no swap, at most 128 processes, CPU-time, file-size and wall-clock limits (the time limit is enforced inside the container, so what a stopped run printed is kept). The image is only ever the locally built one (`--pull never`). Containers carry a label for this installation, and any left behind by a server that stopped mid-run are removed when it starts again.
 - **macOS sandbox** (`sandbox-exec`, used when Docker is unavailable): network denied, launching other programs denied, writes confined to the run folder, the home folder / other projects / the repository unreadable; CPU, memory (RSS watchdog) and wall-clock limits.
 - **Separate process** (Linux without Docker): CPU/memory/time limits, no secrets in the environment, network blocked only if `unshare` is available; labeled "reduced isolation" and used only for template-generated code.
 - Runs receive a minimal environment (no API keys); logs are scrubbed for key patterns.
@@ -137,7 +141,7 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 | Table detection and reported-value extraction | **Real, best-effort** — works for text-based tables with one row per line; values should be checked in the plan |
 | Reproduction of regression and descriptive tables, comparison and verdicts | **Real** — executed in the sandbox and compared numerically |
 | Figures | Recomputed for real; **comparison needs values you enter** (figures print no numbers) |
-| Running authors' uploaded code | **Docker only.** The Docker backend is implemented but **was not exercised here** (the Docker daemon was not running); without Docker it is a clearly labeled *not executed* demo |
+| Running authors' uploaded code | **Real, Docker only.** Verified on 2026-12-07 (Docker 29.4, Apple silicon): the sample paper's script ran in the container and its printed output was recorded with the run, and `tests/test_docker_sandbox.py` checks the isolation and every limit against a real container. Its output is not parsed, so the verdict is *could not be checked*. Without Docker it is a clearly labeled *not executed* demo |
 | Dataset profiling, question assessment, all seven analysis methods, interpretation | **Real** |
 | Sample projects | Real runs on **simulated data and a fictional paper**, labeled as samples everywhere; not research findings |
 
@@ -158,7 +162,10 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
   any run takes more than 70% of the time limit. Measured on an Apple-silicon laptop (macOS sandbox): a
   1,000,000-row Parquet file profiles in 12 s and every method finishes in 2–43 s; a 300-column file profiles in 6 s
   and prediction with all 299 features takes 54 s; a 20,000-row file with ten 8-level categorical columns takes 98 s,
-  the slowest run (55% of the limit). Prediction measures its own cost: a 10-tree forest is fitted on the training
+  the slowest run (55% of the limit). In Docker (the default when it is running) the same check passes with
+  the slowest run at 62 s (34% of the limit): the 1,000,000-row file profiles in 14 s, every method on it
+  finishes in 4–44 s, and the 299-feature prediction uses 25 trees and 2 folds to stay within its budget.
+  Prediction measures its own cost: a 10-tree forest is fitted on the training
   rows first, and the number of trees and cross-validation folds is chosen to fit half the time limit, so a slower
   machine uses fewer trees rather than timing out. Very large files are sampled to 30,000 rows (random forest; by
   class, keeping rare classes whole) or 300,000 (linear). Every reduction (rows, trees, folds, importance rows and
@@ -185,6 +192,7 @@ backend/
                         variants, exports) · notes
     services/
       execution/        sandbox.py (backends + policy) · runner.py (run lifecycle) · codegen.py (safe codegen helpers)
+                        · selfcheck.py (the isolation check in Settings & privacy)
       papers/           document · walkthrough · supplements · glossary · assistant · guide · reproduction · service
       datasets/         methods · questions · codegen · interpret · overrides (column-type corrections) · service
       compare.py        run-vs-run diff of plan settings and values
@@ -192,10 +200,10 @@ backend/
       report.py         project report (sections → printable page and Markdown)
       llm/              base (interface) · anthropic_provider · selection
       plans.py, exports.py, common.py
-    worker_scripts/     sandboxed profiling and PDF extraction scripts
+    worker_scripts/     sandboxed profiling, PDF extraction and isolation-probe scripts
     samples/            seed.py + assets (fictional paper, simulated data, codebook, script)
-  scripts/make_samples.py
-  tests/                safety · papers · datasets · API end to end
+  scripts/make_samples.py · worker_requirements.py (pins the worker image to uv.lock)
+  tests/                safety · docker sandbox · papers · tables · datasets · API end to end
 frontend/src/
   context.tsx           shared workspace summary, breadcrumbs, local display name, route helpers
   pages/                Home · Projects (paper studies / datasets) · Runs · Workspace · HowItWorks · System (settings)
@@ -205,14 +213,15 @@ frontend/src/
                         · ProjectRow · RunsTable
                         · Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
   styles.css            design tokens and components (DM Sans + Manrope, bundled locally via @fontsource)
-worker/Dockerfile       container image for isolated runs
+worker/                 Dockerfile + requirements.txt (pinned from backend/uv.lock) for the container image runs use
+scripts/build-worker.sh builds it as ors-worker:<hash of the recipe> (make worker-image)
 e2e/run_through.py      browser run-through of both workflows (scripts/e2e.sh serves an isolated snapshot)
 .claude/agents/         app-tester.md: brief for the independent tester used in the build → test → fix loop
 ```
 
 ## Testing
 
-`make test` runs 57 backend tests (table layouts from real journal PDFs, run comparison and variant families, decision sensitivity, notes, reports, data versions, column-type corrections and pinning, guide decisions carried into plans, upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
+`make test` runs 76 backend tests (the Docker sandbox against a real container — network, filesystem, secrets, memory/time/process/file-size limits, library versions, cleanup and fallback — skipped when Docker is not running; table layouts from real journal PDFs, run comparison and variant families, decision sensitivity, notes, reports, data versions, column-type corrections and pinning, guide decisions carried into plans, upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
 
 **Real papers.** `e2e/real_papers.json` lists open-access papers (PLOS ONE, Frontiers, MDPI, a scanned Census report) with what must be extracted from each: titles, table layouts, columns, and specific rows such as a sparse regression row whose values sit in columns 5 and 6. The PDFs are not stored in the repository; download them from their DOIs into a folder as `<key>.pdf` and run `ORS_BASE=http://127.0.0.1:8765 python3 scripts/real_papers_check.py <folder>` against an isolated server. It uploads each paper, checks it, and deletes the project again.
 

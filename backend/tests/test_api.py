@@ -97,6 +97,12 @@ def test_paper_flow(client, assets):
     if not BACKENDS["docker"].available():
         assert r2["status"] == "not_executed" and r2["mode"] == "demo"
         assert r2["comparison"]["verdict"] == "could_not_check"
+    else:  # the authors' script runs in a container and its printed output is kept as the run's log
+        assert r2["status"] == "succeeded", (r2["error"], r2["logs"])
+        assert r2["sandbox"]["name"] == "docker" and r2["sandbox"]["image_id"]
+        assert "(1) broadband" in r2["logs"] and "(2) broadband" in r2["logs"]
+        assert r2["environment"]["packages"]["pandas"] and "container" in r2["environment"]["platform"]
+        assert r2["comparison"]["verdict"] == "could_not_check"
 
     g = client.get(f"/api/papers/{p['id']}/guide/export")
     assert g.status_code == 200 and "Replication guide" in g.text

@@ -83,7 +83,7 @@ def test_macos_sandbox_blocks_network_writes_and_exec():
         "except Exception as e:\n    out['exec'] = type(e).__name__\n"
         "json.dump(out, open('outputs/r.json', 'w'))\n"
     )
-    sel, res = execute(job, "template")
+    sel, res = execute(job, "template", backend=BACKENDS["macos"])
     assert sel.backend.name == "macos", res
     out = json.loads((job / "outputs" / "r.json").read_text())
     assert out == {"net": "PermissionError", "read": "PermissionError", "write": "PermissionError",

@@ -5,7 +5,8 @@ process (or container) with time, CPU and memory limits, and without network acc
 where the platform allows it. Code never runs inside the API server process.
 
 Backends, strongest first:
-  docker   container: --network none, read-only rootfs, non-root, cgroup memory/CPU/pids limits
+  docker   container: --network none, read-only rootfs, non-root, cgroup memory/CPU/pids limits. The default
+           whenever Docker is running and the worker image for this version is built (make worker-image).
   macos    sandbox-exec profile: network denied, process exec denied, writes confined to the job
            folder, reads of other projects / home directory denied; CPU + memory + wall-clock limits
   process  plain subprocess with rlimits. Network is NOT blocked. Used only for code that this
@@ -20,6 +21,7 @@ Code-origin policy (see ``select_backend``):
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import signal
@@ -27,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -54,6 +57,7 @@ class ExecResult:
     duration_s: float
     timed_out: bool = False
     killed_reason: str = ""
+    setup_error: str = ""  # the sandbox itself could not start the run (nothing of the run's code executed)
 
 
 @dataclass
@@ -65,6 +69,8 @@ class BackendInfo:
     filesystem_confined: bool
     description: str
     limits: dict = field(default_factory=dict)
+    image: str | None = None  # container backends: the image name and id, recorded with every run
+    image_id: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -272,33 +278,107 @@ class ProcessBackend(Backend):
         return _run_local(cmd, job_dir, limits, use_rlimit_as=sys.platform.startswith("linux"))
 
 
+WORKER_DIR = REPO_ROOT / "worker"
+OWNER_LABEL = "org.openresearchstudio.owner"
+SESSION_LABEL = "org.openresearchstudio.session"
+SESSION_ID = uuid.uuid4().hex[:12]  # this server process; cleanup removes only containers of earlier processes
+PIDS_LIMIT = 128
+# Allowance on top of the run's time limit for the container to start and stop. The limit itself is enforced
+# exactly inside the container (coreutils `timeout`); the host only steps in if Docker stops responding.
+CONTAINER_GRACE_S = 30
+
+
+def expected_worker_image() -> str:
+    """The image built from this version's worker recipe. scripts/build-worker.sh computes the same tag
+    (SHA-256 over worker/Dockerfile followed by worker/requirements.txt, first 12 hex digits)."""
+    digest = hashlib.sha256((WORKER_DIR / "Dockerfile").read_bytes() + (WORKER_DIR / "requirements.txt").read_bytes())
+    return f"ors-worker:{digest.hexdigest()[:12]}"
+
+
+def _docker_cli() -> str | None:
+    found = shutil.which("docker")
+    if found:
+        return found
+    # A server started outside a login shell may not have Docker Desktop's folder on its PATH.
+    for cand in ("/usr/local/bin/docker", "/opt/homebrew/bin/docker",
+                 "/Applications/Docker.app/Contents/Resources/bin/docker"):
+        if os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _quiet(cmd: list[str], timeout: float = 10) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)  # noqa: S603 - fixed argv
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
+def _owner_id() -> str:
+    """Labels this installation's containers (by its data folder), so cleanup never touches another app's."""
+    return hashlib.sha256(str(settings.data_dir.resolve()).encode()).hexdigest()[:12]
+
+
 class DockerBackend(Backend):
     name = "docker"
-    _cache: tuple[float, bool] | None = None
+    _cache: tuple[float, dict] | None = None
+
+    @staticmethod
+    def image() -> str:
+        return settings.docker_image or expected_worker_image()
+
+    def status(self, refresh: bool = False) -> dict:
+        """Whether runs can use Docker now, and if not, why and what to do. Cached for 30 seconds."""
+        now = time.monotonic()
+        if not refresh and DockerBackend._cache and now - DockerBackend._cache[0] < 30:
+            return DockerBackend._cache[1]
+        st = self._check()
+        DockerBackend._cache = (time.monotonic(), st)
+        return st
+
+    def _check(self) -> dict:
+        image = self.image()
+        base = {"available": False, "image": image, "custom_image": bool(settings.docker_image)}
+        docker = _docker_cli()
+        if not docker:
+            return base | {"state": "not_installed", "reason": "Docker is not installed. Install Docker Desktop (or "
+                           "Docker Engine) to run code in disposable containers."}
+        fmt = "{{.Id}}|{{.Created}}|{{range .Config.Env}}{{.}};{{end}}"
+        r = _quiet([docker, "image", "inspect", "--format", fmt, image], timeout=10)
+        if r is not None and r.returncode == 0:
+            image_id, created, env = (r.stdout.strip().split("|") + ["", ""])[:3]
+            py = next((e.split("=", 1)[1] for e in env.split(";") if e.startswith("PYTHON_VERSION=")), "")
+            return base | {"available": True, "state": "ready", "reason": "", "image_id": image_id[:19],
+                           "created": created[:19], "python": py}
+        info = _quiet([docker, "info", "--format", "{{.ServerVersion}}"], timeout=10)
+        if info is None or info.returncode != 0 or not info.stdout.strip():
+            return base | {"state": "not_running", "reason": "Docker is installed but not running. Start Docker "
+                           "Desktop; the app notices within 30 seconds, or press Check again."}
+        if settings.docker_image:
+            return base | {"state": "image_missing", "reason": f"Docker is running, but the image {image} (set by "
+                           "ORS_DOCKER_IMAGE) does not exist. Build it, or remove ORS_DOCKER_IMAGE from .env to use "
+                           "the standard worker image (make worker-image)."}
+        older = _quiet([docker, "image", "ls", "-q", "ors-worker"], timeout=10)
+        if older is not None and older.stdout.strip():
+            return base | {"state": "image_outdated", "reason": "Docker is running, but the worker image was built "
+                           "for an earlier version of the app. Run make worker-image in the project folder to "
+                           "rebuild it (about a minute)."}
+        return base | {"state": "image_missing", "reason": "Docker is running, but the worker image has not been "
+                       "built yet. Run make worker-image in the project folder (about a minute the first time)."}
 
     def available(self) -> bool:
-        now = time.monotonic()
-        if DockerBackend._cache and now - DockerBackend._cache[0] < 30:
-            return DockerBackend._cache[1]
-        ok = False
-        docker = shutil.which("docker")
-        if docker:
-            try:
-                r = subprocess.run([docker, "image", "inspect", settings.docker_image],
-                                   capture_output=True, timeout=5)
-                ok = r.returncode == 0
-            except (subprocess.SubprocessError, OSError):
-                ok = False
-        DockerBackend._cache = (now, ok)
-        return ok
+        return bool(self.status()["available"])
 
     def info(self, limits: Limits) -> BackendInfo:
+        st = self.status()
         return BackendInfo(
             name=self.name, label="Docker container", isolation="container", network_blocked=True,
             filesystem_confined=True,
-            description=f"Disposable container from image {settings.docker_image}: no network, read-only "
-                        "root filesystem, non-root user, all capabilities dropped, memory/CPU/process limits.",
-            limits=asdict(limits),
+            description=f"Disposable container from image {st['image']}: no network, read-only root filesystem, "
+                        "non-root user, all capabilities dropped, memory/CPU/process limits. Only the run's outputs "
+                        "folder is writable; its inputs and code are read-only.",
+            limits=asdict(limits) | {"cpus": 1, "processes": PIDS_LIMIT},
+            image=st["image"], image_id=st.get("image_id") or None,
         )
 
     @staticmethod
@@ -307,35 +387,115 @@ class DockerBackend(Backend):
         uid, gid = (os.getuid(), os.getgid()) if hasattr(os, "getuid") else (1000, 1000)
         return f"{uid}:{gid}" if uid != 0 else "65534:65534"
 
-    def run(self, job_dir: Path, argv: list[str], limits: Limits) -> ExecResult:
-        docker = shutil.which("docker") or "docker"
-        name = f"ors-{job_dir.name}"
+    def command(self, job_dir: Path, argv: list[str], limits: Limits, name: str) -> list[str]:
         job = job_dir.resolve()
-        cmd = [
-            docker, "run", "--rm", "--name", name,
-            "--network", "none",
+        if ":" in str(job):
+            raise ValueError("The data folder's path contains ':', which Docker cannot mount. Set ORS_DATA_DIR to a "
+                             "path without ':'.")
+        fsize = limits.max_file_mb * 1024 * 1024
+        env = {"HOME": "/tmp", "TMPDIR": "/tmp", "MPLCONFIGDIR": "/tmp", "MPLBACKEND": "Agg", "OMP_NUM_THREADS": "1",
+               "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"}
+        return [
+            # --pull never: only ever run the image built on this machine, never one fetched from a registry.
+            _docker_cli() or "docker", "run", "--pull", "never", "--init", "--name", name,
+            "--label", f"{OWNER_LABEL}={_owner_id()}",
+            "--label", f"{SESSION_LABEL}={SESSION_ID}", "--network", "none", "--hostname", "sandbox",
             "--memory", f"{limits.memory_mb}m", "--memory-swap", f"{limits.memory_mb}m",
-            "--cpus", "1", "--pids-limit", "128",
-            "--read-only", "--tmpfs", "/tmp:rw,size=256m",
+            "--cpus", "1", "--pids-limit", str(PIDS_LIMIT),
+            "--ulimit", f"cpu={limits.cpu_s}:{limits.cpu_s + 5}", "--ulimit", f"fsize={fsize}:{fsize}",
+            "--ulimit", "core=0:0",
+            "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m",
             "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
             "--user", self._user(),
-            "-e", "HOME=/tmp", "-e", "MPLCONFIGDIR=/tmp", "-e", "PYTHONHASHSEED=0", "-e", "PYTHONUNBUFFERED=1", "-e", "OMP_NUM_THREADS=1",
-            "-v", f"{job}/inputs:/job/inputs:ro",
-            "-v", f"{job}/code:/job/code:ro",
+            *[x for k, v in env.items() for x in ("-e", f"{k}={v}")],
+            "-v", f"{job}/inputs:/job/inputs:ro", "-v", f"{job}/code:/job/code:ro",
             "-v", f"{job}/outputs:/job/outputs:rw",
-            "-w", "/job",
-            settings.docker_image, "python", "-I", "-u", *argv,
+            "-w", "/job", self.image(),
+            # The time limit, enforced inside the container: SIGTERM at the limit, SIGKILL 5 s later; exit code 124.
+            "timeout", "-k", "5", str(limits.timeout_s), "python", "-I", "-u", "-B", *argv,
         ]
+
+    def run(self, job_dir: Path, argv: list[str], limits: Limits) -> ExecResult:
+        docker = _docker_cli() or "docker"
+        name = f"ors-{job_dir.name}"
+        try:
+            cmd = self.command(job_dir, argv, limits, name)
+        except ValueError as exc:
+            return ExecResult(None, "", "", 0.0, setup_error=str(exc))
+        out_path, err_path = job_dir / ".stdout", job_dir / ".stderr"
+        killed = ""
         start = time.monotonic()
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=limits.timeout_s + 15)  # noqa: S603
-            return ExecResult(r.returncode, _truncate(r.stdout.decode(errors="replace")),
-                              _truncate(r.stderr.decode(errors="replace")), round(time.monotonic() - start, 3),
-                              killed_reason="memory limit exceeded (container OOM)" if r.returncode == 137 else "")
-        except subprocess.TimeoutExpired:
-            subprocess.run([docker, "kill", name], capture_output=True)
-            return ExecResult(None, "", "", round(time.monotonic() - start, 3), timed_out=True,
-                              killed_reason=f"time limit of {limits.timeout_s} s exceeded")
+            with out_path.open("wb") as out_f, err_path.open("wb") as err_f:
+                # Output goes straight to files, so what a run printed is kept even when it is stopped.
+                try:
+                    proc = subprocess.Popen(cmd, stdout=out_f, stderr=err_f,  # noqa: S603 - argv built here
+                                            stdin=subprocess.DEVNULL, close_fds=True)
+                except OSError as exc:  # the docker program itself is gone
+                    DockerBackend._cache = None
+                    return ExecResult(None, "", "", 0.0, setup_error=f"The container could not be started: {exc}")
+                try:
+                    proc.wait(timeout=limits.timeout_s + CONTAINER_GRACE_S)
+                except subprocess.TimeoutExpired:  # Docker itself stopped responding: stop the container
+                    killed = f"time limit of {limits.timeout_s} s exceeded"
+                    _quiet([docker, "kill", name], timeout=15)
+                    try:
+                        proc.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+            state = _quiet([docker, "inspect", "--format", "{{.State.OOMKilled}}", name], timeout=10)
+            oom = state is not None and state.stdout.strip() == "true"
+        finally:
+            _quiet([docker, "rm", "-f", name], timeout=15)
+        duration = round(time.monotonic() - start, 3)
+        stdout = out_path.read_text(errors="replace")
+        stderr = err_path.read_text(errors="replace")
+        out_path.unlink(missing_ok=True)
+        err_path.unlink(missing_ok=True)
+        code = proc.returncode
+        setup_error = ""
+        if not killed:
+            if oom:
+                killed = f"memory limit of {limits.memory_mb} MB exceeded"
+            elif code == 124:
+                killed = f"time limit of {limits.timeout_s} s exceeded"
+            elif code == 128 + signal.SIGXCPU:
+                killed = f"CPU time limit of {limits.cpu_s} s exceeded"
+            elif code == 128 + signal.SIGXFSZ:
+                killed = f"output file size limit of {limits.max_file_mb} MB exceeded"
+            elif code in (125, 126, 127) and ("docker:" in stderr or "daemon" in stderr.lower()
+                                              or stderr.lstrip().startswith("timeout:")):
+                # 125: Docker could not start the container (daemon gone, image removed, mount refused).
+                DockerBackend._cache = None
+                detail = scrub_docker(stderr)
+                setup_error = "The container could not be started" + (f": {detail}" if detail else ".")
+        return ExecResult(
+            exit_code=code, stdout=_truncate(stdout), stderr=_truncate(stderr), duration_s=duration,
+            timed_out="time limit" in killed, killed_reason=killed, setup_error=setup_error,
+        )
+
+
+def scrub_docker(stderr: str) -> str:
+    """Docker's own error line, without the CLI's prefix."""
+    lines = [ln.strip() for ln in stderr.strip().splitlines() if ln.strip()]
+    line = next((ln for ln in lines if "Error" in ln or "error" in ln), lines[-1] if lines else "")
+    return line.replace("docker: ", "").replace("Error response from daemon: ", "")[:300]
+
+
+def cleanup_containers() -> int:
+    """Remove containers this installation left behind (for example when the server stopped mid-run). Containers of
+    other installations, such as a test server with its own data folder, carry another label and are left alone."""
+    docker = _docker_cli()
+    if not docker:
+        return 0
+    r = _quiet([docker, "ps", "-a", "--filter", f"label={OWNER_LABEL}={_owner_id()}",
+                "--format", "{{.ID}} {{.Label \"" + SESSION_LABEL + "\"}}"], timeout=10)
+    rows = [ln.split() for ln in r.stdout.splitlines()] if r is not None and r.returncode == 0 else []
+    ids = [row[0] for row in rows if row and (len(row) < 2 or row[1] != SESSION_ID)]
+    if ids:
+        _quiet([docker, "rm", "-f", *ids], timeout=30)
+    return len(ids)
 
 
 BACKENDS: dict[str, Backend] = {
@@ -359,36 +519,41 @@ def select_backend(code_origin: str) -> Selection:
     if code_origin == "uploaded":
         if mode in {"auto", "docker"} and docker.available():
             return Selection(docker, "Uploaded code runs only in a disposable Docker container.")
-        return Selection(None, "Code supplied with the paper is only executed inside a Docker container, and "
-                               "Docker is not available here. Start Docker and build the worker image "
-                               "(see README) to enable this. Nothing was executed.")
+        if mode not in {"auto", "docker"}:
+            why = f"ORS_SANDBOX is set to '{mode}', so Docker is not used. Set ORS_SANDBOX=auto in .env to allow it."
+        else:
+            why = docker.status()["reason"]
+        return Selection(None, "Code supplied with the paper is only executed inside a Docker container. "
+                               f"{why} Nothing was executed.")
 
     if code_origin == "template" and mode == "demo":
         return Selection(None, "Execution is disabled (ORS_SANDBOX=demo). The plan and generated code are "
                                "shown, but nothing was executed.")
 
-    order = {
-        "docker": ["docker"],
-        "macos": ["macos"],
-        "process": ["process"],
-    }.get(mode, ["docker", "macos", "process"])
+    strongest_first = ["docker", "macos", "process"]
+    order = {"docker": ["docker"], "macos": ["macos"], "process": ["process"]}.get(mode, strongest_first)
     if mode == "demo":  # system scripts (profiling, PDF text extraction) still need to run
-        order = ["docker", "macos", "process"]
+        order = strongest_first
     for name in order:
         b = BACKENDS[name]
         if b.available():
             return Selection(b, "")
-    if code_origin == "system":
-        return Selection(BACKENDS["process"], "Fell back to a separate process.")
+    if code_origin == "system":  # the app's own fixed scripts: use the strongest option there is
+        b = next(BACKENDS[n] for n in strongest_first if BACKENDS[n].available())
+        return Selection(b, f"The configured sandbox '{mode}' is not available, so the app's own scripts use the "
+                            f"{b.info(Limits()).label}.")
     return Selection(None, f"The configured sandbox '{mode}' is not available on this machine. Nothing was "
                            "executed. Set ORS_SANDBOX=auto to use the best available option.")
 
 
-def sandbox_status() -> dict:
+def sandbox_status(refresh: bool = False) -> dict:
     limits = Limits()
-    out = {"configured": settings.sandbox, "backends": {}}
+    docker = BACKENDS["docker"].status(refresh=refresh)
+    out = {"configured": settings.sandbox, "backends": {}, "docker": docker}
+    unavailable = {"docker": docker["reason"], "macos": "Only available on macOS.", "process": ""}
     for name, b in BACKENDS.items():
-        out["backends"][name] = {"available": b.available(), **b.info(limits).to_dict()}
+        ok = b.available()
+        out["backends"][name] = {"available": ok, "reason": "" if ok else unavailable[name], **b.info(limits).to_dict()}
     for origin in ("system", "template", "uploaded"):
         sel = select_backend(origin)
         out[origin] = {"backend": sel.backend.name if sel.backend else None, "reason": sel.reason}

@@ -1,9 +1,99 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Icon } from "../components/Icon";
-import { Callout, Loading } from "../components/ui";
+import { api } from "../api";
+import { Callout, ErrorBox, Loading } from "../components/ui";
 import { initials, setDisplayName, useAppName, useDisplayName } from "../context";
-import { useDocumentTitle, useHealth } from "../hooks";
+import { useAsyncAction, useDocumentTitle, useHealth } from "../hooks";
+import type { Health, IsolationCheck } from "../types";
+
+const USED_FOR = { system: "profiling and PDF text", template: "analyses and reproductions", uploaded: "authors' code" };
+
+/** Show "make worker-image" (and similar commands) in a reason as code. */
+function withCommands(text: string) {
+  return text.split(/(make worker-image|ORS_DOCKER_IMAGE|ORS_SANDBOX=auto)/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
+}
+
+function limitsText(l: IsolationCheck["results"][number]["limits"]) {
+  const parts: string[] = [];
+  if (l.memory_bytes && l.memory_bytes !== "max") parts.push(`${Math.round(Number(l.memory_bytes) / 2 ** 20).toLocaleString()} MB memory`);
+  if (l.processes && l.processes !== "max") parts.push(`at most ${l.processes} processes`);
+  if (l.cpu && !l.cpu.startsWith("max")) { const [q, per] = l.cpu.split(" ").map(Number); if (q && per) parts.push(`${+(q / per).toFixed(2)} CPU`); }
+  return parts.length ? `Limits seen from inside: ${parts.join(" · ")}.` : "Time, CPU and memory limits are enforced by the app from outside the sandbox.";
+}
+
+function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
+  const [sb, setSb] = useState(initial);
+  const [check, setCheck] = useState<IsolationCheck>();
+  const { busy, error, run } = useAsyncAction();
+  useEffect(() => setSb(initial), [initial]);
+  const label = (n: string | null) => (n ? sb.backends[n]?.label : "Not executed");
+  const docker = sb.docker;
+  const active = sb.template.backend ?? sb.system.backend;
+  const strength = active === "docker" ? { tone: "ok", text: "Strongest isolation" } : active === "macos" ? { tone: "ok", text: "Isolated" }
+    : { tone: "warn", text: "Reduced isolation" };
+  const runCheck = () => run(async () => {
+    const r = await api.post<IsolationCheck>("/api/sandbox/check");
+    setSb(r.status);
+    setCheck(r);
+  });
+  return (
+    <section className="card card-pad stack" aria-labelledby="exec-title">
+      <div className="row wrap"><Icon name="shield" /><h3 id="exec-title">Code execution</h3>
+        <button className="btn sm" style={{ marginLeft: "auto" }} onClick={runCheck} disabled={busy} aria-describedby="check-help">
+          <Icon name="refresh" size={14} />{busy ? "Checking…" : check ? "Check again" : "Check isolation"}</button></div>
+      <p className="muted" style={{ margin: 0 }}>
+        Runs now execute in the <strong>{label(active ?? null)}</strong>{" "}
+        <span className={`badge ${strength.tone}`}>{strength.text}</span>
+        {sb.uploaded.backend ? <> Code uploaded with a paper can run too.</> : <> Code uploaded with a paper is not run.</>}
+      </p>
+      {!docker.available && (
+        <Callout tone={active === "process" ? "warn" : "info"} title={docker.state === "not_installed" ? "Docker is not installed" : "Docker isolation is off"}>
+          {withCommands(docker.reason)} Until then, analyses use the {label(sb.template.backend)}, and code uploaded with papers is shown but not run.
+        </Callout>
+      )}
+      <div className="table-wrap" style={{ boxShadow: "none" }}><table className="table" aria-label="Where each kind of code runs">
+        <thead><tr><th>Code</th><th>Runs in</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>Data profiling & PDF text extraction</td><td className="nowrap">{label(sb.system.backend)}</td><td className="small muted">{sb.system.reason || "Parsing of untrusted files never happens inside the web server."}</td></tr>
+          <tr><td>Analyses & reproductions (generated from templates)</td><td className="nowrap">{label(sb.template.backend)}</td><td className="small muted">{sb.template.reason || "Code you approved, generated from vetted templates."}</td></tr>
+          <tr><td>Code uploaded with a paper</td><td className="nowrap">{label(sb.uploaded.backend)}</td><td className="small muted">{withCommands(sb.uploaded.reason)}</td></tr>
+        </tbody>
+      </table></div>
+      <div className="stack tight">
+        {Object.values(sb.backends).map((b) => (
+          <div key={b.name} className="row top" style={{ gap: 12 }}>
+            <span className={`badge ${b.available ? "ok" : ""}`} style={{ minWidth: 96, justifyContent: "center" }}>{b.available ? "Available" : "Unavailable"}</span>
+            <div><strong>{b.label}</strong><div className="small muted">{b.description}</div>
+              {b.name === "docker" && docker.available && <div className="small subtle">Image <span className="mono">{docker.image}</span>{docker.python ? ` · Python ${docker.python}` : ""}{docker.created ? ` · built ${docker.created.slice(0, 10)}` : ""}{docker.custom_image ? " · set by ORS_DOCKER_IMAGE (library versions not checked)" : " · same library versions as the app"}</div>}
+              {!b.available && b.reason && <div className="small subtle">{withCommands(b.reason)}</div>}</div>
+          </div>
+        ))}
+      </div>
+      <p id="check-help" className="small subtle" style={{ margin: 0 }}>
+        <strong>Check isolation</strong> runs a small test inside each sandbox in use and reports what code there could actually do. It changes nothing; its network test only tries a reserved address that no real server uses.
+      </p>
+      <div role="status" aria-live="polite" className="sr-only">{busy ? "Checking isolation…" : check ? `Isolation checked: ${check.results.every((r) => r.ok && r.checks.every((c) => c.blocked)) ? "everything was blocked" : "some things were not blocked"}.` : ""}</div>
+      {error && <ErrorBox error={error} title="The check could not run" />}
+      {check && check.results.map((r) => (
+        <div key={r.backend} className="stack tight">
+          <div><h4 style={{ margin: 0 }}>Inside the {r.label}</h4>
+            <span className="small muted">Used for {r.used_for.map((u) => USED_FOR[u]).join(", ")}. Checked at {new Date(check.checked_at).toLocaleTimeString()}.</span></div>
+          {r.ok ? <>
+            <div className="table-wrap" style={{ boxShadow: "none" }}><table className="table" aria-label={`What code inside the ${r.label} could do`}>
+              <thead><tr><th>Could code running here…</th><th>Result</th></tr></thead>
+              <tbody>{r.checks.map((c) => (
+                <tr key={c.key}><td>{c.label}<div className="small muted">{c.detail.charAt(0).toUpperCase() + c.detail.slice(1)}.</div></td>
+                  <td className="nowrap" style={{ verticalAlign: "top" }}><span className={`badge ${c.blocked ? "ok" : "warn"}`}><Icon name={c.blocked ? "check" : "alert"} size={12} />{c.blocked ? "No" : "Yes"}</span></td></tr>
+              ))}</tbody>
+            </table></div>
+            <span className="small subtle">{limitsText(r.limits)}</span>
+          </> : <Callout tone="bad" title="The test did not run">{r.error?.message} {r.error?.hint}</Callout>}
+        </div>
+      ))}
+    </section>
+  );
+}
 
 function ProfileCard() {
   const name = useDisplayName();
@@ -40,8 +130,6 @@ export default function SettingsPage() {
   useDocumentTitle("Settings & privacy", useAppName());
   const h = useHealth();
   if (!h) return <div className="page"><Loading /></div>;
-  const sb = h.sandbox;
-  const label = (n: string | null) => (n ? sb.backends[n]?.label : "Not executed");
   return (
     <div className="page page-narrow">
       <div className="page-head">
@@ -67,25 +155,7 @@ export default function SettingsPage() {
           {h.provider.note && <Callout tone={h.provider.ready ? "neutral" : "warn"}>{h.provider.note}</Callout>}
           <p className="small subtle" style={{ margin: 0 }}>Model output never decides what code runs: executed code always comes from reviewed templates, and every quote a model cites is checked against the PDF text.</p>
         </section>
-        <section className="card card-pad stack">
-          <div className="row"><Icon name="shield" /><h3>Code execution</h3></div>
-          <div className="table-wrap" style={{ boxShadow: "none" }}><table className="table">
-            <thead><tr><th>Code</th><th>Runs in</th><th>Why</th></tr></thead>
-            <tbody>
-              <tr><td>Data profiling & PDF text extraction</td><td className="nowrap">{label(sb.system.backend)}</td><td className="small muted">Parsing of untrusted files never happens inside the web server.</td></tr>
-              <tr><td>Analyses & reproductions (generated from templates)</td><td className="nowrap">{label(sb.template.backend)}</td><td className="small muted">{sb.template.reason || "Code you approved, generated from vetted templates."}</td></tr>
-              <tr><td>Code uploaded with a paper</td><td className="nowrap">{label(sb.uploaded.backend)}</td><td className="small muted">{sb.uploaded.reason}</td></tr>
-            </tbody>
-          </table></div>
-          <div className="stack tight">
-            {Object.values(sb.backends).map((b) => (
-              <div key={b.name} className="row top" style={{ gap: 12 }}>
-                <span className={`badge ${b.available ? "ok" : ""}`} style={{ minWidth: 96, justifyContent: "center" }}>{b.available ? "Available" : "Unavailable"}</span>
-                <div><strong>{b.label}</strong><div className="small muted">{b.description}</div></div>
-              </div>
-            ))}
-          </div>
-        </section>
+        <CodeExecution initial={h.sandbox} />
       </div>
     </div>
   );
