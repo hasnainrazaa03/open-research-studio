@@ -154,6 +154,11 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 - **Raw-data view** shows the first 100 rows and a reproducible random sample of 100 (paging through the full file is not offered).
 - **Excel:** only the first sheet is read (noted in the profile). Legacy `.xls` is not supported.
 - Limits (configurable): 50 MB per file, 1,000,000 rows, 300 columns, 80 PDF pages, 180 s / 2 GB per run.
+  `scripts/large_file_check.py` profiles and analyses files at these limits against an isolated server. Measured on
+  an Apple-silicon laptop (macOS sandbox): a 1,000,000-row Parquet file profiles in 11 s and every method finishes in
+  2–40 s; a 300-column file profiles in 4 s and prediction takes 94 s. To stay inside the time limit, prediction on
+  very large or wide data trains on a seeded sample of 30,000 rows (random forest) or 300,000 (linear), with fewer
+  trees and folds; every such reduction is stated in the results.
 
 ## Limitations and next steps
 
