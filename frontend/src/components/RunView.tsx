@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Run, RunLite, Verdict } from "../types";
 import { Chart } from "./charts/Charts";
@@ -205,7 +205,7 @@ function NextActions({ run }: { run: Run }) {
     actions = [{ to: `/papers/${p.id}?tab=reproduce`, label: "Reproduce another result", icon: "target" }];
   } else if (run.verdict === "partial" || run.verdict === "not_matched") {
     title = "Find what explains the difference";
-    detail = "Read the likely causes above, then change a researcher decision, a filter or the model terms and run the plan again.";
+    detail = "Read the likely causes above. Run the plan's other decision options to see which choice explains it, or change a filter or the model terms and run the plan again.";
     actions = [{ to: planLink, label: "Change a decision and rerun", icon: "edit" }, { to: `/papers/${p.id}?tab=reproduce`, label: "Reproduce another result", icon: "target" }];
   } else {
     title = "Add the paper's values to check this result";
@@ -274,7 +274,7 @@ function Provenance({ run }: { run: Run }) {
   );
 }
 
-export function RunView({ run, compact = false }: { run: Run; compact?: boolean }) {
+export function RunView({ run, compact = false, extra }: { run: Run; compact?: boolean; extra?: ReactNode }) {
   const [tab, setTab] = useState<"results" | "code" | "logs" | "provenance">("results");
   const active = run.status === "queued" || run.status === "running";
   return (
@@ -314,6 +314,7 @@ export function RunView({ run, compact = false }: { run: Run; compact?: boolean 
           ]} />
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :
             <div className="small muted">No results: the run did not complete.</div>)}
+          {tab === "results" && extra}
           {tab === "results" && <NextActions run={run} />}
           {tab === "code" && (
             <div className="stack tight">

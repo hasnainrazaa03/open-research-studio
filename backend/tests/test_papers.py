@@ -204,3 +204,19 @@ def test_plan_diff_names_the_changed_decision(sample):
     assert rows["decision.zero_household_income"]["a"] == "Drop rows with values ≤ 0"
     assert rows["decision.zero_household_income"]["b"] == "Use log(1 + x) and keep zeros"
     assert "18–64" in rows["sample.filters"]["b"]
+
+
+def test_variant_specs_all_combinations_or_one_at_a_time():
+    from app.services.variants import MAX_VARIANTS, proposed_specs
+
+    def dec(i, n, choice="0"):
+        return {"id": f"d{i}", "question": f"q{i}", "choice": choice, "options": [{"value": str(k), "label": f"o{k}"} for k in range(n)]}
+
+    mode, specs = proposed_specs({"sample": {"decisions": [dec(1, 2), dec(2, 2), dec(3, 2)]}})
+    assert mode == "all" and len(specs) == 7 and {"d1": "0", "d2": "0", "d3": "0"} not in specs
+    mode, specs = proposed_specs({"sample": {"decisions": [dec(1, 2), dec(2, 4), dec(3, 2)]}})  # 16 combos > 8 + 1
+    assert mode == "one_at_a_time" and len(specs) == 5
+    assert all(sum(v != "0" for v in s.values()) == 1 for s in specs)
+    mode, specs = proposed_specs({"sample": {"decisions": [dec(i, 4) for i in range(5)]}})
+    assert len(specs) == MAX_VARIANTS
+    assert proposed_specs({"sample": {"decisions": []}}) == ("none", [])

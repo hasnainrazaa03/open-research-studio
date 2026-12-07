@@ -167,3 +167,37 @@ def test_compare_two_runs(client, assets):
     assert cmp["same_data"] and any(v["key"] == "n_used" for v in cmp["values"])
     assert client.get(f"/api/runs/compare?a={r1['id']}&b={r1['id']}").status_code == 400
     client.delete(f"/api/projects/{p['id']}")
+
+
+def test_decision_variants(client, assets):
+    p = client.post("/api/projects", json={"kind": "paper"}).json()
+    for role, name in [("paper", "rural_broadband_paper.pdf"), ("data", "rural_broadband_survey.csv")]:
+        with (assets / name).open("rb") as f:
+            client.post(f"/api/projects/{p['id']}/files", data={"role": role, "process": "false"},
+                        files={"file": (name, f)})
+    client.post(f"/api/projects/{p['id']}/process")
+    _wait(client, f"/api/papers/{p['id']}", lambda s: (s["project"]["state"].get("processing") or {}).get(
+        "status") in {"done", "error"})
+    plan = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-2"}).json()
+    assert client.post(f"/api/plans/{plan['id']}/variants").status_code == 422   # not approved yet
+    client.post(f"/api/plans/{plan['id']}/approve")
+    run = client.post(f"/api/plans/{plan['id']}/run").json()
+    _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"})
+
+    v = client.get(f"/api/plans/{plan['id']}/variants").json()
+    assert v["mode"] == "one_at_a_time" and len(v["proposed"]) == 5 and len(v["rows"]) == 1
+    ids = client.post(f"/api/plans/{plan['id']}/variants").json()["run_ids"]
+    assert len(ids) == 5
+    for rid in ids:
+        _wait(client, f"/api/runs/{rid}", lambda x: x["status"] not in {"queued", "running"}, timeout=120)
+    v = client.get(f"/api/plans/{plan['id']}/variants").json()
+    assert len(v["rows"]) == 6 and v["proposed"] == []
+    assert v["rows"][0]["is_root"] and v["rows"][0]["n_matched"] == 8   # the drafted choices match the paper
+    zero = next(r for r in v["rows"] if r["changed"] == [d["id"] for d in v["decisions"] if d["id"].startswith("zero_")])
+    assert zero["n_matched"] < 8
+    effect = {x["id"]: x["effect"] for x in v["sensitivity"]}
+    assert effect[zero["changed"][0]] == "worse" and effect["se_type"] == "none"   # SEs agree within rounding
+    # A variant's own summary points back to the same family; running again creates nothing new
+    assert client.get(f"/api/plans/{zero['plan_id']}/variants").json()["root_id"] == plan["id"]
+    assert client.post(f"/api/plans/{zero['plan_id']}/variants").json()["run_ids"] == []
+    client.delete(f"/api/projects/{p['id']}")

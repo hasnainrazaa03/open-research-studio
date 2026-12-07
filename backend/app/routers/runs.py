@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Plan, Project, Run
 from ..services import plans as plan_service
+from ..services import variants
 from ..services.compare import compare_runs
 from ..services.exports import notebook, run_bundle, run_summary, script_name
 
@@ -71,6 +72,22 @@ def run_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     except plan_service.PlanError as exc:
         raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
     return run.to_dict(full=False)
+
+
+@router.get("/plans/{plan_id}/variants")
+def get_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    """The decision variants of a reproduction plan: which were run, how each compared, and which could still run."""
+    return variants.summary(db, _plan(db, plan_id))
+
+
+@router.post("/plans/{plan_id}/variants")
+def run_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    """Approve and start the proposed variants (listed by GET first). Each is an ordinary plan and run."""
+    try:
+        run_ids = variants.create_variants(db, _plan(db, plan_id))
+    except plan_service.PlanError as e:
+        raise HTTPException(422, {"message": str(e), "errors": e.errors})
+    return {"run_ids": run_ids}
 
 
 @router.delete("/plans/{plan_id}")

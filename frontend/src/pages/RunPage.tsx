@@ -4,6 +4,7 @@ import { SourceProvider } from "../components/Evidence";
 import { Icon } from "../components/Icon";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge, VerdictBadge } from "../components/RunView";
 import { CompareWith } from "../components/CompareWith";
+import { DecisionVariants } from "../components/DecisionVariants";
 import { ErrorBox, fmtDate, Loading } from "../components/ui";
 import { useDocumentTitle, useResource } from "../hooks";
 import type { Run } from "../types";
@@ -38,7 +39,7 @@ export default function RunPage() {
             {r.status !== "queued" && r.status !== "running" && <div className="row wrap between" style={{ marginTop: 14, gap: 10 }}><ExportMenu run={r} /><CompareWith run={r} /></div>}
           </div>
         </div>
-        <RunView run={r} />
+        <RunView run={r} extra={<DecisionVariants run={r} />} />
       </div>
     </SourceProvider>
   );

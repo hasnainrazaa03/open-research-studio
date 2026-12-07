@@ -772,3 +772,14 @@ ul.clean li + li { margin-top: 4px; }
 .cmp-side { display: flex; flex-direction: column; }
 .cmp-pick { display: grid; gap: 4px; margin-top: auto; padding-top: 12px; }
 .cmp-pick .select { height: 32px; width: 100%; }
+
+/* decision variants (reproduction run page) */
+.variants td.var-changed { font-weight: 650; color: var(--ink); }
+.variants td.muted { color: var(--ink-3); }
+ol.clean.variant-list { display: grid; gap: 8px; margin: 10px 0; padding-left: 20px; list-style: decimal; }
+ol.clean.variant-list li { padding-left: 4px; }
+.sens-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.sens-list li { display: flex; gap: 8px; align-items: baseline; }
+.sens-list li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); transform: translateY(-1px); }
+.sens-list li.sens-worse::before, .sens-list li.sens-mixed::before { background: var(--amber); }
+.sens-list li.sens-better::before { background: var(--ok); }

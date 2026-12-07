@@ -14,7 +14,8 @@ _IGNORE = {"sources", "rationale", "evidence", "description", "notes", "provider
            "assumptions", "limitations", "comparisons_note", "blockers", "_plan", "evidence_original",
            "user_changed", "from_guide", "outcome_evidence", "controls_source", "key_terms", "question_text",
            "materials", "target", "data", "reframed_question", "result_type", "verified", "source", "stars",
-           "label", "reported_raw", "group_labels", "scope", "options_label", "codebook", "why"}
+           "label", "reported_raw", "group_labels", "scope", "options_label", "codebook", "why", "variant",
+           "variant_of"}
 
 _LABELS = {
     "method": "Method", "approach": "Approach", "seed": "Random seed", "question": "Question",
