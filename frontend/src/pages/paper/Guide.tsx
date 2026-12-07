@@ -124,7 +124,9 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
               const gi = guide.steps.indexOf(s) + 1;
               return (
                 <div key={s.id} className={`step ${s.status}`}>
-                  <div className="step-head" onClick={() => setOpen({ ...open, [s.id]: !isOpen })} role="button" aria-expanded={isOpen}>
+                  <div className="step-head" onClick={() => setOpen({ ...open, [s.id]: !isOpen })} role="button" aria-expanded={isOpen}
+                    aria-controls={`step-body-${s.id}`} tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen({ ...open, [s.id]: !isOpen }); } }}>
                     <span className="idx">{gi}.</span>
                     <div className="grow">
                       <div className="t">{s.title}</div>
@@ -141,7 +143,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
                     <StepEditor step={s} onCancel={() => setEditing(null)} onDone={(n) => { patch(s.id, n); setEditing(null); }} />
                   )}
                   {isOpen && editing !== s.id && (
-                    <div className="step-body">
+                    <div className="step-body" id={`step-body-${s.id}`}>
                       <div style={{ whiteSpace: "pre-wrap" }}>{s.instructions}</div>
                       {!!s.sources?.length && <div className="row wrap" style={{ gap: 6 }}><Sources sources={s.sources} /></div>}
                       {s.decision && (

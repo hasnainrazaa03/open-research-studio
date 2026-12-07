@@ -92,6 +92,7 @@ def _minimal_env(job_dir: Path) -> dict:
         "MPLBACKEND": "Agg",
         "PYTHONHASHSEED": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUNBUFFERED": "1",  # progress lines reach the log even when a run is stopped at its time limit
         "OMP_NUM_THREADS": "1",
         "OPENBLAS_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
@@ -317,7 +318,7 @@ class DockerBackend(Backend):
             "--read-only", "--tmpfs", "/tmp:rw,size=256m",
             "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
             "--user", self._user(),
-            "-e", "HOME=/tmp", "-e", "MPLCONFIGDIR=/tmp", "-e", "PYTHONHASHSEED=0", "-e", "OMP_NUM_THREADS=1",
+            "-e", "HOME=/tmp", "-e", "MPLCONFIGDIR=/tmp", "-e", "PYTHONHASHSEED=0", "-e", "PYTHONUNBUFFERED=1", "-e", "OMP_NUM_THREADS=1",
             "-v", f"{job}/inputs:/job/inputs:ro",
             "-v", f"{job}/code:/job/code:ro",
             "-v", f"{job}/outputs:/job/outputs:rw",

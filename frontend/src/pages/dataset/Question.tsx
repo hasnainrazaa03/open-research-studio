@@ -23,7 +23,7 @@ export function AssessmentCard({ a, onPlan }: { a: Assessment; onPlan?: () => vo
   return (
     <div className="card">
       <div className="card-head">
-        <div className="grow"><div className="kicker">Assessment</div><h3 style={{ marginTop: 2 }}>“{a.question}”</h3></div>
+        <div className="grow"><div className="kicker">Assessment</div><h3 style={{ marginTop: 2 }} id="assessment-title" tabIndex={-1}>“{a.question}”</h3></div>
         <span className={`badge ${ans.cls}`}><Icon name={ans.icon} size={12} stroke={2.6} />{ans.label}</span>
       </div>
       <div className="card-body stack">
@@ -78,6 +78,8 @@ export default function QuestionStep({ state, onAssessed, onOpenPlan }: { state:
     setCurrent(r.assessment);
     setQ("");
     await onAssessed();
+    // Continue at the answer (keyboard and screen-reader users would otherwise be left on the page body).
+    requestAnimationFrame(() => document.getElementById("assessment-title")?.focus());
   });
   return (
     <div className="stack loose">

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import type { ApiError } from "../api";
 import { Icon } from "./Icon";
@@ -58,17 +58,43 @@ export function Callout({ tone = "info", icon, title, children }: { tone?: "info
   );
 }
 
+/** Keep Tab and Shift+Tab inside an open dialog or drawer (the page behind it is not reachable). */
+export function useTabTrap(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const onKey = (e: KeyboardEvent) => {
+      const el = ref.current;
+      if (e.key !== "Tab" || !el) return;
+      const f = Array.from(el.querySelectorAll<HTMLElement>(SEL)).filter((x) => x.getClientRects().length > 0);
+      if (!f.length) { e.preventDefault(); el.focus(); return; }
+      const first = f[0], last = f[f.length - 1], active = document.activeElement;
+      if (!el.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && (active === first || active === el)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [ref]);
+}
+
 export function Drawer({ title, subtitle, onClose, children, actions }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; actions?: ReactNode }) {
   const titleId = useId();
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useTabTrap(ref);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // Move focus into the drawer (its title is read first) and give it back to the opener when it closes.
+    const opener = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => { window.removeEventListener("keydown", onKey); if (opener?.isConnected) opener.focus(); };
+  }, []);
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
-      <div className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
         <div className="drawer-head">
           <div className="grow">
             <h3 id={titleId}>{title}</h3>
@@ -86,9 +112,11 @@ export function ConfirmDialog({ title, children, confirmLabel = "Confirm", dange
   title: string; children: ReactNode; confirmLabel?: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
+  useTabTrap(box);
   useEffect(() => {
     // Focus Cancel, close on Escape, and give focus back to whatever opened the dialog.
     const opener = document.activeElement as HTMLElement | null;
@@ -100,7 +128,7 @@ export function ConfirmDialog({ title, children, confirmLabel = "Confirm", dange
   return (
     <>
       <div className="modal-scrim" onClick={onCancel} />
-      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId} ref={box}>
         <h2 id={titleId} style={{ marginBottom: 8 }}>{title}</h2>
         <div className="muted" style={{ marginBottom: 18 }}>{children}</div>
         <div className="row" style={{ justifyContent: "flex-end" }}>
@@ -199,9 +227,18 @@ export function Tabs<T extends string>({ tabs, value, onChange }: {
     if (el && list.current && list.current.scrollWidth > list.current.clientWidth) el.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [value]);
   return (
-    <div className="tabs" role="tablist" ref={list}>
+    <div className="tabs" role="tablist" ref={list} onKeyDown={(e) => {
+      // Arrow keys, Home and End move between tabs (one tab stop for the whole list).
+      const i = tabs.findIndex((t) => t.key === value);
+      const j = e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i - 1 + tabs.length) % tabs.length
+        : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
+      if (j < 0) return;
+      e.preventDefault();
+      onChange(tabs[j].key);
+      requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[j]?.focus());
+    }}>
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={value === t.key}
+        <button key={t.key} role="tab" aria-selected={value === t.key} tabIndex={value === t.key ? 0 : -1}
           className={`tab${value === t.key ? " active" : ""}${t.done ? " done" : ""}`} onClick={() => onChange(t.key)}>
           {t.step !== undefined && <span className="step-n">{t.done && value !== t.key ? <Icon name="check" size={12} stroke={3} /> : t.step}</span>}
           {t.icon && <Icon name={t.icon} size={15} />}

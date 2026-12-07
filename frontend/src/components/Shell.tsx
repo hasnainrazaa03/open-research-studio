@@ -9,7 +9,7 @@ import {
 import { useHealth } from "../hooks";
 import type { Workspace } from "../types";
 import { BrandMark, Icon } from "./Icon";
-import { timeAgo } from "./ui";
+import { timeAgo, useTabTrap } from "./ui";
 
 /* ---------------- Sidebar ---------------- */
 export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }) {
@@ -24,9 +24,24 @@ export function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () =>
   const tmpl = health?.sandbox.template.backend;
   const execLabel = offline ? "Server not responding" : health ? (tmpl ? health.sandbox.backends[tmpl]?.label : "Demo mode — nothing executes") : "Checking…";
   const [line1, line2] = appName === BRAND.name ? BRAND.wordmark : [appName, "Research workbench"];
+  const aside = useRef<HTMLElement>(null);
+  // Opening the menu on a narrow screen moves focus into it; closing it returns focus to the menu button.
+  const wasOpen = useRef(false);
+  const { pathname } = useLocation();
+  const openedAt = useRef(pathname);
+  useEffect(() => {
+    if (open) {
+      openedAt.current = pathname;
+      aside.current?.querySelector<HTMLElement>(".nav-item")?.focus();
+    } else if (wasOpen.current && aside.current?.contains(document.activeElement)) {
+      // Closed after choosing a page: continue in the new page's content; otherwise back on the menu button.
+      document.querySelector<HTMLElement>(openedAt.current !== pathname ? "#main" : ".menu-btn")?.focus();
+    }
+    wasOpen.current = open;
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <aside className={`sidebar${open ? " open" : ""}`} aria-label="Main"
+    <aside id="main-menu" ref={aside} className={`sidebar${open ? " open" : ""}`} aria-label="Main"
       onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate()}>
       <Link to="/" className="brand">
         <BrandMark size={34} />
@@ -179,7 +194,8 @@ function AttentionMenu() {
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // Escape closes and puts focus back on the bell button (not on the page body).
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); ref.current?.querySelector<HTMLElement>("button")?.focus(); } };
     document.addEventListener("mousedown", onDoc);
     window.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDoc); window.removeEventListener("keydown", onKey); };
@@ -223,13 +239,13 @@ const TOP: Record<string, string> = {
   "/workspace": "Overview", "/settings": "Settings & privacy", "/how-it-works": "How it works",
 };
 
-export function Topbar({ crumbs, onMenu }: { crumbs: Crumb[] | null; onMenu: () => void }) {
+export function Topbar({ crumbs, onMenu, menuOpen = false }: { crumbs: Crumb[] | null; onMenu: () => void; menuOpen?: boolean }) {
   const loc = useLocation();
   const appName = useAppName();
   const trail: Crumb[] = [{ label: "Workspace", to: "/workspace" }, ...(crumbs ?? (TOP[loc.pathname] ? [{ label: TOP[loc.pathname] }] : []))];
   return (
     <header className="topbar">
-      <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open menu"><Icon name="menu" size={18} /></button>
+      <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="main-menu"><Icon name="menu" size={18} /></button>
       <Link to="/" className="brand-mini" aria-label={`${appName} (home)`}><BrandMark size={28} /><span aria-hidden="true">{appName}</span></Link>
       <nav className="crumbs" aria-label="Breadcrumb">
         {trail.map((c, i) => {
@@ -254,6 +270,8 @@ export function Topbar({ crumbs, onMenu }: { crumbs: Crumb[] | null; onMenu: () 
 /* ---------------- Start a project ---------------- */
 export function StartModal({ onClose }: { onClose: () => void }) {
   const first = useRef<HTMLAnchorElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -267,7 +285,7 @@ export function StartModal({ onClose }: { onClose: () => void }) {
   return (
     <>
       <div className="modal-scrim" onClick={onClose} />
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="start-title">
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="start-title" ref={box}>
         <div className="modal-head">
           <div><h2 id="start-title">What would you like to work on?</h2><p>Choose a workflow to create a new research project.</p></div>
           <button className="close-btn" onClick={onClose} aria-label="Close"><Icon name="x" size={15} /></button>

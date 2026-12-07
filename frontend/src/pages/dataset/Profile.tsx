@@ -155,7 +155,7 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
             <tbody>
               {profile.columns.map((c) => (
                 <tr key={c.name} className="col-row clickable" onClick={() => setCol(c)}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{c.name}</td>
+                  <td className="mono" style={{ fontWeight: 600 }}><button type="button" className="linklike mono col-open" onClick={(e) => { e.stopPropagation(); setCol(c); }} aria-label={`Details of column ${c.name}`}>{c.name}</button></td>
                   <td><span className={`kind-tag${c.kind_source === "user" ? " user-set" : ""}`} title={c.kind_source === "user" ? `Corrected by you (inferred: ${c.kind_inferred})` : KIND_HELP[c.kind]}>{c.kind}{c.kind_source === "user" && <Icon name="edit" size={10} />}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
                   <td>{c.roles.map((r) => <span key={r} className="badge sq" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
                   <td className="nowrap"><span className="miss-bar"><span style={{ width: `${Math.min(100, c.pct_missing)}%` }} /></span><span className="num small">{c.pct_missing}%</span>{c.n_coded_missing ? <span className="tiny" style={{ color: "var(--warn)" }} title="Values that look like missing-data codes, left out of the statistics"> +{c.n_coded_missing.toLocaleString()} coded</span> : null}</td>

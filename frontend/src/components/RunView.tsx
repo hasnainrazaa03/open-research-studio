@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Run, RunLite, Verdict } from "../types";
 import { Chart } from "./charts/Charts";
@@ -276,8 +276,19 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
   const active = run.status === "queued" || run.status === "running";
   const used = run.inputs?.find((i) => i.role === "data");
   const current = (run as Run & { current_data?: { file_id: string; name: string; version: number } | null }).current_data;
+  // Announce when a run that was in progress on this page finishes (screen readers; sighted users see the badge).
+  const wasActive = useRef(active);
+  const [announce, setAnnounce] = useState("");
+  useEffect(() => {
+    if (wasActive.current && !active) {
+      setAnnounce(run.status === "succeeded" ? "The run has finished. Results are below." : run.status === "failed"
+        ? "The run failed. The error and what to do next are shown below." : "The run has stopped.");
+    }
+    wasActive.current = active;
+  }, [active, run.status]);
   return (
     <div className="stack loose">
+      <div className="sr-only" role="status" aria-live="polite">{announce}</div>
       {used && current && used.file_id !== current.file_id && (
         <Callout tone="warn" title="This run used an earlier data file">
           It ran on {used.name} (version {used.version}); the project now uses {current.name} (version {current.version}). Its results describe the earlier file.

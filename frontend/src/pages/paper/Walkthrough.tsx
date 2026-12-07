@@ -173,7 +173,7 @@ export default function WalkthroughTab({ state, onGoTo }: { state: PaperState; o
 
         <div className="card card-pad row between wrap">
           <div><strong>Ready to plan a reproduction?</strong><div className="small muted">The guide turns this walkthrough into ordered steps; you can edit every step.</div></div>
-          <div className="row"><button className="btn" onClick={() => onGoTo("guide")}>Open replication guide</button><button className="btn paper" onClick={() => onGoTo("reproduce")}>Choose a result to reproduce</button></div>
+          <div className="row wrap"><button className="btn" onClick={() => onGoTo("guide")}>Open replication guide</button><button className="btn paper" onClick={() => onGoTo("reproduce")}>Choose a result to reproduce</button></div>
         </div>
       </div>
       {explain && <ExplainDrawer projectId={state.project.id} target={explain} onClose={() => setExplain(null)} />}

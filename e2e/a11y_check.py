@@ -29,11 +29,29 @@ def wait_for_samples() -> dict:
         except Exception:
             pass
         time.sleep(1)
-    raise SystemExit("The server did not finish seeding the sample projects.")
+    raise SystemExit("The server is not ready: the sample projects are missing, or runs were still in progress after "
+                     "90 s. Wait for runs to finish (or use a fresh snapshot server) and run the check again.")
+
+
+def api(method: str, path: str, body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    r = urllib.request.Request(B + path, method=method, data=data, headers={"Content-Type": "application/json"} if data else {})
+    return json.load(urllib.request.urlopen(r))
 
 
 def main() -> int:
     ws = wait_for_samples()
+    # Ten more projects make the sidebar counts two digits long: axe skips one-character text when it checks
+    # contrast, so a fresh workspace would hide a low-contrast count. They are deleted at the end.
+    fillers = [api("POST", "/api/projects", {"kind": "dataset", "title": f"Accessibility check {i}"})["id"] for i in range(10)]
+    try:
+        return _check(ws)
+    finally:
+        for pid in fillers:
+            api("DELETE", f"/api/projects/{pid}")
+
+
+def _check(ws: dict) -> int:
     paper = next(p for p in ws["projects"] if p["kind"] == "paper" and p["is_sample"])
     ds = next(p for p in ws["projects"] if p["kind"] == "dataset" and p["is_sample"])
     rep_run = next(r for r in ws["runs"] if r["kind"] == "reproduction" and r["status"] == "succeeded")

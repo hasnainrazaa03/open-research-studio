@@ -5,6 +5,7 @@ through ``lit()`` / ``comment()`` and columns are renamed to safe identifiers be
 """
 from __future__ import annotations
 
+from ...config import settings
 from ..execution.codegen import PRELUDE, comment, header, lit, safe_idents
 from .methods import METHODS
 
@@ -395,6 +396,36 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
     return L
 
 
+def _effort(budget: int) -> list[str]:
+    """Measured, not guessed: fit a small forest on the training rows, extrapolate, and use the most trees and
+    cross-validation folds that fit in the time budget. Only reductions from the defaults are reported."""
+    return [
+        "if MODEL_KIND == 'random_forest':",
+        "    probe = Pipeline([('pre', clone(pre)), ('model', clone(estimator).set_params(n_estimators=10))])",
+        "    t0 = time.perf_counter()",
+        "    probe.fit(X_train, y_train)",
+        "    PER_TREE = (time.perf_counter() - t0) / 10",
+        f"    BUDGET = {budget}  # seconds for fitting: half the run's time limit",
+        "    cost = lambda trees, folds: PER_TREE * trees * (1 + (folds - 1) ** 2 / folds)  # final fit + CV fits",
+        "    for N_TREES, CV_FOLDS in [(200, 5), (150, 5), (100, 5), (100, 3), (60, 3), (40, 3), (25, 2)]:",
+        "        if cost(N_TREES, CV_FOLDS) <= BUDGET:",
+        "            break",
+        "    else:",
+        "        share = max(0.1, BUDGET / cost(25, 2))",
+        "        keep = X_train.sample(frac=share, random_state=SEED).index",
+        "        RESULT['warnings'].append(f'To finish within the time limit, the model was trained on {len(keep):,} of '",
+        "                                  f'{len(X_train):,} training rows.')",
+        "        X_train, y_train = X_train.loc[keep], y_train.loc[keep]",
+        "    estimator.set_params(n_estimators=N_TREES)",
+        "    reduced = ([f'{N_TREES} trees instead of {DEFAULT_TREES}'] if N_TREES < DEFAULT_TREES else []) + (",
+        "        [f'{CV_FOLDS}-fold instead of {DEFAULT_FOLDS}-fold cross-validation'] if CV_FOLDS < DEFAULT_FOLDS else [])",
+        "    if reduced:",
+        "        RESULT['warnings'].append('To finish within the time limit, the random forest used ' + ' and '.join(reduced)",
+        "                                  + f' (measured: about {PER_TREE:.2f} s per tree on {len(X_train):,} rows).')",
+        "    RESULT['values'].update({'n_trees': N_TREES, 'cv_folds': CV_FOLDS})",
+    ]
+
+
 def _prediction(v, o, ident, kinds, cols) -> list[str]:
     t = ident[v["target"]]
     feats = [ident[n] for n in v["features"]]
@@ -403,7 +434,10 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
     cat = [f for f in feats if f not in num]
     seed = int(o.get("seed", 42))
     model = o.get("model", "random_forest")
-    L = ["from sklearn.compose import ColumnTransformer",
+    budget = max(20, int(0.5 * settings.run_timeout_s))  # seconds of model fitting: half the run's time limit
+    L = ["import time",
+         "from sklearn.base import clone",
+         "from sklearn.compose import ColumnTransformer",
          "from sklearn.impute import SimpleImputer",
          "from sklearn.inspection import permutation_importance",
          "from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score, train_test_split",
@@ -416,26 +450,32 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
          "for c in NUMERIC:", "    df[c] = to_number(df[c])",
          "for c in CATEGORICAL:", "    df[c] = df[c].astype('string').fillna('(missing)').astype(str)",
          "X, y = df[NUMERIC + CATEGORICAL], df[TARGET]",
+         "FULL_COUNTS = y.astype(str).value_counts() if TASK == 'classification' else None",
          "# Very large files: fit on a seeded random sample so the run finishes within the sandbox time limit.",
          f"MAX_MODEL_ROWS = {30_000 if model == 'random_forest' else 300_000}",
          "if len(X) > MAX_MODEL_ROWS:",
-         "    keep = X.sample(n=MAX_MODEL_ROWS, random_state=SEED).index",
-         "    RESULT['warnings'].append(f'To finish within the time limit, the model was trained and tested on a random '",
-         "                              f'sample of {MAX_MODEL_ROWS:,} of {len(X):,} rows (seed {SEED}). Results on all rows '",
-         "                              'may differ slightly.')",
-         "    RESULT['values']['n_rows_sampled'] = MAX_MODEL_ROWS",
-         "    log_step(f'Sampled {MAX_MODEL_ROWS:,} rows for modelling (seed {SEED})', df.loc[keep])",
+         "    if TASK == 'classification':",
+         "        # Stratified by class: each class keeps its share, and a rare class keeps all its rows (up to 200),",
+         "        # so sampling cannot make it vanish.",
+         "        ys, frac = y.astype(str), MAX_MODEL_ROWS / len(X)",
+         "        keep = pd.Index([]).append([g.sample(n=min(len(g), max(round(len(g) * frac), 200)), random_state=SEED).index",
+         "                                    for _, g in ys.groupby(ys)])",
+         "        how = 'a random sample stratified by class (rare classes kept whole)'",
+         "    else:",
+         "        keep, how = X.sample(n=MAX_MODEL_ROWS, random_state=SEED).index, 'a random sample'",
+         "    RESULT['warnings'].append(f'To finish within the time limit, the model was trained and tested on {how} of '",
+         "                              f'{len(keep):,} of {len(X):,} rows (seed {SEED}). Results on all rows may differ '",
+         "                              'slightly.')",
+         "    RESULT['values']['n_rows_sampled'] = len(keep)",
+         "    log_step(f'Sampled {len(keep):,} rows for modelling (seed {SEED})', df.loc[keep])",
          "    X, y = X.loc[keep], y.loc[keep]",
-         "# Effort scales with the data so the run stays within the time limit; any reduction is reported.",
-         "N_TREES = 200 if len(X) * X.shape[1] <= 1_000_000 else (100 if X.shape[1] <= 100 else 60)",
-         "CV_FOLDS = 5 if len(X) <= 20_000 and len(X) * X.shape[1] <= 1_000_000 else 3",
-         "WIDE = X.shape[1] > 50  # many features: random forests consider sqrt(features) at each split",
-         "if N_TREES < 200 or CV_FOLDS < 5 or (WIDE and MODEL_KIND == 'random_forest'):",
-         "    RESULT['warnings'].append(f'Large data: used {CV_FOLDS}-fold cross-validation'",
-         "                              + (f' and {N_TREES} trees' if MODEL_KIND == 'random_forest' else '')",
-         "                              + (' considering the square root of the number of features at each split'",
-         "                                 if WIDE and MODEL_KIND == 'random_forest' else '')",
-         "                              + ' to stay within the time limit.')",
+         "# Width after encoding: numeric columns plus one column per category (at most 20 kept per column).",
+         "P_ENC = len(NUMERIC) + sum(min(int(X[c].nunique()), 20) for c in CATEGORICAL)",
+         "DEFAULT_TREES, DEFAULT_FOLDS = 200, 5",
+         "N_TREES, CV_FOLDS = DEFAULT_TREES, DEFAULT_FOLDS",
+         "if MODEL_KIND != 'random_forest' and len(X) * P_ENC > 5_000_000:",
+         "    CV_FOLDS = 3",
+         "    RESULT['warnings'].append('To finish within the time limit, 3-fold instead of 5-fold cross-validation was used.')",
          "pre = ColumnTransformer([",
          "    ('num', Pipeline([('impute', SimpleImputer(strategy='median')), ('scale', StandardScaler())]), NUMERIC),",
          "    ('cat', Pipeline([('impute', SimpleImputer(strategy='most_frequent')),",
@@ -446,7 +486,10 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
               "y = y.astype(str)",
               "counts = y.value_counts()",
               "if counts.min() < 5:",
-              "    fail('At least one target class has fewer than 5 rows.', 'Choose a target with more balanced classes.')"]
+              "    c, n = counts.idxmin(), int(counts.min())",
+              "    full = int(FULL_COUNTS.get(c, n))",
+              "    fail(f\"The class '{c}' of {LABEL[TARGET]} has only {n} row{'s' if n != 1 else ''}\" + (f' in the rows used ({full} in the full data)' if full != n else '') + '. At least 5 per class are needed to train and test a model.',",
+              "         'Merge it with a similar class in the data, or choose another target.')"]
         if model == "linear":
             L += ["from sklearn.linear_model import LogisticRegression",
                   "estimator = LogisticRegression(max_iter=2000)", "MODEL_NAME = 'Logistic regression'"]
@@ -455,6 +498,7 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
                   "estimator = RandomForestClassifier(n_estimators=N_TREES, min_samples_leaf=3, random_state=SEED, n_jobs=1)",
                   "MODEL_NAME = 'Random forest'"]
         L += ["X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=TEST_SIZE, random_state=SEED, stratify=y)",
+              *_effort(budget),
               "pipe = Pipeline([('pre', pre), ('model', estimator)])",
               "cv = cross_val_score(pipe, X_train, y_train, cv=StratifiedKFold(CV_FOLDS, shuffle=True, random_state=SEED),",
               "                     scoring='balanced_accuracy')",
@@ -488,10 +532,12 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
                   "MODEL_NAME = 'Linear model (ridge)'"]
         else:
             L += ["from sklearn.ensemble import RandomForestRegressor",
+                  "# A third of the features at each split (the usual choice for regression forests) when there are many",
                   "estimator = RandomForestRegressor(n_estimators=N_TREES, min_samples_leaf=3, random_state=SEED, n_jobs=1,\n"
-                  "                                  max_features='sqrt' if WIDE else 1.0)",
+                  "                                  max_features=(1 / 3) if P_ENC > 12 else 1.0)",
                   "MODEL_NAME = 'Random forest'"]
         L += ["X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=TEST_SIZE, random_state=SEED)",
+              *_effort(budget),
               "pipe = Pipeline([('pre', pre), ('model', estimator)])",
               "cv = cross_val_score(pipe, X_train, y_train, cv=KFold(CV_FOLDS, shuffle=True, random_state=SEED), scoring='r2')",
               "pipe.fit(X_train, y_train)",
@@ -506,19 +552,25 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
               "RESULT['values'].update({'task': TASK, 'r2': r2_score(y_test, pred), 'rmse': rmse,",
               "                         'baseline_rmse': float(np.sqrt(mean_squared_error(y_test, base))), 'cv_mean': cv.mean()})",
               "idx = np.random.default_rng(SEED).choice(len(y_test), size=min(len(y_test), 1000), replace=False)",
-              "add_chart({'type': 'scatter', 'id': 'pred_vs_actual', 'title': 'Predicted vs actual (test set)',",
+              "add_chart({'type': 'scatter', 'id': 'pred_vs_actual', 'title': 'Predicted vs actual (test set'",
+              "           + (f', {len(idx):,} of {len(y_test):,} rows shown' if len(idx) < len(y_test) else '') + ')',"
               "           'x_label': 'Actual', 'y_label': 'Predicted', 'line': {'slope': 1, 'intercept': 0},",
               "           'data': [{'x': float(np.asarray(y_test)[i]), 'y': float(pred[i])} for i in idx]})",
               "SCORING = 'r2'"]
-    L += ["# Permutation importance on at most 5,000 held-out rows (enough for stable estimates, bounded run time)",
+    L += ["# Permutation importance on at most 3,000 held-out rows, with fewer rows and shuffles for many features",
+          "# (bounded run time); any reduction is reported.",
           "N_IMP = 3000 if X.shape[1] <= 30 else (1500 if X.shape[1] <= 100 else 800)",
+          "REPS = 5 if X.shape[1] <= 30 else (3 if X.shape[1] <= 100 else 2)",
           "Xi = X_test if len(X_test) <= N_IMP else X_test.sample(n=N_IMP, random_state=SEED)",
           "yi = y_test.loc[Xi.index]",
-          "imp = permutation_importance(pipe, Xi, yi, n_repeats=5 if X.shape[1] <= 30 else (3 if X.shape[1] <= 100 else 2),",
-          "                             random_state=SEED, scoring=SCORING)",
+          "imp = permutation_importance(pipe, Xi, yi, n_repeats=REPS, random_state=SEED, scoring=SCORING)",
+          "if len(Xi) < len(X_test) or REPS < 5:",
+          "    RESULT['warnings'].append(f'Permutation importance was computed on {len(Xi):,} of {len(X_test):,} test rows '",
+          "                              f'with {REPS} shuffle{\"s\" if REPS > 1 else \"\"} per feature, to bound the run time; '",
+          "                              'small differences between features are not meaningful.')",
           "imp = pd.DataFrame({'feature': [LABEL[c] for c in X.columns], 'importance': imp.importances_mean,",
           "                    'sd': imp.importances_std}).sort_values('importance', ascending=False)",
-          "add_table('importance', 'Permutation importance (test set)', imp.round(4),",
+          "add_table('importance', f'Permutation importance (test set, {len(Xi):,} rows, {REPS} shuffles)', imp.round(4),",
           "          note='Drop in score when a feature is shuffled. Shows what the model relies on, not causes.')",
           "add_chart({'type': 'hbar', 'id': 'importance', 'title': 'What the model relies on (permutation importance)',",
           "           'x_label': 'Drop in ' + SCORING.replace('_', ' '),",
@@ -549,18 +601,27 @@ def _clustering(v, o, ident, kinds, cols) -> list[str]:
         f"K_RANGE = range({int(o.get('k_min', 2))}, {int(o.get('k_max', 6)) + 1})",
         "X = df[FEATURES].astype(float)",
         "Z = StandardScaler().fit_transform(X)",
+        "# Silhouette on large data is estimated on random samples of 3,000 rows (three samples, to see the noise).",
+        "SIL_N = min(len(Z), 3000)",
+        "SIL_SEEDS = [SEED, SEED + 1, SEED + 2] if len(Z) > SIL_N else [SEED]",
         "scores = []",
         "for k in K_RANGE:",
         "    labels = KMeans(n_clusters=k, n_init=10, random_state=SEED).fit_predict(Z)",
-        "    s = silhouette_score(Z, labels, sample_size=min(len(Z), 3000), random_state=SEED)",
-        "    scores.append({'k': k, 'silhouette': s})",
+        "    vals = [silhouette_score(Z, labels, sample_size=SIL_N, random_state=s) for s in SIL_SEEDS]",
+        "    scores.append({'k': k, 'silhouette': float(np.mean(vals)), 'sd_across_samples': float(np.std(vals))})",
         "scores = pd.DataFrame(scores)",
+        "if len(SIL_SEEDS) > 1:",
+        "    RESULT['warnings'].append(f'Silhouette scores were estimated on {len(SIL_SEEDS)} random samples of {SIL_N:,} of '",
+        "                              f'{len(Z):,} rows; when several k score within that sampling noise, the smallest is chosen.')",
         "add_table('silhouette', 'Silhouette score by number of clusters', scores.round(4),",
         "          note='Higher is better; below about 0.25 indicates weak or artificial structure.')",
         "add_chart({'type': 'line', 'id': 'silhouette', 'title': 'Silhouette score by number of clusters',",
         "           'x_label': 'Number of clusters (k)', 'y_label': 'Silhouette',",
         "           'series': [{'name': 'silhouette', 'points': [{'x': int(r['k']), 'y': r['silhouette']} for r in scores.to_dict('records')]}]})",
-        "best_k = int(scores.sort_values('silhouette', ascending=False).iloc[0]['k'])",
+        "top = scores.sort_values('silhouette', ascending=False).iloc[0]",
+        "# The smallest k whose score is within sampling noise of the best (ties are not evidence for more clusters)",
+        "noise = max(float(top['sd_across_samples']) * 2, 0.002) if len(SIL_SEEDS) > 1 else 0.0",
+        "best_k = int(scores[scores['silhouette'] >= top['silhouette'] - noise]['k'].min())",
         "k = int(K_FIXED) if K_FIXED else best_k",
         "km = KMeans(n_clusters=k, n_init=10, random_state=SEED).fit(Z)",
         "df['cluster'] = km.labels_ + 1",
@@ -576,7 +637,8 @@ def _clustering(v, o, ident, kinds, cols) -> list[str]:
         "pcs = PCA(n_components=2, random_state=SEED).fit_transform(Z)",
         "idx = np.random.default_rng(SEED).choice(len(pcs), size=min(len(pcs), 1500), replace=False)",
         "add_chart({'type': 'scatter', 'id': 'pca', 'title': 'Rows projected on the first two principal components',",
-        "           'x_label': 'PC1', 'y_label': 'PC2', 'note': 'Projection for display only; clusters were found in all features.',",
+        "           'x_label': 'PC1', 'y_label': 'PC2', 'note': f'{len(idx):,} of {len(pcs):,} rows shown. Projection for '",
+        "           'display only; clusters were found in all features.',",
         "           'data': [{'x': float(pcs[i, 0]), 'y': float(pcs[i, 1]), 'group': f'Cluster {km.labels_[i] + 1}'} for i in idx]})",
         "sil = float(scores.set_index('k').loc[k, 'silhouette'])",
         "RESULT['values'].update({'k': k, 'best_k': best_k, 'silhouette': sil, 'k_fixed': bool(K_FIXED)})",

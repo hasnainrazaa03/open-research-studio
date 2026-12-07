@@ -354,8 +354,13 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
     elif len([c for c in mentioned if c["kind"] == "numeric"]) >= 2:
         method, variables = "correlation", {"variables": [c["name"] for c in mentioned if c["kind"] == "numeric"]}
     elif mentioned or y:
-        vs = [c["name"] for c in (mentioned or [y])]
-        method, variables = "descriptive", {"variables": vs, "group": g["name"] if g else None}
+        vs = [c["name"] for c in (mentioned or [y]) if c is not g]
+        if g and not _groupable(g):
+            # Too many categories to compare (e.g. a school name with thousands of values): describe without it.
+            warnings.append(f"'{g['name']}' has {g['n_unique']:,} different values, too many to compare as groups "
+                            "(2–25 are possible). The variables are summarised without grouping.")
+            g = None
+        method, variables = "descriptive", {"variables": vs or [c["name"] for c in mentioned], "group": g["name"] if g else None}
 
     verdict = "yes"
     if method is None:
@@ -633,7 +638,12 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
         if not v.get("features"):
             errors.append("Choose at least one feature.")
         for n in v.get("features") or []:
-            col(n, "feature")
+            c = col(n, "feature")
+            if c and c["kind"] == "text":
+                errors.append(f"'{n}' is free text, so it cannot be used as a feature.")
+            elif c and c["kind"] in {"categorical", "identifier"} and c["n_unique"] > 20:
+                warnings.append(f"'{n}' has {c['n_unique']:,} categories: only the 19 most common are used as separate "
+                                "values, and the rest are grouped together.")
         if v.get("target") in (v.get("features") or []):
             errors.append("The target cannot also be a feature.")
         ts = (plan.get("options") or {}).get("test_size", 0.25)

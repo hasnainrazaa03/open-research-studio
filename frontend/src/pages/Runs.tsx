@@ -36,7 +36,7 @@ export default function RunsPage() {
           <div className="row wrap" role="group" aria-label="Filter runs">
             {(["all", "reproduction", "analysis", "problems"] as const).map((k) => (
               <button key={k} className={`chip-toggle${filter === k ? " on" : ""}`} onClick={() => setFilter(k)} aria-pressed={filter === k}>
-                {{ all: "All runs", reproduction: "Reproductions", analysis: "Analyses", problems: "Needs a look" }[k]} <span className="subtle" style={{ color: "inherit", opacity: .7 }}>{counts[k]}</span>
+                {{ all: "All runs", reproduction: "Reproductions", analysis: "Analyses", problems: "Needs a look" }[k]} <span className="chip-count">{counts[k]}</span>
               </button>
             ))}
           </div>

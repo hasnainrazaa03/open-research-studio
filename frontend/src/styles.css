@@ -148,7 +148,7 @@ button { font: inherit; color: inherit; }
 .nav-item .ic { opacity: .9; flex: none; }
 .nav-item:hover { color: #fff; background: rgba(255, 255, 255, .065); }
 .nav-item.active { background: rgba(119, 105, 255, .2); color: #fff; box-shadow: inset 2px 0 #8f84ff; }
-.nav-item .count { margin-left: auto; font-size: 11.5px; color: #8190a8; font-variant-numeric: tabular-nums; }
+.nav-item .count { margin-left: auto; font-size: 11.5px; color: #a3b0c7; font-variant-numeric: tabular-nums; }  /* ≥ 4.5:1 on the active item too */
 .nav-item .count.alert { color: #2b1d05; background: #edb957; border-radius: 999px; padding: 0 7px; font-weight: 700; line-height: 18px; }
 .nav-item .count.alert.bad { background: #f18771; color: #2d0a04; }
 .sidebar-spacer { flex: 1; min-height: 16px; }
@@ -879,3 +879,4 @@ main:focus { outline: none; }
 
 .ws-dot.bad { background: var(--bad, #d1242f); }
 .t-warn-text { color: var(--warn); }
+.chip-count { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 2px; }  /* same colour as the chip text: full contrast */

@@ -113,7 +113,7 @@ export default function NewProject({ kind }: { kind: Kind }) {
               accept={kind === "paper" ? ".pdf,.csv,.tsv,.xlsx,.parquet,.py,.r,.R,.do,.ipynb,.zip,.md,.txt,.json,.sas,.jl,.m,.sh,.sql,.yaml,.yml" : ".csv,.tsv,.xlsx,.parquet"}
               multiple={kind === "paper"} onFiles={add}
               title={kind === "paper" ? "Drop the paper PDF and any supplementary files" : "Drop a CSV, Excel (.xlsx) or Parquet file"}
-              help={kind === "paper" ? `PDF required. Optional: data (CSV/XLSX/Parquet), code (.py, .R, .do, .ipynb, .zip), codebook. Up to ${limit} MB each.` : `Up to ${limit} MB. The first sheet of an Excel workbook is used.`} />
+              help={kind === "paper" ? `PDF required. Optional: data (CSV/XLSX/Parquet), code (.py, .R, .do, .ipynb, .zip), codebook. Up to ${limit} MB each.` : `Up to ${limit} MB, ${(health?.limits.max_rows ?? 1000000).toLocaleString()} rows and ${health?.limits.max_columns ?? 300} columns. The first sheet of an Excel workbook is used.`} />
             {files.length > 0 && (
               <div className="stack tight" style={{ marginTop: 8 }}>
                 {files.map((f, i) => (
