@@ -1,6 +1,6 @@
 # Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
 .PHONY: setup setup-anthropic dev run build test e2e samples worker-image worker-requirements clean-data \
-        ci db-revision image up down compose-check
+        ci db-revision backup restore image up down compose-check
 
 setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
 	cd backend && uv sync
@@ -42,6 +42,13 @@ worker-requirements: ## Re-pin worker/requirements.txt to backend/uv.lock (after
 db-revision:      ## Write a schema migration from model changes: make db-revision m="add notes.pinned"
 	@test -n "$(m)" || { echo 'Describe the change: make db-revision m="add notes.pinned"'; exit 1; }
 	cd backend && .venv/bin/alembic upgrade head && .venv/bin/alembic revision --autogenerate -m "$(m)"
+
+backup:           ## Back up the data folder (the app may keep running): make backup [out=path.tar.gz]
+	cd backend && .venv/bin/python -m app.backup create $(if $(out),"$(abspath $(out))",)
+
+restore:          ## Restore a backup into an EMPTY folder: make restore archive=x.tar.gz dir=/path/to/new-data
+	@test -n "$(archive)" -a -n "$(dir)" || { echo 'Usage: make restore archive=<backup.tar.gz> dir=<new empty folder>'; exit 1; }
+	cd backend && .venv/bin/python -m app.backup restore "$(abspath $(archive))" --data-dir "$(abspath $(dir))"
 
 image:            ## Build the app's container image (web app + API) as open-research-studio:local
 	docker build -t open-research-studio:local .

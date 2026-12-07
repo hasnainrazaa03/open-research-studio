@@ -95,6 +95,11 @@ class Settings:
     allowed_hosts: tuple[str, ...] = field(default_factory=lambda: tuple(
         h.strip().lower() for h in os.environ.get("ORS_ALLOWED_HOSTS", "").split(",") if h.strip()))
 
+    # Logs: "text" (readable, the default) or "json" (one object per line; the container image sets this).
+    log_format: str = field(default_factory=lambda: os.environ.get("ORS_LOG_FORMAT", "text").strip().lower())
+    # Readiness fails, and Settings warns, when the data folder's disk has less free space than this.
+    min_free_mb: int = field(default_factory=lambda: _int("ORS_MIN_FREE_MB", 500))
+
     # Language-model call limits (0 = no limit). Beyond them the offline assistant answers, and says why.
     llm_max_per_minute: int = field(default_factory=lambda: _int("ORS_LLM_MAX_PER_MINUTE", 20))
     llm_max_per_person_minute: int = field(default_factory=lambda: _int("ORS_LLM_MAX_PER_PERSON_MINUTE", 10))

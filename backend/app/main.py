@@ -23,9 +23,11 @@ from .routers import auth, datasets, notes, papers, projects, runs
 from .services import plans as _plans  # noqa: F401  (registers run post-processors)
 from .services.execution.runner import recover_interrupted_runs
 from .services.execution.sandbox import prepare_docker
+from .logs import RequestLog, setup_logging
+from .ops import readiness
 from .web import SecurityHeaders
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+setup_logging()
 
 
 @asynccontextmanager
@@ -65,6 +67,7 @@ app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), al
                    allow_headers=["*"])
 app.add_middleware(AccessControl)  # who may use the app (app/access.py); runs before everything but the headers
 app.add_middleware(SecurityHeaders)
+app.add_middleware(RequestLog)  # outermost: every request is logged, refusals included (app/logs.py)
 app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(papers.router)
@@ -77,6 +80,14 @@ app.include_router(notes.router)
 def live() -> dict:
     """Liveness: the server process answers. Used by the container's health check."""
     return {"status": "ok"}
+
+
+@app.api_route("/api/health/ready", methods=["GET", "HEAD"], include_in_schema=False)
+def ready() -> JSONResponse:
+    """Readiness: the database answers at the current schema, the data folder is writable, and its disk has room.
+    503 with the names of what failed otherwise (no details: it answers without signing in)."""
+    ok, checks = readiness()
+    return JSONResponse({"status": "ready" if ok else "not_ready", "checks": checks}, status_code=200 if ok else 503)
 
 
 @app.post("/api/samples")

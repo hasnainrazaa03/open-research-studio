@@ -17,6 +17,7 @@ from ..services.common import latest_file, submit_job
 from ..services.datasets.service import process_dataset
 from ..services.execution.sandbox import in_container, sandbox_status
 from ..services.execution.selfcheck import check_isolation
+from ..ops import storage_use
 from ..services.exports import project_bundle
 from ..services.report import build_report, report_markdown
 from ..services.llm import provider_info
@@ -37,6 +38,12 @@ def get_project(db: Session, project_id: str) -> Project:
 def sandbox_check() -> dict:
     """Re-check Docker and run the isolation probe in each sandbox in use (a few seconds)."""
     return check_isolation()
+
+
+@router.get("/storage")
+def storage() -> dict:
+    """How much disk the app uses, by project, and its backups (Settings & privacy → Storage)."""
+    return storage_use()
 
 
 @router.get("/health")

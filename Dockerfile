@@ -34,7 +34,7 @@ LABEL org.opencontainers.image.title="Open Research Studio" \
 ENV PATH=/app/backend/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     HOME=/tmp DOCKER_CONFIG=/tmp/.docker MPLCONFIGDIR=/tmp \
-    ORS_DATA_DIR=/data ORS_HOST=0.0.0.0 ORS_PORT=8000 ORS_WORKER_AUTOBUILD=true
+    ORS_DATA_DIR=/data ORS_HOST=0.0.0.0 ORS_PORT=8000 ORS_WORKER_AUTOBUILD=true ORS_LOG_FORMAT=json
 RUN groupadd --system --gid 10001 ors \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin ors \
  && mkdir -p /data && chown ors:ors /data

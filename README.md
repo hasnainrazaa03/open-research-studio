@@ -228,6 +228,8 @@ backend/
     main.py, config.py, db.py, models.py, storage.py
     serve.py            production server (python -m app.serve) · web.py (security headers) · healthcheck.py
     access.py           who may use the app (this computer / password / sign-in proxy) · ratelimit.py
+    logs.py             JSON/text logs, request log, secret masking · ops.py (readiness, storage use)
+    backup.py           python -m app.backup create | verify | restore
     schema.py           upgrades the database on start (Alembic) · migrations/ (env.py, versions/0001_baseline.py …)
     routers/            projects (workspace, files, report) · papers · datasets · runs (plans, runs, compare,
                         variants, exports) · notes · auth (sign-in page, sign in/out, status)
@@ -263,6 +265,23 @@ e2e/container_check.py  checks a running container (scripts/compose_check.sh dep
 .github/workflows/      ci.yml: every push and pull request (tests, type-check, build, browser, container)
 .claude/agents/         app-tester.md: brief for the independent tester used in the build → test → fix loop
 ```
+
+## Logs, health and backups
+
+- **Logs** go to standard error: readable text by default, one JSON object per line with `ORS_LOG_FORMAT=json` (the container's setting, so `docker compose logs app` feeds a log collector as is). The request log has one line per request: method, the route as a template (`/api/projects/{project_id}`, never the query string), status, duration, size, client address and a request id (`X-Request-ID`, echoed back). Never bodies, headers, cookies or file contents; the values of keys, tokens, secrets and passwords are masked in every line. Successful health checks are not logged.
+- **Health:** `GET /api/health/live` (the process answers; the container's health check) and `GET /api/health/ready` (the database answers at the current schema, the data folder is writable, and its disk has at least `ORS_MIN_FREE_MB`, 500 MB, free; 503 with the names of what failed). Both answer without signing in and reveal nothing else.
+- **Storage:** Settings & privacy → Storage and backups shows where the data is, what the app uses (projects, database, backups), the free space, and every project's size, largest first; it warns when the disk is nearly full.
+- **Backups:** `python -m app.backup create [archive]` (`make backup`) writes one `.tar.gz` while the app keeps running: a consistent copy of the database (SQLite's online backup), every project's files and run outputs, and a manifest with each file's SHA-256 (`verify` checks an archive). Runs in progress, earlier backups and the sign-in secrets are left out. By default it goes to `data/backups/`; **keep a copy elsewhere**, since a backup on the same disk does not survive the disk.
+  - Restore with `python -m app.backup restore <archive> --data-dir <new empty folder>` (`make restore archive=… dir=…`), then start the app with `ORS_DATA_DIR` pointing there. It writes only into an empty folder, checks every file against the manifest before putting anything in place, refuses links and paths outside the folder, upgrades an archive from an older version, and refuses one from a newer version.
+  - With Docker Compose:
+    ```bash
+    docker compose exec -u ors app python -m app.backup create /data/backups/today.tar.gz
+    docker compose cp app:/data/backups/today.tar.gz .                     # off the server's volume
+    # restore into a new installation (an empty volume), e.g. on another server:
+    docker compose run --rm -v "$PWD/today.tar.gz:/restore.tar.gz:ro" app python -m app.backup restore /restore.tar.gz
+    docker compose up -d
+    ```
+    The restored installation uses `ORS_PASSWORD` or generates a new password. `make compose-check` does exactly this round trip and checks that every project and run came back.
 
 ## Changing the database schema
 

@@ -23,6 +23,8 @@ def main() -> None:
         server_header=False,
         timeout_graceful_shutdown=20,
         log_level="info",
+        log_config=None,  # app/logs.py sets up logging (JSON in the container) and its own request log
+        access_log=False,
     )
 
 

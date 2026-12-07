@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { api } from "../api";
-import { Callout, ErrorBox, Loading } from "../components/ui";
-import { initials, setDisplayName, useAppName, useDisplayName } from "../context";
+import { Callout, ErrorBox, fmtBytes, Loading } from "../components/ui";
+import { displayTitle, initials, projPath, setDisplayName, useAppName, useDisplayName } from "../context";
 import { useAsyncAction, useDocumentTitle, useHealth, useResource } from "../hooks";
-import type { AuthStatus, Health, IsolationCheck } from "../types";
+import type { AuthStatus, Health, IsolationCheck, StorageUse } from "../types";
 
 const USED_FOR = { system: "profiling and PDF text", template: "analyses and reproductions", uploaded: "authors' code" };
 
@@ -139,6 +139,42 @@ function modelLimits(l: NonNullable<Health["provider"]["limits"]>) {
   return parts.length ? `At most ${parts.join(", ")}. Beyond that the offline assistant answers, and says why.` : "No limits are set (ORS_LLM_MAX_PER_* are 0).";
 }
 
+function StorageCard() {
+  const st = useResource<StorageUse>("/api/storage");
+  const [all, setAll] = useState(false);
+  const s = st.data;
+  if (st.error) return <ErrorBox error={st.error} title="Storage use could not be read" />;
+  if (!s) return null;
+  const inContainer = s.location.startsWith("the app's data volume");
+  const shown = all ? s.projects : s.projects.slice(0, 5);
+  const b = s.backups;
+  const backupCmd = inContainer ? "docker compose exec -u ors app python -m app.backup create" : "make backup";
+  return (
+    <section className="card card-pad stack" aria-labelledby="storage-title">
+      <div className="row wrap"><Icon name="folder" /><h3 id="storage-title">Storage and backups</h3><span className="badge">{fmtBytes(s.total_bytes)} used</span></div>
+      {s.low_disk && <Callout tone="warn" title="The disk is almost full">Only {fmtBytes(s.disk.free_bytes ?? 0)} is free where the app keeps its data. Uploads and runs may fail: delete projects you no longer need, or move old backups elsewhere.</Callout>}
+      <dl className="kv">
+        <dt>Location</dt><dd className="mono">{s.location}</dd>
+        <dt>Used by the app</dt><dd>{fmtBytes(s.projects_bytes)} in projects · {fmtBytes(s.database_bytes)} database · {fmtBytes(b.bytes)} backups{s.jobs_bytes ? ` · ${fmtBytes(s.jobs_bytes)} runs in progress` : ""}</dd>
+        {s.disk.free_bytes != null && s.disk.total_bytes != null && <><dt>Free on this disk</dt><dd>{fmtBytes(s.disk.free_bytes)} of {fmtBytes(s.disk.total_bytes)}</dd></>}
+      </dl>
+      {s.projects.length > 0 && <div className="table-wrap" style={{ boxShadow: "none" }}><table className="table" aria-label="Disk use by project, largest first">
+        <thead><tr><th>Project</th><th className="num wide-only">Uploaded files</th><th className="num wide-only">Run outputs</th><th className="num">Total</th></tr></thead>
+        <tbody>{shown.map((p) => (
+          <tr key={p.id}><td>{p.title ? <Link to={projPath(p.kind ?? undefined, p.id)}>{displayTitle({ title: p.title, is_sample: p.is_sample })}</Link> : <span className="muted">Leftover folder {p.id} (no project)</span>}</td>
+            <td className="num nowrap wide-only">{fmtBytes(p.files_bytes)}</td><td className="num nowrap wide-only">{fmtBytes(p.runs_bytes)}</td><td className="num nowrap"><strong>{fmtBytes(p.total_bytes)}</strong></td></tr>
+        ))}</tbody>
+      </table></div>}
+      {s.projects.length > 5 && <div><button className="btn sm ghost" onClick={() => setAll(!all)} aria-expanded={all}>{all ? "Show the largest 5" : `Show all ${s.projects.length} projects`}</button></div>}
+      <p className="small muted" style={{ margin: 0 }}>
+        {b.archives ? <>{b.archives} backup{b.archives === 1 ? "" : "s"} here ({fmtBytes(b.archives_bytes)}), the newest <span className="mono">{b.newest_archive}</span>. </> : <>No backups yet. </>}
+        {b.automatic ? <>{b.automatic} automatic cop{b.automatic === 1 ? "y" : "ies"} of the database made before upgrades ({fmtBytes(b.automatic_bytes)}). </> : null}
+        Make a backup with <code>{backupCmd}</code>, and keep a copy off this {inContainer ? "server" : "computer"}: a backup on the same disk does not survive the disk. README → Backups explains restoring.
+      </p>
+    </section>
+  );
+}
+
 function ProfileCard() {
   const name = useDisplayName();
   const [draft, setDraft] = useState(name);
@@ -201,6 +237,7 @@ export default function SettingsPage() {
           {h.provider.note && <Callout tone={h.provider.ready ? "neutral" : "warn"}>{h.provider.note}</Callout>}
           <p className="small subtle" style={{ margin: 0 }}>Model output never decides what code runs: executed code always comes from reviewed templates, and every quote a model cites is checked against the PDF text.</p>
         </section>
+        <StorageCard />
         <CodeExecution initial={h.sandbox} />
       </div>
     </div>

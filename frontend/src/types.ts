@@ -242,6 +242,19 @@ export interface ProviderInfo {
   limits?: { per_minute: number; per_person_minute: number; per_day: number };
 }
 
+/** Disk use by the app (GET /api/storage). */
+export interface StorageUse {
+  location: string;
+  total_bytes: number;
+  database_bytes: number;
+  projects_bytes: number;
+  jobs_bytes: number;
+  disk: { total_bytes: number | null; free_bytes: number | null };
+  low_disk: boolean;
+  projects: { id: string; title: string | null; kind: "paper" | "dataset" | null; is_sample: boolean; files_bytes: number; runs_bytes: number; total_bytes: number; orphan: boolean }[];
+  backups: { bytes: number; archives: number; archives_bytes: number; newest_archive: string | null; automatic: number; automatic_bytes: number };
+}
+
 /** How this installation is protected (GET /api/auth/status). */
 export interface AuthStatus {
   mode: "local" | "password" | "proxy";
