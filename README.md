@@ -34,7 +34,7 @@ cd backend && uv sync && .venv/bin/uvicorn app.main:app --port 8000        # ter
 cd frontend && npm install && npm run dev                                   # terminal 2
 ```
 
-Other tasks: `make test` (backend tests + frontend type-check), `make worker-image` (optional Docker isolation), `make samples` (regenerate sample assets), `make clean-data` (delete all local projects).
+Other tasks: `make test` (backend tests + frontend type-check), `make e2e` (browser run-through of both workflows on an isolated snapshot of HEAD; needs Python Playwright and Chrome), `make worker-image` (optional Docker isolation), `make samples` (regenerate sample assets), `make clean-data` (delete all local projects).
 
 ### Optional: a language model
 
@@ -83,6 +83,7 @@ With Docker running, `make worker-image` builds `ors-worker:latest`; the app the
 3. **Explain**: ask about an item, a section, or anything in the paper. Answers separate the paper's words (stated) from general method knowledge (background) and the system's mapping (inferred).
 4. **Replication guide**: ordered steps across five stages (materials, environment, data preparation, analyses, output checks), each with evidence label, status (*ready / decision needed / blocked*), code, expected output and a check. Edit, reorder, add, delete, mark reviewed; edits are versioned; export to Markdown. **Decide once:** a choice you make for a researcher decision in the guide pre-fills every new reproduction plan (labeled "From your guide") and can still be changed per plan.
 5. **Reproduce one result**: tables and figures are detected and parsed (regression tables: coefficients, standard errors, N, R²; descriptive tables: group statistics). A **reproduction plan** is drafted with sample construction, **researcher decisions** (e.g. how zeros were handled before a log transform, which robust SE estimator, weights), models or summaries, and the reported values to compare. You review, edit and approve it; generated code runs in the sandbox; the result is compared with the paper with explicit tolerances (*rounds to the printed value*; N exact) and given a verdict: **Matched / Partially matched / Did not match / Could not be checked**, with likely causes of discrepancies. Coverage is shown per result; the app never claims the whole paper was reproduced.
+6. **Check, iterate, compare**: reported values are read from the PDF text automatically, so the plan shows the paper's page beside them and highlights where each value is printed (by row and column); values you confirm are marked *checked* and the run record says which values were checked, entered by you, or read automatically. From a run you can **try the other options** for the open researcher decisions (every combination when that is at most 8 runs, otherwise one at a time): each variant is an ordinary approved run, and the app reports which decisions change the match and which only move values within rounding — judged from the computed values, with ties reported as ties. Any two runs of the same result can be **compared** side by side: the plan settings that differ and how every value moved.
 
 ### Offering 2 — Explore a Dataset
 
@@ -94,6 +95,13 @@ With Docker running, `make worker-image` builds `ors-worker:latest`; the app the
 Methods: descriptive summaries · group comparisons (Welch t-test / ANOVA + Kruskal–Wallis / chi-square, effect sizes) · correlations (Pearson + Spearman) · regression (OLS with HC1 robust SEs, or logistic with odds ratios and marginal effects; VIF check; residual plot) · prediction/classification (random forest or linear/logistic; held-out test set, 5-fold CV, baseline, permutation importance, leakage warning) · clustering (k-means with silhouette, explicit "not automatically meaningful" warning) · time trends (aggregation by period, linear trend with CI, coverage warnings).
 
 Each project page shows a **next step** bar (the one recommended action plus progress facts), and every finished run ends with **what to do next** (edit the plan and rerun, ask a follow-up, change a decision, reproduce another result). Dataset runs stay inside the project's Results step. Projects can be renamed and described in place.
+
+### Shared across both workflows
+
+- **Notes**: a dated research notebook on each project, optionally about one plan or run; kept locally, included in the report and export, never sent to a model.
+- **Project report**: one printable page (and Markdown download) per project, built only from what was recorded — coverage, evidence-labelled study summary, gaps, decisions, values and their provenance, sensitivity findings, data-quality findings, caveats and notes. Unattempted results are listed, and samples are labelled.
+- **Data versions**: replacing a data file creates a new version and re-profiles it; plans made for the old version are flagged and keep running on the file they name, and can be updated to the new version as a new draft.
+- **Run comparison** for analyses too (rows used, metrics, the settings that changed).
 
 ### Shared run record
 
@@ -164,11 +172,15 @@ Every run stores: input files with version and SHA-256, the approved plan snapsh
 backend/
   app/
     main.py, config.py, db.py, models.py, storage.py
-    routers/            projects (workspace, files) · papers · datasets · runs (plans + runs + exports)
+    routers/            projects (workspace, files, report) · papers · datasets · runs (plans, runs, compare,
+                        variants, exports) · notes
     services/
       execution/        sandbox.py (backends + policy) · runner.py (run lifecycle) · codegen.py (safe codegen helpers)
       papers/           document · walkthrough · supplements · glossary · assistant · guide · reproduction · service
       datasets/         methods · questions · codegen · interpret · overrides (column-type corrections) · service
+      compare.py        run-vs-run diff of plan settings and values
+      variants.py       decision variants (sensitivity runs) and their effects
+      report.py         project report (sections → printable page and Markdown)
       llm/              base (interface) · anthropic_provider · selection
       plans.py, exports.py, common.py
     worker_scripts/     sandboxed profiling and PDF extraction scripts
@@ -178,18 +190,25 @@ backend/
 frontend/src/
   context.tsx           shared workspace summary, breadcrumbs, local display name, route helpers
   pages/                Home · Projects (paper studies / datasets) · Runs · Workspace · HowItWorks · System (settings)
-                        · NewProject · RunPage · paper/* · dataset/*
+                        · NewProject · RunPage · ComparePage · ReportPage · paper/* · dataset/*
   components/           Shell (sidebar, top bar, search, attention menu, start dialog) · ProjectHeader (editable title,
-                        next-step bar) · ProjectRow · RunsTable
+                        next-step bar) · PagePane (paper page beside values) · DecisionVariants · CompareWith · Notes
+                        · ProjectRow · RunsTable
                         · Evidence (labels + source viewer) · RunView · PlanCommon · charts · CodeView · DataTable · ui
   styles.css            design tokens and components (DM Sans + Manrope, bundled locally via @fontsource)
 worker/Dockerfile       container image for isolated runs
+e2e/run_through.py      browser run-through of both workflows (scripts/e2e.sh serves an isolated snapshot)
+.claude/agents/         app-tester.md: brief for the independent tester used in the build → test → fix loop
 ```
 
 ## Testing
 
-`make test` runs 35 backend tests (column-type corrections and pinning, guide decisions carried into plans, upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
+`make test` runs 43 backend tests (run comparison and variant families, decision sensitivity, notes, reports, data versions, column-type corrections and pinning, guide decisions carried into plans, upload validation, sandbox isolation and time limits, code-injection through hostile column names, secret isolation, quote verification, table parsing, Table 1/Table 2 reproduction and a deliberate discrepancy, all seven analysis methods in the sandbox, end-to-end API flows including approval gating, plan versioning, exports and deletion) and the frontend type-check.
 
 ## Renaming
 
 Change `ORS_APP_NAME` in `.env` (shown throughout the UI and in exports) and the fallback `name` and two-line sidebar `wordmark` in `frontend/src/brand.ts`; the `<title>` in `frontend/index.html` and the favicon are the only other places the name appears.
+
+### How changes are tested
+
+Each feature step is committed and then checked by an independent tester (`.claude/agents/app-tester.md`) that serves that exact commit with `scripts/snapshot-server.sh` (a git worktree, its own port and an empty workspace), runs the backend tests, the type-check and `e2e/run_through.py`, and explores the feature in a browser. Its verified findings are fixed in follow-up commits titled "fixes from independent testing".
