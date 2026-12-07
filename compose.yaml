@@ -1,0 +1,47 @@
+# Open Research Studio with Docker Compose, on a server or your own computer:
+#
+#   cp .env.example .env        # optional: settings (language model, limits); keys stay on the server
+#   docker compose up -d --build
+#   then open http://127.0.0.1:8000
+#
+# One service: the app (web UI and API). Each run starts its own disposable container from the worker image, through
+# the host's Docker (the socket mounted below); on the first start the app builds that image if it is missing (a few
+# minutes). Projects, files, runs and the database live in the "ors-data" volume, which survives restarts, upgrades
+# and `docker compose down` (only `down -v` deletes it). See README → "Run it with Docker Compose".
+name: open-research-studio
+
+services:
+  app:
+    build: .
+    image: ${ORS_IMAGE:-open-research-studio:local}
+    restart: unless-stopped
+    init: true
+    ports:
+      # The host's loopback address only, so nothing outside this machine can reach it. To serve other machines,
+      # put a reverse proxy with HTTPS in front (README), rather than publishing on 0.0.0.0.
+      - "${ORS_PUBLISH_ADDRESS:-127.0.0.1}:${ORS_PUBLISH_PORT:-8000}:8000"
+    env_file:
+      - path: ${ORS_ENV_FILE:-.env}
+        required: false
+    environment:
+      ORS_DATA_DIR: /data
+      ORS_HOST: 0.0.0.0
+      ORS_PORT: "8000"
+    volumes:
+      - ors-data:/data
+      # Lets the app start the run containers. Whatever can use this socket controls the host's Docker, so only this
+      # service gets it, the app runs as an unprivileged user with every capability dropped, and the port is
+      # published on loopback only. Remove the line to run without Docker: code from the app's templates then runs in
+      # a separate process inside this container, and code supplied with papers is never executed.
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]  # only for the entrypoint to switch to the unprivileged "ors" user
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+volumes:
+  ors-data:

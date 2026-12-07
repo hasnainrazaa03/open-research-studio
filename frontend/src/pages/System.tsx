@@ -55,8 +55,8 @@ function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
         {sb.uploaded.backend ? <> Code uploaded with a paper can run too.</> : <> Code uploaded with a paper is not run.</>}
       </p>
       {!docker.available && (
-        <Callout tone={active === "process" ? "warn" : "info"} title={docker.state === "not_installed" ? "Docker is not installed" : "Docker isolation is off"}>
-          {withCommands(docker.reason)} Until then, {active ? <>analyses use the {label(active)}, and </> : null}code uploaded with papers is shown but not run.
+        <Callout tone={active === "process" ? "warn" : "info"} title={docker.state === "building" ? "Preparing Docker isolation" : docker.state === "not_installed" ? "Docker is not installed" : "Docker isolation is off"}>
+          {withCommands(docker.reason)}{docker.state !== "building" && <> Until then, {active ? <>analyses use the {label(active)}, and </> : null}code uploaded with papers is shown but not run.</>}
         </Callout>
       )}
       <div className="table-wrap" style={{ boxShadow: "none" }}><table className="table" aria-label="Where each kind of code runs">

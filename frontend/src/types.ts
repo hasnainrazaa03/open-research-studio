@@ -68,7 +68,7 @@ export interface SandboxInfo {
 
 export interface DockerStatus {
   available: boolean;
-  state: "ready" | "not_installed" | "not_running" | "image_missing" | "image_outdated";
+  state: "ready" | "not_installed" | "not_running" | "image_missing" | "image_outdated" | "unusable_path" | "building" | "build_failed";
   reason: string;
   image: string;
   custom_image: boolean;

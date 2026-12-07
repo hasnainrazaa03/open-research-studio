@@ -64,7 +64,8 @@ function useScrollableRegions() {
 
 export default function App() {
   useScrollableRegions();
-  const health = useResource<Health>("/api/health", () => false);
+  // Re-read while the worker image is being built (a new server's first start), so the app notices when it is ready.
+  const health = useResource<Health>("/api/health", (d) => d.sandbox.docker.state === "building", 10000);
   // One workspace summary feeds the sidebar counts, search, attention menu and home page.
   const ws = useResource<WS>("/api/workspace", () => true, 5000);
   // The server stopped answering (it was running before, or never started): say so everywhere, since pages keep

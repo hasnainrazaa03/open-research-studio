@@ -66,6 +66,9 @@ except OSError as exc:
 # 3. Reading other projects, and the home folder
 for key, label, path in [("read_projects", "See your other projects", args["projects_dir"]),
                          ("read_home", "See your home folder", args["home"])]:
+    if path is None:
+        add(key, label, True, "the app runs in its own container, which holds no home folders")
+        continue
     try:
         os.listdir(path)
         add(key, label, False, "the folder could be listed")

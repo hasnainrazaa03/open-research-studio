@@ -22,6 +22,8 @@ Code-origin policy (see ``select_backend``):
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import os
 import re
 import shutil
@@ -291,8 +293,18 @@ class ProcessBackend(Backend):
     def available(self) -> bool:
         return True
 
+    _unshare_ok: tuple[str | None] | None = None
+
     def _unshare(self) -> str | None:
-        return shutil.which("unshare") if sys.platform.startswith("linux") else None
+        """`unshare` if it can give a process its own, empty network here. Inside an unprivileged container (the
+        app's own image) user namespaces are usually refused, and a run that tried would fail; checked once."""
+        if ProcessBackend._unshare_ok is None:
+            path = shutil.which("unshare") if sys.platform.startswith("linux") else None
+            if path:
+                r = _quiet([path, "--net", "--map-root-user", "true"], timeout=5)
+                path = path if r is not None and r.returncode == 0 else None
+            ProcessBackend._unshare_ok = (path,)
+        return ProcessBackend._unshare_ok[0]
 
     def info(self, limits: Limits) -> BackendInfo:
         net = self._unshare() is not None
@@ -350,9 +362,78 @@ def _quiet(cmd: list[str], timeout: float = 10) -> subprocess.CompletedProcess |
         return None
 
 
+def in_container() -> bool:
+    """True when the app itself runs in a container (the image built from the repository's Dockerfile)."""
+    return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+
+
+def _own_container_id() -> str | None:
+    """This container's id, from the files Docker mounts into it (hostname, resolv.conf), else from HOSTNAME."""
+    try:
+        m = re.search(r"/containers/([0-9a-f]{64})/", Path("/proc/self/mountinfo").read_text())
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    host = os.environ.get("HOSTNAME", "")
+    return host if re.fullmatch(r"[0-9a-f]{12,64}", host) else None
+
+
+_host_dir_cache: tuple[Path | None, str] | None = None
+
+
+def host_data_dir() -> tuple[Path | None, str]:
+    """Where the data folder is as the Docker daemon sees it, and if it cannot be found, why.
+
+    Run containers mount folders by their path on the Docker host. When the app runs directly on the host that is
+    the data folder's own path. When the app runs in a container (compose.yaml), the data folder is a volume or
+    bind mount of that container, and its host path is read from ``docker inspect`` of this container. Set
+    ORS_HOST_DATA_DIR to give it explicitly."""
+    global _host_dir_cache
+    if settings.host_data_dir:
+        return Path(settings.host_data_dir), ""
+    if not in_container():
+        return settings.data_dir.resolve(), ""
+    if _host_dir_cache is not None and _host_dir_cache[0] is not None:
+        return _host_dir_cache
+    docker, cid = _docker_cli(), _own_container_id()
+    result: tuple[Path | None, str] = (None, "the app could not find its own container's id")
+    if docker and cid:
+        r = _quiet([docker, "inspect", "--format", "{{json .Mounts}}", cid], timeout=10)
+        try:
+            mounts = json.loads(r.stdout) if r is not None and r.returncode == 0 else None
+        except ValueError:
+            mounts = None
+        if mounts is None:
+            result = (None, "Docker did not describe the app's own container")
+        else:
+            data = settings.data_dir.resolve()
+            best = None
+            for m in mounts:
+                dest = Path(m.get("Destination") or "/nonexistent")
+                if (data == dest or dest in data.parents) and m.get("Source"):
+                    if best is None or len(dest.parts) > len(best[0].parts):
+                        best = (dest, m["Source"])
+            result = ((Path(best[1]) / data.relative_to(best[0]), "") if best else
+                      (None, f"the data folder ({data}) is not on a Docker volume or bind mount"))
+    _host_dir_cache = result
+    return result
+
+
+def host_path(path: Path) -> Path:
+    """``path`` (inside the data folder) as the Docker daemon sees it."""
+    host, why = host_data_dir()
+    if host is None:
+        raise ValueError(f"Run containers cannot see the app's files: {why}. Mount a volume at the data folder "
+                         "(compose.yaml does) or set ORS_HOST_DATA_DIR to its path on the Docker host.")
+    return host / path.resolve().relative_to(settings.data_dir.resolve())
+
+
 def _owner_id() -> str:
-    """Labels this installation's containers (by its data folder), so cleanup never touches another app's."""
-    return hashlib.sha256(str(settings.data_dir.resolve()).encode()).hexdigest()[:12]
+    """Labels this installation's containers (by its data folder as the Docker host sees it, so two installations
+    in containers that both use /data still differ), so cleanup never touches another app's."""
+    host, _ = host_data_dir()
+    return hashlib.sha256(str(host or settings.data_dir.resolve()).encode()).hexdigest()[:12]
 
 
 class DockerBackend(Backend):
@@ -368,11 +449,11 @@ class DockerBackend(Backend):
         now = time.monotonic()
         if not refresh and DockerBackend._cache and now - DockerBackend._cache[0] < 30:
             return DockerBackend._cache[1]
-        st = self._check()
+        st = self._check(force_build=refresh)
         DockerBackend._cache = (time.monotonic(), st)
         return st
 
-    def _check(self) -> dict:
+    def _check(self, force_build: bool = False) -> dict:
         image = self.image()
         base = {"available": False, "image": image, "custom_image": bool(settings.docker_image)}
         docker = _docker_cli()
@@ -380,20 +461,39 @@ class DockerBackend(Backend):
             return base | {"state": "unusable_path", "reason": f"The data folder's path ({settings.data_dir}) contains "
                            "':', which Docker cannot mount. Set ORS_DATA_DIR in .env to a folder whose path has no ':'."}
         if not docker:
+            if in_container():
+                return base | {"state": "not_installed", "reason": "The app runs in a container without access to "
+                               "Docker. Mount the host's Docker socket into it (compose.yaml does) to run code in "
+                               "disposable containers."}
             return base | {"state": "not_installed", "reason": "Docker is not installed. Install Docker Desktop (or "
                            "Docker Engine) to run code in disposable containers."}
         fmt = "{{.Id}}|{{.Created}}|{{range .Config.Env}}{{.}};{{end}}"
         r = _quiet([docker, "image", "inspect", "--format", fmt, image], timeout=10)
         if r is not None and r.returncode == 0:
+            host, why = host_data_dir()
+            if host is None:
+                return base | {"state": "unusable_path", "reason": f"Docker is running, but run containers cannot "
+                               f"see the app's files: {why}. Mount a volume at the data folder (compose.yaml does) "
+                               "or set ORS_HOST_DATA_DIR to its path on the Docker host."}
             image_id, created, env = (r.stdout.strip().split("|") + ["", ""])[:3]
             py = next((e.split("=", 1)[1] for e in env.split(";") if e.startswith("PYTHON_VERSION=")), "")
             return base | {"available": True, "state": "ready", "reason": "", "image_id": image_id[:19],
                            "created": created[:19], "python": py}
         info = _quiet([docker, "info", "--format", "{{.ServerVersion}}"], timeout=10)
         if info is None or info.returncode != 0 or not info.stdout.strip():
+            if in_container():
+                denied = info is not None and "permission denied" in (info.stderr or "").lower()
+                return base | {"state": "not_running", "reason": (
+                    "The app cannot use the host's Docker socket (permission denied). Start the container as root "
+                    "so its entrypoint can grant the socket's group, or add that group (group_add in compose.yaml)."
+                    if denied else "The app runs in a container and cannot reach Docker. Check that the host's "
+                    "Docker is running and its socket is mounted at /var/run/docker.sock (compose.yaml does).")}
             return base | {"state": "not_running", "reason": "Docker is installed but not running. Start Docker "
                            "Desktop; the app notices within 30 seconds (or press Check isolation in Settings & "
                            "privacy)."}
+        build = WorkerImageBuild.state(self, force=force_build)
+        if build is not None:
+            return base | build
         if settings.docker_image:
             return base | {"state": "image_missing", "reason": f"Docker is running, but the image {image} (set by "
                            "ORS_DOCKER_IMAGE) does not exist. Build it, or remove ORS_DOCKER_IMAGE from .env to use "
@@ -428,7 +528,7 @@ class DockerBackend(Backend):
         return f"{uid}:{gid}" if uid != 0 else "65534:65534"
 
     def command(self, job_dir: Path, argv: list[str], limits: Limits, name: str) -> list[str]:
-        job = job_dir.resolve()
+        job = host_path(job_dir)
         if ":" in str(job):
             raise ValueError("The data folder's path contains ':', which Docker cannot mount. Set ORS_DATA_DIR to a "
                              "path without ':'.")
@@ -540,6 +640,64 @@ class DockerBackend(Backend):
         )
 
 
+class WorkerImageBuild:
+    """Builds the worker image from this version's recipe when it is missing, if ORS_WORKER_AUTOBUILD is on (the
+    app's container image turns it on, so `docker compose up` is enough on a new server). One build at a time; a
+    failed build is retried only after 10 minutes, or when Settings & privacy re-checks."""
+
+    _lock = threading.Lock()
+    _thread: threading.Thread | None = None
+    _failed: tuple[float, str] | None = None  # (monotonic time, last lines of the build's output)
+    LOG_LINES = 12
+
+    @classmethod
+    def state(cls, backend: "DockerBackend", force: bool = False) -> dict | None:
+        """The status to show while the image is missing, or None to report it as missing (no automatic build)."""
+        if not settings.worker_autobuild or settings.docker_image:
+            return None
+        with cls._lock:
+            if cls._thread is not None and cls._thread.is_alive():
+                return cls._building()
+            if cls._failed is not None and not force and time.monotonic() - cls._failed[0] < 600:
+                return {"state": "build_failed", "reason": "Building the worker image failed, so runs cannot use "
+                        "Docker yet. Its last output: " + cls._failed[1] + " Check that the server can reach the "
+                        "internet (the build downloads Python packages), then press Check isolation in Settings & "
+                        "privacy to try again.", "build_log": cls._failed[1]}
+            cls._failed = None
+            cls._thread = threading.Thread(target=cls._build, args=(backend.image(),), name="ors-worker-build",
+                                           daemon=True)
+            cls._thread.start()
+            return cls._building()
+
+    @staticmethod
+    def _building() -> dict:
+        return {"state": "building", "reason": "The worker image for this version is being built (a few minutes the "
+                "first time). Runs use Docker as soon as it is ready; until then code from the app's templates runs "
+                "in the strongest other sandbox, and code supplied with a paper is not executed."}
+
+    @classmethod
+    def _build(cls, image: str) -> None:
+        docker = _docker_cli() or "docker"
+        tag = image.split(":", 1)[1]
+        # Only the version's own tag: other installations on the same Docker may use other versions of the image.
+        cmd = [docker, "build", "-t", image, "--label", f"org.openresearchstudio.worker={tag}", str(WORKER_DIR)]
+        logging.getLogger("ors.sandbox").info("Building the worker image %s", image)
+        tail = ""
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)  # noqa: S603 - fixed argv
+            ok = r.returncode == 0
+            tail = " ".join((r.stdout + r.stderr).strip().splitlines()[-cls.LOG_LINES:])[-1200:]
+        except (subprocess.SubprocessError, OSError) as exc:
+            ok, tail = False, str(exc)
+        with cls._lock:
+            cls._failed = None if ok else (time.monotonic(), tail or "no output")
+        DockerBackend._cache = None
+        if ok:
+            logging.getLogger("ors.sandbox").info("Built the worker image %s", image)
+        else:
+            logging.getLogger("ors.sandbox").warning("Building the worker image failed: %s", tail)
+
+
 def outputs_largest(out_dir: Path) -> int:
     largest = 0
     for root, _dirs, names in os.walk(out_dir, followlinks=False):
@@ -589,6 +747,13 @@ def cleanup_containers() -> int:
     if ids:
         _quiet([docker, "rm", "-f", *ids], timeout=30)
     return len(ids)
+
+
+def prepare_docker() -> None:
+    """At startup: remove containers an earlier server process left behind, and check Docker once, which starts
+    building the worker image if it is missing and ORS_WORKER_AUTOBUILD is on."""
+    cleanup_containers()
+    BACKENDS["docker"].status(refresh=True)
 
 
 BACKENDS: dict[str, Backend] = {

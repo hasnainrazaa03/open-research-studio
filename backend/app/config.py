@@ -67,12 +67,22 @@ class Settings:
     sandbox: str = field(default_factory=lambda: os.environ.get("ORS_SANDBOX", "auto").lower())
     # Empty means the image built from this version's worker/ recipe (make worker-image), which the app checks for.
     docker_image: str = field(default_factory=lambda: os.environ.get("ORS_DOCKER_IMAGE", "").strip())
+    # Build the worker image automatically when it is missing (on in the app's container image).
+    worker_autobuild: bool = field(default_factory=lambda: _bool("ORS_WORKER_AUTOBUILD", False))
+    # The data folder's path on the Docker host, when the app runs in a container and cannot find it by itself.
+    host_data_dir: str = field(default_factory=lambda: os.environ.get("ORS_HOST_DATA_DIR", "").strip())
     run_timeout_s: int = field(default_factory=lambda: _int("ORS_RUN_TIMEOUT_S", 180))
     run_memory_mb: int = field(default_factory=lambda: _int("ORS_RUN_MEMORY_MB", 2048))
     run_cpu_s: int = field(default_factory=lambda: _int("ORS_RUN_CPU_S", 240))
     max_parallel_runs: int = field(default_factory=lambda: _int("ORS_MAX_PARALLEL_RUNS", 2))
 
     seed_samples: bool = field(default_factory=lambda: _bool("ORS_SEED_SAMPLES", True))
+
+    # Serving (python -m app.serve, used by the container image and make run).
+    host: str = field(default_factory=lambda: os.environ.get("ORS_HOST", "127.0.0.1").strip())
+    port: int = field(default_factory=lambda: _int("ORS_PORT", 8000))
+    # Reverse proxies whose X-Forwarded-For / X-Forwarded-Proto headers are believed (comma-separated IPs or CIDRs).
+    trusted_proxies: str = field(default_factory=lambda: os.environ.get("ORS_TRUSTED_PROXIES", "127.0.0.1").strip())
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             o.strip()

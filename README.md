@@ -60,6 +60,25 @@ With Docker running, `make worker-image` (also run by `make setup`) builds the w
 
 ---
 
+## Run it with Docker Compose
+
+The repository's `Dockerfile` builds one image holding the built web app and the API, served with production settings (one process, no auto-reload, no `Server` header). `compose.yaml` runs it with a persistent data volume. Only Docker (Engine with Compose v2.24+, or Docker Desktop) is needed on the machine:
+
+```bash
+cp .env.example .env            # optional: language model, limits; keys stay in the container's environment
+docker compose up -d --build    # or: make up
+# open http://127.0.0.1:8000
+```
+
+- **Runs still use disposable containers.** The app's container gets the host's Docker socket and starts a separate worker container for every run, exactly as on a laptop (no network, read-only, limits). On the first start it builds the worker image itself if it is missing (a few minutes; Settings & privacy shows "Preparing Docker isolation", and the sample projects wait for it). Whatever can use the Docker socket controls the host's Docker, so: only the app's service gets it; the app runs as an unprivileged user (uid 10001; the entrypoint starts as root only to grant the socket's group) with every capability dropped, `no-new-privileges` and a read-only filesystem; and the port is published on `127.0.0.1` only. Remove the socket line in `compose.yaml` to run without Docker: template code then runs in a separate process inside the app's container (the network is not blocked there, and Settings says so) and code supplied with papers is never executed.
+- **Data** (database, uploads, run outputs) lives in the `ors-data` volume, which survives `docker compose restart`, `down` and image rebuilds; only `docker compose down -v` deletes it. To keep it in a host folder instead, replace `ors-data:/data` with a bind mount and give the folder to uid 10001 (`sudo chown -R 10001:10001 <folder>`); the entrypoint stops with that hint if it cannot write there. Run containers mount the run folders by their path on the host, which the app reads from `docker inspect` of its own container (or `ORS_HOST_DATA_DIR`).
+- **Reaching it from other machines.** Leave the port on `127.0.0.1` and put a reverse proxy with HTTPS in front (Caddy, nginx, Traefik). Set `ORS_TRUSTED_PROXIES` to the proxy's address as the container sees it (for a proxy on the host, the Docker network's gateway, e.g. `172.18.0.1`) so client addresses and HTTPS are recognised.
+- **Updating:** `git pull && docker compose up -d --build`. If the update changes the worker recipe, the app builds the new worker image on start.
+- `ORS_PUBLISH_ADDRESS` / `ORS_PUBLISH_PORT` change where it is published, `ORS_IMAGE` the image name, `ORS_ENV_FILE` the settings file.
+- `make compose-check` (`scripts/compose_check.sh`) checks all of this end to end under a throwaway project name, volume and port: the samples' runs, including the authors' own code, executed in worker containers; the isolation check blocks everything; projects and runs survive a restart and a recreated container; and the container log has no errors.
+
+---
+
 ## How it works
 
 ```

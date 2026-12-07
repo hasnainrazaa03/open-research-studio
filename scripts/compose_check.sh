@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Check the app's container setup end to end, without touching your own data or compose project:
+# start compose.yaml under a throwaway project name (its own volume and port), check it (e2e/container_check.py),
+# restart it and recreate it and check that every project and run survived, then remove the throwaway containers
+# and volume.
+#
+#   scripts/compose_check.sh [port]      default port 8790
+#   ORS_CHECK_KEEP=1 scripts/compose_check.sh   leave it running afterwards (remove it with the command printed)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PORT="${1:-8790}"
+PROJECT="ors-check-$(date +%s)"
+WORK="$(mktemp -d -t ors-compose.XXXXXX)"
+printf 'ORS_LLM_PROVIDER=mock\nORS_SEED_SAMPLES=true\n' > "$WORK/app.env"
+export ORS_ENV_FILE="$WORK/app.env" ORS_PUBLISH_ADDRESS=127.0.0.1 ORS_PUBLISH_PORT="$PORT"
+export ORS_IMAGE="${ORS_IMAGE:-open-research-studio:check}"
+dc() { docker compose -f "$ROOT/compose.yaml" -p "$PROJECT" "$@"; }
+cleanup() {
+  if [ -n "${ORS_CHECK_KEEP:-}" ]; then
+    echo "Left running on http://127.0.0.1:$PORT. Remove with: docker compose -f $ROOT/compose.yaml -p $PROJECT down -v"
+  else
+    dc down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+check() { ORS_BASE="http://127.0.0.1:$PORT" python3 "$ROOT/e2e/container_check.py" "$@"; }
+
+echo "== Building and starting $PROJECT on port $PORT"
+dc up -d --build --wait --wait-timeout 300
+check --snapshot "$WORK/ids.json"
+echo "== Restarting the container"
+dc restart >/dev/null
+dc up -d --wait --wait-timeout 120 >/dev/null
+check --compare "$WORK/ids.json"
+echo "== Removing and recreating the container (the data volume stays)"
+dc down >/dev/null
+dc up -d --wait --wait-timeout 120 >/dev/null
+check --compare "$WORK/ids.json"
+echo "== Container log: errors"
+if dc logs app 2>&1 | grep -E "Traceback|ERROR" ; then echo "FAIL: errors in the container log"; exit 1; fi
+echo "Compose check passed."

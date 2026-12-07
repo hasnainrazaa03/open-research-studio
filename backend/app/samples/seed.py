@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import logging
 import threading
+import time
 from pathlib import Path
 
 from sqlalchemy import select
@@ -152,5 +153,16 @@ def seed_samples(only_missing: bool = True) -> list[str]:
         return created
 
 
+def _seed_when_sandbox_settled(max_wait_s: float = 900) -> None:
+    """On a new server the worker image may still be building: wait for it (up to 15 minutes), so the samples'
+    runs use Docker, as later runs will, instead of a weaker sandbox or "not executed"."""
+    from ..services.execution.sandbox import BACKENDS
+
+    deadline = time.monotonic() + max_wait_s
+    while BACKENDS["docker"].status()["state"] == "building" and time.monotonic() < deadline:
+        time.sleep(5)
+    seed_samples()
+
+
 def seed_in_background() -> None:
-    threading.Thread(target=seed_samples, daemon=True, name="ors-seed").start()
+    threading.Thread(target=_seed_when_sandbox_settled, daemon=True, name="ors-seed").start()

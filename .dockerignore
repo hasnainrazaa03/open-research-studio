@@ -1,0 +1,18 @@
+# Only what the app image needs goes into the build context. Never your data, secrets or local tool folders.
+.env
+.env.*
+!.env.example
+data/
+**/.venv/
+**/node_modules/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+frontend/dist/
+*.tsbuildinfo
+.git/
+.github/
+.claude/
+.DS_Store
+backend/tests/
+e2e/

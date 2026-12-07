@@ -1,5 +1,6 @@
 # Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
-.PHONY: setup setup-anthropic dev run build test e2e samples worker-image worker-requirements clean-data
+.PHONY: setup setup-anthropic dev run build test e2e samples worker-image worker-requirements clean-data \
+        image up down compose-check
 
 setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
 	cd backend && uv sync
@@ -17,8 +18,8 @@ dev:              ## API on :8000 (auto-reload) + web app on :5173
 build:            ## Build the web app into frontend/dist
 	cd frontend && npm run build
 
-run: build        ## Single process: API + built web app on http://127.0.0.1:8000
-	cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+run: build        ## Single process with production settings: API + built web app on http://127.0.0.1:8000
+	cd backend && .venv/bin/python -m app.serve
 
 e2e:              ## Browser run-through on an isolated snapshot of HEAD (needs Python Playwright + Chrome)
 	./scripts/e2e.sh
@@ -35,6 +36,19 @@ worker-image:     ## Build the Docker image runs use when Docker is running (nee
 
 worker-requirements: ## Re-pin worker/requirements.txt to backend/uv.lock (after changing backend dependencies)
 	cd backend && .venv/bin/python scripts/worker_requirements.py
+
+image:            ## Build the app's container image (web app + API) as open-research-studio:local
+	docker build -t open-research-studio:local .
+
+up:               ## Run the app with Docker Compose on http://127.0.0.1:8000 (data in the ors-data volume)
+	docker compose up -d --build
+	@echo "Starting on http://127.0.0.1:8000. On a new server the worker image builds first (a few minutes)."
+
+down:             ## Stop the Compose app (its data volume is kept)
+	docker compose down
+
+compose-check:    ## Check the container setup end to end on a throwaway project, volume and port (8790)
+	./scripts/compose_check.sh
 
 clean-data:       ## Delete ALL local projects, files and runs (./data)
 	rm -rf data
