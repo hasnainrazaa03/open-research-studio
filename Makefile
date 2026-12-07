@@ -1,5 +1,5 @@
 # Open Research Studio — common tasks. Requires: uv (Python), Node.js 20+ and npm.
-.PHONY: setup setup-anthropic dev run build test samples worker-image clean-data
+.PHONY: setup setup-anthropic dev run build test e2e samples worker-image clean-data
 
 setup:            ## Install backend (Python 3.12 via uv) and frontend dependencies
 	cd backend && uv sync
@@ -17,6 +17,9 @@ build:            ## Build the web app into frontend/dist
 
 run: build        ## Single process: API + built web app on http://127.0.0.1:8000
 	cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+e2e:              ## Browser run-through on an isolated snapshot of HEAD (needs Python Playwright + Chrome)
+	./scripts/e2e.sh
 
 test:             ## Backend tests + frontend type-check
 	cd backend && .venv/bin/python -m pytest -q
