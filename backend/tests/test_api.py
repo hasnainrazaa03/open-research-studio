@@ -100,6 +100,11 @@ def test_paper_flow(client, assets):
 
     g = client.get(f"/api/papers/{p['id']}/guide/export")
     assert g.status_code == 200 and "Replication guide" in g.text
+    guide = client.get(f"/api/papers/{p['id']}").json()["guide"]
+    ok = client.put(f"/api/papers/{p['id']}/guide", json={"steps": guide["steps"], "base_version": guide["version"]})
+    assert ok.status_code == 200
+    stale = client.put(f"/api/papers/{p['id']}/guide", json={"steps": guide["steps"], "base_version": guide["version"]})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "stale"
 
 
 def test_bad_upload_is_reported(client):
@@ -338,4 +343,30 @@ def test_report_markdown_is_literal_and_downloads_have_safe_names(client):
     assert "Широкополосный 研究 \\*study\\*" in r.text and "line one  \n  line two" in r.text
     assert "No dataset has been profiled yet" in r.text
     assert client.get(f"/api/projects/{p['id']}/export").status_code == 200
+    client.delete(f"/api/projects/{p['id']}")
+
+
+def test_concurrent_edits_are_refused_not_lost(client, assets):
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Two tabs"}).json()
+    with (assets / "district_indicators.csv").open("rb") as f:
+        client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", f)})
+    _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None)
+    plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "How do graduation rates differ by locale?"}).json()["plan"]
+    tab_a, tab_b = dict(plan), dict(plan)   # both tabs loaded the same draft
+    a_data = plan["data"] | {"variables": {**plan["data"]["variables"], "group": "region"}}
+    saved = client.put(f"/api/plans/{plan['id']}", json={"data": a_data, "if_match": tab_a["etag"]})
+    assert saved.status_code == 200 and saved.json()["etag"] != tab_a["etag"]
+    # Tab B still holds the old etag: its save and its approval are refused, nothing is overwritten
+    r = client.put(f"/api/plans/{plan['id']}", json={"data": plan["data"], "if_match": tab_b["etag"]})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "stale"
+    r = client.post(f"/api/plans/{plan['id']}/approve", json={"if_match": tab_b["etag"]})
+    assert r.status_code == 409
+    assert client.get(f"/api/plans/{plan['id']}").json()["data"]["variables"]["group"] == "region"
+    # Approving what you saw works; then a second "new version" from the approved plan points to the first draft
+    fresh = client.get(f"/api/plans/{plan['id']}").json()
+    assert client.post(f"/api/plans/{plan['id']}/approve", json={"if_match": fresh["etag"]}).status_code == 200
+    approved = client.get(f"/api/plans/{plan['id']}").json()
+    v2 = client.put(f"/api/plans/{plan['id']}", json={"data": approved["data"], "if_match": approved["etag"]}).json()
+    again = client.put(f"/api/plans/{plan['id']}", json={"data": approved["data"], "if_match": approved["etag"]})
+    assert again.status_code == 409 and again.json()["error"]["latest_id"] == v2["id"]
     client.delete(f"/api/projects/{p['id']}")

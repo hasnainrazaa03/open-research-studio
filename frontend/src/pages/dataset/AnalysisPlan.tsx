@@ -60,7 +60,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
   const method = state.methods.find((m) => m.key === data.method);
   const setVar = (k: string, val: unknown) => change((d) => { d.variables = { ...d.variables, [k]: val }; });
   const setOpt = (k: string, val: unknown) => change((d) => { d.options = { ...d.options, [k]: val }; });
-  const save = async () => { const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data }); setDirty(false); setPlan(p); onChanged(p); return p; };
+  const save = async () => { const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data, if_match: plan.etag }); setDirty(false); setPlan(p); onChanged(p); return p; };
 
   const switchMethod = (m: string) => change((d) => {
     d.method = m;

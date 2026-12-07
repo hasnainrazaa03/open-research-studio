@@ -196,6 +196,8 @@ export interface PlanRec {
   errors?: string[];
   warnings?: string[];
   code_preview?: string;
+  /** Changes whenever the plan changes; sent back on save/approve to detect edits made in another tab. */
+  etag?: string;
   /** Analysis plans: the columns of the data version this plan names. */
   columns?: ColumnProfile[];
 }

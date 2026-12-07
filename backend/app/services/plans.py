@@ -120,13 +120,38 @@ def plan_view(db: Session, plan: Plan) -> dict:
         except Exception as exc:  # surface generation problems as a plan error, not a 500
             code_error = f"Could not generate code for this plan: {exc}"
     out = {**plan.to_dict(), "errors": errors + ([code_error] if code_error else []), "warnings": warnings,
-           "code_preview": code}
+           "code_preview": code, "etag": plan_etag(plan)}
     if plan.kind == "analysis":
         # The columns of the data version this plan names, for the plan editor's choices.
         prof = _profile(db, plan) or {}
         out["columns"] = [{k: c.get(k) for k in ("name", "kind", "pct_missing", "n_unique", "roles", "dtype")}
                           for c in prof.get("columns", [])]
     return out
+
+
+def plan_etag(plan: Plan) -> str:
+    """Changes whenever the plan's content, status or title changes; sent back by editors to detect edits made
+    elsewhere (another tab or window) since they loaded the plan."""
+    return content_hash({"data": plan.data, "status": plan.status, "title": plan.title, "version": plan.version})[:20]
+
+
+class StaleEdit(PlanError):
+    def __init__(self, message: str, latest_id: str | None = None):
+        super().__init__(message)
+        self.latest_id = latest_id
+
+
+def check_fresh(db: Session, plan: Plan, if_match: str | None) -> None:
+    """Refuse to save or approve a plan that changed since the editor loaded it."""
+    if if_match and if_match != plan_etag(plan):
+        raise StaleEdit("This plan was changed in another tab or window after you opened it. Load the latest version "
+                        "to see it; nothing was saved here.", plan.id)
+    if plan.status == "approved":
+        newer = db.scalar(select(Plan).where(Plan.parent_id == plan.id, Plan.status == "draft",
+                                             Plan.kind == plan.kind).order_by(Plan.created_at.desc()).limit(1))
+        if newer is not None and not newer.data.get("variant_of"):
+            raise StaleEdit(f"A newer draft of this plan already exists (version {newer.version}). Open it to keep "
+                            "editing, so the two versions do not diverge.", newer.id)
 
 
 def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -> Plan:

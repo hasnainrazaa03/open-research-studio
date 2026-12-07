@@ -84,7 +84,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
     se: selected.source?.line === "se" || selected.kind === "se", entered: enteredOf(selected),
   } : null, [selected]);
   const save = async () => {
-    const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data });
+    const p = await api.put<PlanRec>(`/api/plans/${plan.id}`, { data, if_match: plan.etag });
     setDirty(false);
     onChanged(p);
     return p;

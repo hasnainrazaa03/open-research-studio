@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../../api";
+import { api, isStale } from "../../api";
 import { CodeView } from "../../components/CodeView";
 import { EVIDENCE, EvidenceBadge, Sources } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
@@ -74,7 +74,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
     setEditing(id);
   };
   const doSave = () => save.run(async () => {
-    const g = await api.put<Guide>(`/api/papers/${state.project.id}/guide`, { steps: guide.steps });
+    const g = await api.put<Guide>(`/api/papers/${state.project.id}/guide`, { steps: guide.steps, base_version: guide.version });
     setGuide(g);
     setDirty(false);
     await reload();
@@ -195,6 +195,8 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
               <button className="btn paper" disabled={save.busy} onClick={doSave}>{save.busy && <Spinner />}Save guide</button></div>
           </div>
           <ErrorBox error={save.error} />
+          {isStale(save.error) && <div className="row" style={{ padding: "0 16px 12px", justifyContent: "flex-end" }}>
+            <button className="btn sm" onClick={() => save.run(async () => { await reload(); setDirty(false); })}><Icon name="refresh" size={13} />Load the latest guide (discards your changes here)</button></div>}
         </div>
       )}
       {regen && (

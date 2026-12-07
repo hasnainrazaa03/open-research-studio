@@ -77,6 +77,7 @@ def explain_endpoint(project_id: str, body: ExplainIn, db: Session = Depends(get
 
 class GuideIn(BaseModel):
     steps: list[dict]
+    base_version: int | None = None  # the guide version the editor loaded
 
 
 @router.put("/{project_id}/guide")
@@ -85,6 +86,10 @@ def save_guide(project_id: str, body: GuideIn, db: Session = Depends(get_db)) ->
     old = latest_artifact(db, project_id, "paper_guide")
     if old is None:
         raise HTTPException(409, "Generate the guide first.")
+    if body.base_version is not None and body.base_version != old.version:
+        raise HTTPException(409, {"message": f"The guide was changed in another tab or window (it is now version "
+                                             f"{old.version}). Load the latest version; nothing was saved here.",
+                                  "code": "stale"})
     new = apply_edits(old.data, body.steps)
     a = save_artifact(db, project_id, "paper_guide", new, {"name": "user", "model": "edited"})
     db.commit()

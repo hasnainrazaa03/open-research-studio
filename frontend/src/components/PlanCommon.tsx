@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, isStale, type ApiError } from "../api";
 import { useAsyncAction } from "../hooks";
 import type { PlanRec, RunLite } from "../types";
 import { CodeView } from "./CodeView";
@@ -51,9 +51,18 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   const [confirmed, setConfirmed] = useState(false);
   const planRuns = runs.filter((r) => r.plan_id === plan.id);
   const hasErrors = !!plan.errors?.length;
+  const stale = isStale(act.error);
+  const latestId = stale ? String((act.error as ApiError).data.latest_id ?? plan.id) : null;
   return (
     <div className="stack tight">
       <ErrorBox error={act.error} />
+      {stale && latestId && (
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button className="btn sm" onClick={() => act.run(async () => onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`)))}>
+            <Icon name="refresh" size={13} />{latestId === plan.id ? "Load the latest version" : "Open the newer draft"}{dirty ? " (discards your changes here)" : ""}
+          </button>
+        </div>
+      )}
       <div className="approve-bar">
         <div className="small muted grow">
           {dirty ? "You have unsaved changes." :
@@ -65,7 +74,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
           <>
             <label className="checkbox small"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
             <button className={`btn ${tone}`} disabled={hasErrors || !confirmed || act.busy}
-              onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/approve`)))}>
+              onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/approve`, { if_match: plan.etag })))}>
               {act.busy && <Spinner />}<Icon name="check" size={15} />Approve plan
             </button>
           </>

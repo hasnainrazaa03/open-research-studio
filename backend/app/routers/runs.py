@@ -42,6 +42,15 @@ def get_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
 class PlanUpdate(BaseModel):
     data: dict
     title: str | None = Field(default=None, max_length=300)
+    if_match: str | None = Field(default=None, max_length=64)  # the plan's etag when the editor loaded it
+
+
+class ApproveIn(BaseModel):
+    if_match: str | None = Field(default=None, max_length=64)
+
+
+def _stale(exc: "plan_service.StaleEdit") -> HTTPException:
+    return HTTPException(409, {"message": str(exc), "code": "stale", "latest_id": exc.latest_id})
 
 
 @router.put("/plans/{plan_id}")
@@ -49,14 +58,21 @@ def update_plan(plan_id: str, body: PlanUpdate, db: Session = Depends(get_db)) -
     plan = _plan(db, plan_id)
     if plan.status == "superseded":
         raise HTTPException(409, "This plan version has been superseded; edit the latest version.")
+    try:
+        plan_service.check_fresh(db, plan, body.if_match)
+    except plan_service.StaleEdit as exc:
+        raise _stale(exc) from exc
     new = plan_service.update_plan(db, plan, body.data, body.title)
     db.commit()
     return plan_service.plan_view(db, new)
 
 
 @router.post("/plans/{plan_id}/approve")
-def approve_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
+def approve_plan(plan_id: str, body: ApproveIn | None = None, db: Session = Depends(get_db)) -> dict:
     plan = _plan(db, plan_id)
+    if body and body.if_match and body.if_match != plan_service.plan_etag(plan):
+        raise _stale(plan_service.StaleEdit("This plan was changed in another tab or window after you reviewed it. "
+                                            "Load the latest version and review it before approving.", plan.id))
     try:
         plan_service.approve(db, plan)
     except plan_service.PlanError as exc:
