@@ -188,6 +188,8 @@ def _write_run(z: zipfile.ZipFile, db: Session, run: Run, project: Project, pref
         z.writestr(prefix + script_name(run), run.code)
         z.writestr(prefix + "notebook.ipynb", json.dumps(notebook(run), indent=1))
     z.writestr(prefix + "run_summary.md", run_summary(run, project))
+    if run.logs:  # for the authors' own code, the printed output is where the numbers are
+        z.writestr(prefix + "logs.txt", run.logs)
     record = run.to_dict(full=True)
     record.pop("code", None)
     z.writestr(prefix + "run_record.json", json.dumps(record, indent=1, default=str))

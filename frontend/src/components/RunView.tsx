@@ -32,7 +32,7 @@ export function VerdictBadge({ verdict }: { verdict: Verdict | null | undefined 
 }
 
 export function SandboxBadge({ run }: { run: Pick<RunLite, "sandbox" | "mode" | "status"> }) {
-  if (run.mode === "demo" || run.status === "not_executed") return <span className="badge outline" title="Nothing was executed">Demo · not executed</span>;
+  if (run.mode === "demo" || run.status === "not_executed") return <span className="badge outline" title="Nothing was executed">Not executed</span>;
   if (!run.sandbox?.name) return null;
   return (
     <span className="badge outline" title={run.sandbox.description}>
@@ -182,7 +182,7 @@ function ResultsBody({ run }: { run: Run }) {
 }
 
 /** What to do after a finished run, so each result leads somewhere. */
-function NextActions({ run }: { run: Run }) {
+function NextActions({ run, showLogs }: { run: Run; showLogs: () => void }) {
   const p = run.project;
   if (!p || run.status !== "succeeded") return null;
   const planLink = run.kind === "analysis" ? `/datasets/${p.id}?step=plan&plan=${run.plan_id}` : `/papers/${p.id}?tab=reproduce&plan=${run.plan_id}`;
@@ -194,7 +194,7 @@ function NextActions({ run }: { run: Run }) {
   } else if (run.code_origin === "uploaded") {
     title = "Compare the printed output with the paper";
     detail = "The authors' code ran, but its output is not parsed automatically. Check the logs against the paper, or rebuild the analysis from the paper's description to get an automatic comparison.";
-    actions = [{ to: `/papers/${p.id}?tab=reproduce`, label: "Choose a result to reproduce", icon: "target" }];
+    actions = [{ to: "#logs", label: "Open the logs", icon: "list" }, { to: `/papers/${p.id}?tab=reproduce`, label: "Rebuild it from the paper", icon: "target" }];
   } else if (run.verdict === "matched") {
     title = "This result matched";
     detail = "Reproduce another table or figure to cover more of the paper. Only results checked like this one count as reproduced.";
@@ -212,7 +212,11 @@ function NextActions({ run }: { run: Run }) {
     <div className="card card-pad next-actions-card">
       <div className="grow"><div className="kicker">What next</div><div className="next-title">{title}</div><div className="small muted">{detail}</div></div>
       <div className="row wrap">
-        {actions.map((a, i) => <Link key={a.to + a.label} to={a.to} className={`btn ${i === 0 ? (run.kind === "analysis" ? "dataset" : "paper") : ""}`}><Icon name={a.icon} size={14} />{a.label}</Link>)}
+        {actions.map((a, i) => {
+          const cls = `btn ${i === 0 ? (run.kind === "analysis" ? "dataset" : "paper") : ""}`;
+          return a.to === "#logs" ? <button key={a.label} className={cls} onClick={showLogs}><Icon name={a.icon} size={14} />{a.label}</button>
+            : <Link key={a.to + a.label} to={a.to} className={cls}><Icon name={a.icon} size={14} />{a.label}</Link>;
+        })}
       </div>
     </div>
   );
@@ -331,7 +335,7 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :
             <div className="small muted">No results: the run did not complete.</div>)}
           {tab === "results" && extra}
-          {tab === "results" && <NextActions run={run} />}
+          {tab === "results" && <NextActions run={run} showLogs={() => setTab("logs")} />}
           {tab === "code" && (
             <div className="stack tight">
               <div className="row between wrap small muted">

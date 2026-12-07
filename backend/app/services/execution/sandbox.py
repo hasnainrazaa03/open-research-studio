@@ -32,6 +32,7 @@ import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
+from typing import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -49,6 +50,8 @@ class Limits:
     memory_mb: int = settings.run_memory_mb
     cpu_s: int = settings.run_cpu_s
     max_file_mb: int = 512
+    max_output_mb: int = 1024  # everything a run writes to outputs/, together
+    max_output_files: int = 5000
 
 
 @dataclass
@@ -108,6 +111,33 @@ def _minimal_env(job_dir: Path) -> dict:
         "LC_ALL": "C.UTF-8",
         "LANG": "C.UTF-8",
     }
+
+
+def outputs_size(out_dir: Path) -> tuple[int, int]:
+    """Total bytes and number of files under outputs/, without following links."""
+    total = count = 0
+    for root, _dirs, names in os.walk(out_dir, followlinks=False):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+                count += 1
+            except OSError:
+                pass
+    return total, count
+
+
+def watch_outputs(out_dir: Path, limits: Limits, done: threading.Event, stop: Callable[[str], None]) -> None:
+    """Stop a run whose outputs grow past the limit, so code cannot fill this machine's disk. Checked twice a
+    second; a run writing very fast can overshoot by what it writes in half a second."""
+    cap = limits.max_output_mb * 2**20
+    while not done.wait(0.5):
+        total, count = outputs_size(out_dir)
+        if total > cap:
+            stop(f"limit of {limits.max_output_mb:,} MB for all of its output files exceeded")
+            return
+        if count > limits.max_output_files:
+            stop(f"limit of {limits.max_output_files:,} output files exceeded")
+            return
 
 
 class Backend:
@@ -178,11 +208,15 @@ def _run_local(cmd: list[str], job_dir: Path, limits: Limits, use_rlimit_as: boo
                 time.sleep(0.2)
 
         threading.Thread(target=watchdog, daemon=True).start()
+        done = threading.Event()
+        threading.Thread(target=watch_outputs, args=(job_dir / "outputs", limits, done, kill), daemon=True).start()
         try:
             proc.wait(timeout=limits.timeout_s)
         except subprocess.TimeoutExpired:
             kill(f"time limit of {limits.timeout_s} s exceeded")
             proc.wait()
+        finally:
+            done.set()
     duration = time.monotonic() - start
     stdout = out_path.read_text(errors="replace")
     stderr = err_path.read_text(errors="replace")
@@ -435,6 +469,13 @@ class DockerBackend(Backend):
             return ExecResult(None, "", "", 0.0, setup_error=str(exc))
         out_path, err_path = job_dir / ".stdout", job_dir / ".stderr"
         killed = ""
+        stopped: dict[str, str] = {}
+        done = threading.Event()
+
+        def stop(reason: str) -> None:
+            stopped.setdefault("reason", reason)
+            _quiet([docker, "kill", name], timeout=15)
+
         start = time.monotonic()
         try:
             with out_path.open("wb") as out_f, err_path.open("wb") as err_f:
@@ -445,6 +486,8 @@ class DockerBackend(Backend):
                 except OSError as exc:  # the docker program itself is gone
                     DockerBackend._cache = None
                     return ExecResult(None, "", "", 0.0, setup_error=f"The container could not be started: {exc}")
+                threading.Thread(target=watch_outputs, args=(job_dir / "outputs", limits, done, stop),
+                                 daemon=True).start()
                 try:
                     proc.wait(timeout=limits.timeout_s + CONTAINER_GRACE_S)
                 except subprocess.TimeoutExpired:  # Docker itself stopped responding: stop the container
@@ -458,7 +501,9 @@ class DockerBackend(Backend):
             fmt = "{{.State.OOMKilled}}|{{.State.StartedAt}}|{{.State.FinishedAt}}"
             state = _quiet([docker, "inspect", "--format", fmt, name], timeout=10)
         finally:
+            done.set()
             _quiet([docker, "rm", "-f", name], timeout=15)
+        killed = killed or stopped.get("reason", "")
         duration = round(time.monotonic() - start, 3)
         stdout = out_path.read_text(errors="replace")
         stderr = err_path.read_text(errors="replace")
@@ -484,14 +529,26 @@ class DockerBackend(Backend):
                 # 124: stopped by `timeout` at the limit; 137: it ignored that and was killed 5 s later. A script
                 # that merely exits with 124 before the limit is not a time-out.
                 killed = f"time limit of {limits.timeout_s} s exceeded"
-            elif code == 128 + signal.SIGXCPU:
+            elif code == 128 + signal.SIGXCPU and ran_s is not None and ran_s >= limits.cpu_s * 0.95:
+                # On one CPU, CPU time cannot exceed the time the container ran.
                 killed = f"CPU time limit of {limits.cpu_s} s exceeded"
-            elif code == 128 + signal.SIGXFSZ:
+            elif code == 128 + signal.SIGXFSZ and outputs_largest(job_dir / "outputs") >= limits.max_file_mb * 2**20:
                 killed = f"output file size limit of {limits.max_file_mb} MB exceeded"
         return ExecResult(
             exit_code=code, stdout=_truncate(stdout), stderr=_truncate(stderr), duration_s=duration,
             timed_out="time limit" in killed, killed_reason=killed, setup_error=setup_error,
         )
+
+
+def outputs_largest(out_dir: Path) -> int:
+    largest = 0
+    for root, _dirs, names in os.walk(out_dir, followlinks=False):
+        for name in names:
+            try:
+                largest = max(largest, os.lstat(os.path.join(root, name)).st_size)
+            except OSError:
+                pass
+    return largest
 
 
 def _parse_docker_time(text: str) -> datetime | None:

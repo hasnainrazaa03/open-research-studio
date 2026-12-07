@@ -294,3 +294,34 @@ def test_cleanup_leaves_running_containers_alone():
         assert name in left  # may belong to another server sharing this data folder; it stops by itself
     finally:
         subprocess.run([docker, "rm", "-f", name], capture_output=True)
+
+
+@needs_docker
+def test_runs_cannot_fill_the_disk():
+    code = ("import time\nfor i in range(40):\n    open(f'outputs/f{i}.bin', 'wb').write(b'0' * 10 * 2**20)\n"
+            "    time.sleep(0.05)\nprint('wrote everything')\n")
+    _, res, _ = _run(code, Limits(max_output_mb=50))
+    assert res.killed_reason == "limit of 50 MB for all of its output files exceeded", (res.exit_code, res.killed_reason)
+    assert "wrote everything" not in res.stdout
+
+
+@needs_docker
+def test_a_quick_exit_152_is_the_scripts_own():
+    _, res, _ = _run("import sys\nsys.exit(152)\n")
+    assert res.exit_code == 152 and not res.killed_reason
+
+
+@needs_docker
+def test_unreadable_output_folders_do_not_lose_the_run(tmp_path):
+    from app.services.execution.runner import collect_outputs, remove_job_dir
+
+    job = new_job_dir("test")
+    (job / "code" / "main.py").write_text("import os\nos.makedirs('outputs/locked')\n"
+                                          "open('outputs/locked/inside.txt', 'w').write('x')\n"
+                                          "open('outputs/ok.txt', 'w').write('y')\nos.chmod('outputs/locked', 0)\n")
+    _, res = execute(job, "uploaded")
+    assert res.exit_code == 0, res.stderr
+    got = collect_outputs(job, tmp_path / "kept", trust_results=False)
+    assert {f["name"] for f in got["files"]} == {"ok.txt", "locked/inside.txt"}
+    remove_job_dir(job)
+    assert not job.exists()

@@ -216,3 +216,27 @@ def test_uploaded_code_cannot_write_the_apps_results(tmp_path):
     assert got["result"] is None and got["environment"] == {}
     assert {f["name"] for f in got["files"]} == {"result.json", "environment.json"}  # kept as plain files
     shutil.rmtree(job)
+
+
+def test_runs_in_the_macos_sandbox_cannot_fill_the_disk():
+    from app.services.execution.sandbox import Limits
+
+    if not BACKENDS["macos"].available():
+        pytest.skip("macOS sandbox-exec not available")
+    job = new_job_dir("test")
+    (job / "code" / "main.py").write_text("import time\nfor i in range(40):\n"
+                                          "    open(f'outputs/f{i}.bin', 'wb').write(b'0' * 10 * 2**20)\n"
+                                          "    time.sleep(0.05)\n")
+    _, res = execute(job, "template", limits=Limits(max_output_mb=50), backend=BACKENDS["macos"])
+    assert res.killed_reason == "limit of 50 MB for all of its output files exceeded", res.killed_reason
+    shutil.rmtree(job)
+
+
+def test_authors_code_entrypoint_must_be_an_uploaded_python_file():
+    from app.services.papers.reproduction import validate_plan
+
+    base = {"approach": "authors_code", "materials": {"data": {"file_id": "d"}, "code": [{"name": "analysis.py"},
+                                                                                         {"name": "analysis.R"}]}}
+    assert validate_plan(base | {"authors_code": {"entrypoint": "analysis.py"}}, None) == []
+    assert "Only Python" in validate_plan(base | {"authors_code": {"entrypoint": "analysis.R"}}, None)[0]
+    assert "not one of the code files" in validate_plan(base | {"authors_code": {"entrypoint": "../../x.py"}}, None)[0]

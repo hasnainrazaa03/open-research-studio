@@ -115,20 +115,26 @@ def paper_report(db: Session, project: Project) -> dict:
         st = status[t["id"]]
         blocks.append({"type": "heading", "text": f"{t['label']}: {t.get('title', '')}".strip()})
         authors_note = ""
+        authors_ran = st.get("authors_run_id") and st.get("authors_run_status") != "not_executed"
         if st.get("authors_run_id"):
-            ran = {"succeeded": "ran to the end", "failed": "stopped with an error",
-                   "not_executed": "was not executed (it runs only in a Docker container)"}.get(
-                       st["authors_run_status"], st["authors_run_status"])
-            authors_note = (f"The authors' own code was also run for this result (run {st['authors_run_id']}) and "
-                            f"{ran}; its printed output is not compared automatically.")
+            if authors_ran:
+                ran = "ran to the end" if st["authors_run_status"] == "succeeded" else "stopped with an error"
+                authors_note = (f"The authors' own code was also run for this result (run {st['authors_run_id']}) "
+                                f"and {ran}; its printed output is not compared automatically.")
+            else:
+                authors_note = (f"A run of the authors' own code was requested for this result (run "
+                                f"{st['authors_run_id']}) but not executed: such code runs only in a Docker container.")
         if st["verdict"] is None:
             if st["in_progress"]:
                 counts["in_progress"] += 1
                 blocks.append({"type": "paragraph", "text": "A run of this result is in progress."})
-            elif st.get("authors_run_id"):
+            elif authors_ran:
                 counts["could_not_check"] += 1
                 blocks.append({"type": "paragraph", "text": authors_note.replace(" also run", " run") + " Rebuild the "
                                "analysis from the paper's description to compare it with the paper automatically."})
+            elif st.get("authors_run_id"):
+                counts["not_attempted"] += 1
+                blocks.append({"type": "paragraph", "text": authors_note + " Nothing else was attempted yet."})
             else:
                 counts["not_attempted"] += 1
                 why = "Only sensitivity variants were run, with no approved plan of your own." if st["n_variants"] else "Not attempted yet."

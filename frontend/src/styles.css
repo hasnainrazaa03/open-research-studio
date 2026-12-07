@@ -307,6 +307,7 @@ button { font: inherit; color: inherit; }
 .text-link.dataset { color: var(--dataset); }
 .callout { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-md); border: 1px solid transparent; font-size: 13.5px; }
 .callout .ic { flex: none; margin-top: 2px; }
+.callout > div { min-width: 0; overflow-wrap: anywhere; }
 .callout.info { background: var(--info-bg); border-color: #dcdffb; }
 .callout.warn { background: var(--warn-bg); border-color: #f3dfb6; }
 .callout.bad { background: var(--bad-bg); border-color: #f4cdc7; }

@@ -170,9 +170,12 @@ def explain_failure(res: ExecResult, outputs_dir: Path, system: bool = False, up
         return {"message": str(err["message"])[:1000], "hint": str(err.get("hint", ""))[:1000],
                 "type": err.get("type", "analysis_error")}
     if res.killed_reason:
-        setting = ("ORS_RUN_TIMEOUT_S" if "time limit" in res.killed_reason else "ORS_RUN_MEMORY_MB"
-                   if "memory" in res.killed_reason else "ORS_RUN_CPU_S" if "CPU" in res.killed_reason else "")
+        reason = res.killed_reason
+        setting = ("ORS_RUN_CPU_S" if "CPU time" in reason else "ORS_RUN_TIMEOUT_S" if "time limit" in reason
+                   else "ORS_RUN_MEMORY_MB" if "memory" in reason else "")
         raise_it = f" For local use you can raise {setting} in .env." if setting else ""
+        if "output" in reason:
+            raise_it = " Write fewer or smaller files: summary tables or a sample rather than full copies of the data."
         hint = (f"What the authors' code printed before it was stopped is in the Logs tab.{raise_it}" if uploaded else
                 f"Use a smaller dataset or a simpler plan.{raise_it}")
         return {"message": f"The run was stopped: {res.killed_reason}.", "hint": hint, "type": "resource_limit"}
@@ -204,9 +207,28 @@ def explain_failure(res: ExecResult, outputs_dir: Path, system: bool = False, up
             "type": "runtime_error"}
 
 
-MAX_OUTPUT_FILES = 1000
-MAX_OUTPUT_FILE_BYTES = 100_000_000
-MAX_OUTPUT_TOTAL_BYTES = 1_000_000_000
+# What is kept from a run's outputs/ folder. The sandbox stops a run that writes more than this (Limits).
+MAX_OUTPUT_FILES = Limits().max_output_files
+MAX_OUTPUT_FILE_BYTES = Limits().max_file_mb * 2**20
+MAX_OUTPUT_TOTAL_BYTES = Limits().max_output_mb * 2**20
+
+
+def _make_walkable(top: Path) -> None:
+    """Folders a run created without read or search permission for its own user (chmod 0) would stop the walk;
+    give the owner access again. Links are never followed or changed."""
+    for root, dirs, _names in os.walk(top, followlinks=False):
+        for d in dirs:
+            full = os.path.join(root, d)
+            try:
+                if stat.S_ISDIR(os.lstat(full).st_mode):
+                    os.chmod(full, 0o700)
+            except OSError:
+                pass
+
+
+def remove_job_dir(job_dir: Path) -> None:
+    _make_walkable(job_dir)
+    shutil.rmtree(job_dir, ignore_errors=True)
 
 
 def collect_outputs(job_dir: Path, dest_dir: Path, trust_results: bool = True) -> dict:
@@ -221,7 +243,13 @@ def collect_outputs(job_dir: Path, dest_dir: Path, trust_results: bool = True) -
     files: list[dict] = []
     skipped: list[str] = []
     total = 0
-    for root, dirs, names in os.walk(out_dir, followlinks=False):
+    _make_walkable(out_dir)
+
+    def unreadable(err: OSError) -> None:
+        skipped.append(f"{Path(err.filename).relative_to(out_dir) if err.filename else '?'}/ (a folder that could "
+                       "not be read)")
+
+    for root, dirs, names in os.walk(out_dir, followlinks=False, onerror=unreadable):
         here = Path(root)
         for d in list(dirs):
             if (here / d).is_symlink():
@@ -231,13 +259,19 @@ def collect_outputs(job_dir: Path, dest_dir: Path, trust_results: bool = True) -
         for name in sorted(names):
             p = here / name
             rel = p.relative_to(out_dir)
-            st = os.lstat(p)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                skipped.append(f"{rel} (could not be read)")
+                continue
             if not stat.S_ISREG(st.st_mode):
                 skipped.append(f"{rel} (a link or special file; links are not followed)")
                 continue
-            if st.st_size >= MAX_OUTPUT_FILE_BYTES or total + st.st_size > MAX_OUTPUT_TOTAL_BYTES \
+            if st.st_size > MAX_OUTPUT_FILE_BYTES or total + st.st_size > MAX_OUTPUT_TOTAL_BYTES \
                     or len(files) >= MAX_OUTPUT_FILES:
-                skipped.append(f"{rel} (over the limit for kept outputs)")
+                skipped.append(f"{rel} (over the limits for kept outputs: {MAX_OUTPUT_FILES:,} files, "
+                               f"{MAX_OUTPUT_FILE_BYTES // 2**20} MB per file, {MAX_OUTPUT_TOTAL_BYTES // 2**20:,} MB "
+                               "in all)")
                 continue
             target = dest_dir / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -298,7 +332,7 @@ def run_system_script(script: str, files: list[StoredFile], args: dict, timeout_
         return {"ok": False, "error": explain_failure(res, job_dir / "outputs", system=True), "sandbox": info,
                 "logs": scrub((res.stderr or "")[-4000:])}
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        remove_job_dir(job_dir)
 
 
 # --------------------------------------------------------------------------------------
@@ -340,7 +374,8 @@ def _execute_run(run_id: str) -> None:
 
     job_dir = new_job_dir("run")
     try:
-        stage_files(job_dir, files)
+        # inputs/ holds the data; the authors' code files go to code/ only.
+        stage_files(job_dir, [f for f in files if code_origin != "uploaded" or f.id not in extra_code_files])
         if code_origin == "uploaded":
             with session_scope() as db:
                 for fid in extra_code_files:
@@ -356,7 +391,16 @@ def _execute_run(run_id: str) -> None:
             run = db.get(Run, run_id)
             if run is None:
                 return
-            if sel.backend is None or res is None:
+            if res is not None and res.setup_error and code_origin == "uploaded":
+                # The container never started, so none of the authors' code ran.
+                run.status = "not_executed"
+                run.mode = "demo"
+                run.sandbox = {"name": "none", "label": "Not executed", "isolation": "none", "network_blocked": True,
+                               "description": res.setup_error}
+                run.error = {"message": res.setup_error, "hint": explain_failure(res, job_dir / "outputs")["hint"],
+                             "type": "not_executed"}
+                run.logs = "No code was executed. " + res.setup_error
+            elif sel.backend is None or res is None:
                 run.status = "not_executed"
                 run.mode = "demo"
                 run.sandbox = {"name": "none", "label": "Not executed", "isolation": "none",
@@ -366,10 +410,16 @@ def _execute_run(run_id: str) -> None:
             else:
                 uploaded = code_origin == "uploaded"
                 run.sandbox = sel.backend.info(Limits()).to_dict()
-                collected = collect_outputs(job_dir, run_output_dir(project_id, run_id), trust_results=not uploaded)
+                try:
+                    collected = collect_outputs(job_dir, run_output_dir(project_id, run_id),
+                                                trust_results=not uploaded)
+                except OSError as exc:  # never lose the run's own log over a file it left behind
+                    collected = {"result": None, "environment": {}, "files": [],
+                                 "skipped": [f"(outputs could not be collected: {exc.strerror or exc})"]}
                 run.environment = collected["environment"] or (
                     {} if res.setup_error else container_environment(run.sandbox))
-                skipped = "".join(f"\nnot kept: outputs/{x}" for x in collected["skipped"][:50])
+                skipped = "".join(f"\nnot kept: outputs/{x}" for x in collected["skipped"][:50]) + (
+                    f"\n… and {len(collected['skipped']) - 50} more not kept" if len(collected["skipped"]) > 50 else "")
                 run.logs = scrub(
                     (f"$ {run.command or 'python code/main.py'}\n" + (res.stdout or "") +
                      ("\n--- stderr ---\n" + res.stderr if res.stderr.strip() else "") +
@@ -395,7 +445,7 @@ def _execute_run(run_id: str) -> None:
                 except Exception as exc:  # post-processing must not lose the run record
                     run.interpretation = {"error": f"Could not summarize the results: {exc}"}
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        remove_job_dir(job_dir)
 
 
 def recover_interrupted_runs() -> None:

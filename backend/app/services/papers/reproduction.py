@@ -609,6 +609,8 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
         elif not entry.lower().endswith(".py"):
             errors.append(f"Only Python scripts (.py) can be run, and {entry} is not one. Choose a .py file, or "
                           "rebuild the analysis from the paper's description instead.")
+        elif entry not in {c.get("name") for c in plan.get("materials", {}).get("code", []) if c}:
+            errors.append(f"{entry} is not one of the code files uploaded to this project. Choose one of them.")
         if not plan.get("materials", {}).get("data"):
             errors.append("The authors' code needs the data file. Add it under Materials.")
         return errors

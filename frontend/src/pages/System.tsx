@@ -41,7 +41,7 @@ function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
     });
   };
   const uploadedWhy = sb.uploaded.backend ? sb.uploaded.reason
-    : docker.available ? sb.uploaded.reason.replace(/^Code supplied with the paper is only executed inside a Docker container\. /, "")
+    : docker.available ? sb.uploaded.reason.replace(/^Code supplied with the paper is only executed inside a Docker container\. /, "").replace(/ Nothing was executed\.$/, "")
     : "Only in a Docker container, which is not available here (see above).";
   return (
     <section className="card card-pad stack" aria-labelledby="exec-title">
@@ -49,7 +49,8 @@ function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
         <button className="btn sm" style={{ marginLeft: "auto" }} onClick={runCheck} aria-disabled={busy} aria-describedby="check-help">
           <Icon name="refresh" size={14} />{busy ? "Checking…" : "Check isolation"}</button></div>
       <p className="muted" style={{ margin: 0 }}>
-        {active ? <>Runs execute in the <strong>{label(active)}</strong>{strength && <>{" "}<span className="badge ok">{strength}</span></>}.</>
+        {active ? <>Runs execute in the <strong>{label(active)}</strong>.{strength ? <>{" "}<span className="badge ok">{strength}</span></>
+          : !sb.backends[active]?.network_blocked ? <>{" "}<span className="badge warn">Network not blocked</span></> : null}</>
           : <>Analyses and reproductions are not run (<code>ORS_SANDBOX={sb.configured}</code>): their plans and code are shown only. Profiling and PDF text use the <strong>{label(sb.system.backend)}</strong>.</>}
         {sb.uploaded.backend ? <> Code uploaded with a paper can run too.</> : <> Code uploaded with a paper is not run.</>}
       </p>
