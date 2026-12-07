@@ -136,8 +136,37 @@ def test_compound_question_is_never_dropped_silently(profile):
     out, _ = assess("Do districts with more low-income students have lower math proficiency, and does that differ "
                     "by region?", profile, DATA)
     a = out["assessment"]
-    used = set(sum([v if isinstance(v, list) else [v] for v in a["variables"].values() if v], []))
-    missing = [c for c in a["columns_mentioned"] if c not in used and c != "district_id"]
-    if missing:   # the chosen method left part of the question out: it must say so
-        assert a["answerable"] == "partial" and set(a["unused_columns"]) == set(missing)
-        assert any("seems to also refer to" in r["text"] for r in a["reasons"])
+    # pct_low_income is named ("low-income") but unused by a region comparison: said, and "partly" answerable.
+    # student_teacher_ratio only shares the word "students": not claimed as part of the question.
+    assert a["answerable"] == "partial" and a["unused_columns"] == ["pct_low_income"]
+    assert any("seems to also refer to 'pct_low_income'" in r["text"] for r in a["reasons"])
+
+
+def _profile_csv(tmp_name: str, text: str) -> dict:
+    d = settings.data_dir / "projects" / "ds2" / "files" / tmp_name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{tmp_name}.csv").write_text(text)
+    sf = StoredFile(id=tmp_name, project_id="ds2", role="data", original_name=f"{tmp_name}.csv",
+                    stored_path=f"projects/ds2/files/{tmp_name}/{tmp_name}.csv")
+    res = run_system_script("profile_dataset.py", [sf], {"path": f"inputs/{tmp_name}.csv"})
+    assert res["ok"], res
+    return res["result"]
+
+
+def test_profile_handles_text_dates_codes_and_duplicate_rows():
+    import random
+    rnd = random.Random(0)
+    lines = ["respondent_id,interview_date,survey_year,hours_worked,temp_c,score"]
+    for i in range(200):
+        hours = -1 if i % 20 == 0 else rnd.randint(0, 60)          # -1 = "not asked": 5% of rows
+        temp = rnd.choice([-1, -1, -2.5, 3, 7, 12])                  # real negative temperatures
+        lines.append(f"R{i:04d},2023-{1 + i % 12:02d}-{1 + i % 27:02d},{2023 + i % 2},{hours},{temp},{rnd.randint(0, 100)}")
+    lines += lines[1:4]                                                # three exact duplicate rows
+    prof = _profile_csv("survey", "\n".join(lines) + "\n")             # used to crash on the text date column
+    cols = {c["name"]: c for c in prof["columns"]}
+    assert cols["interview_date"]["kind"] == "datetime" and cols["interview_date"]["dates"]["span_days"] > 300
+    assert cols["hours_worked"]["stats"]["codes_excluded"] == [-1.0] and cols["hours_worked"]["stats"]["min"] >= 0
+    assert not cols["temp_c"]["stats"].get("codes_excluded")           # -1 °C is a real value next to -2.5
+    assert prof["overview"]["structure"]["type"] == "cross-section"    # duplicates alone do not make a panel
+    dup = next(w for w in prof["warnings"] if "duplicated row" in w["message"])
+    assert all("⟨row⟩" in r for r in dup["rows"])

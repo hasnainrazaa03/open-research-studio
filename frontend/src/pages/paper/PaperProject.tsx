@@ -74,7 +74,7 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
   const planBtn = (label: string, id: string) => (tab === "reproduce" && planId === id ? null : btn(label, () => openPlan(id)));
   const go = (t: Tab, label: string, primary = true) => (tab === t ? null : btn(label, () => setTab(t), primary));
   const latestPlan = s.plans[0];
-  const latestRun = s.runs[0];
+  const latestRun = s.runs.find((r) => !r.is_variant);
   const label = (planId?: string | null) => targetOf(planId)?.label ?? "this result";
 
   if (latestRun?.status === "failed" && latestRun.plan_id) {
@@ -100,7 +100,7 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
   }
   const v = latestRun?.verdict;
   // The run before the latest one for the same result, if any: comparing them shows what a change did.
-  const prevSame = latestRun?.status === "succeeded" ? s.runs.slice(1).find((r) => r.status === "succeeded" && r.code_origin === latestRun.code_origin && targetOf(r.plan_id)?.id === targetOf(latestRun.plan_id)?.id) : undefined;
+  const prevSame = latestRun?.status === "succeeded" ? s.runs.filter((r) => r.id !== latestRun.id && !r.is_variant).find((r) => r.status === "succeeded" && r.code_origin === latestRun.code_origin && targetOf(r.plan_id)?.id === targetOf(latestRun.plan_id)?.id) : undefined;
   if (latestRun && latestRun.plan_id && (v === "partial" || v === "not_matched")) {
     return <NextStep facts={facts} title={`${label(latestRun.plan_id)} ${v === "partial" ? "partly matched" : "did not match"} — find what explains it`}
       action={<><Link className="btn sm" to={`/runs/${latestRun.id}`}>Open the run</Link>{prevSame && <Link className="btn sm" to={`/runs/compare?a=${prevSame.id}&b=${latestRun.id}`}>Compare with the previous run</Link>}{planBtn("Change a decision", latestRun.plan_id)}</>}>

@@ -45,6 +45,9 @@ const KIND_HELP: Record<string, string> = {
   numeric: "Numbers", binary: "Two values (yes/no, 0/1)", categorical: "Categories", identifier: "Identifier (unique codes)",
   datetime: "Dates", year: "Year", text: "Free text", empty: "Empty",
 };
+const ROW_KEY = "\u27e8row\u27e9";
+/** Make leading/trailing spaces visible, so 'Rural ' can be told apart from 'Rural'. */
+const visible = (v: unknown) => (typeof v === "string" && /^\s|\s$/.test(v) ? v.replace(/^\s+|\s+$/g, (m) => "␠".repeat(m.length)) : v);
 const ROLE_LABEL: Record<string, string> = { identifier: "ID", time: "Time", group: "Grouping", possible_target: "Possible outcome" };
 
 function ColumnDrawer({ col, onClose, editing }: { col: ColumnProfile; onClose: () => void; editing?: TypeEditing }) {
@@ -132,8 +135,11 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
             </div>
             {openRows === i && w.rows && (
               <div className="warn-rows">
-                <DataTable columns={["_row", ...profile.preview.columns]} rows={w.rows.map((r) => ["_row", ...profile.preview.columns].map((c) => r[c]))} maxHeight={320} compact rowLabel="Rows" />
-                <div className="tiny subtle">Values exactly as stored in the file; “_row” is the row number in the file.</div>
+                {(() => {
+                  const cols = [...(w.column ? [w.column] : []), ...profile.preview.columns.filter((c) => c !== w.column)];
+                  return <DataTable columns={["Row", ...cols]} rows={w.rows.map((r) => [r[ROW_KEY], ...cols.map((c) => visible(r[c]))])} maxHeight={320} compact rowLabel="Rows" />;
+                })()}
+                <div className="tiny subtle">Values as text, exactly as read from the file (␠ marks a space at the start or end). “Row” counts data rows; the header row is not counted.{w.column ? ` The column this finding is about comes first.` : ""}</div>
               </div>
             )}
             </Fragment>
@@ -152,7 +158,7 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
                   <td className="mono" style={{ fontWeight: 600 }}>{c.name}</td>
                   <td><span className={`kind-tag${c.kind_source === "user" ? " user-set" : ""}`} title={c.kind_source === "user" ? `Corrected by you (inferred: ${c.kind_inferred})` : KIND_HELP[c.kind]}>{c.kind}{c.kind_source === "user" && <Icon name="edit" size={10} />}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
                   <td>{c.roles.map((r) => <span key={r} className="badge sq" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
-                  <td className="nowrap"><span className="miss-bar"><span style={{ width: `${Math.min(100, c.pct_missing)}%` }} /></span><span className="num small">{c.pct_missing}%</span></td>
+                  <td className="nowrap"><span className="miss-bar"><span style={{ width: `${Math.min(100, c.pct_missing)}%` }} /></span><span className="num small">{c.pct_missing}%</span>{c.n_coded_missing ? <span className="tiny" style={{ color: "var(--warn)" }} title="Values that look like missing-data codes, left out of the statistics"> +{c.n_coded_missing.toLocaleString()} coded</span> : null}</td>
                   <td className="num">{c.n_unique.toLocaleString()}</td>
                   <td>{c.stats ? <Sparkbars counts={c.stats.histogram.counts} /> : c.categories ? <span className="small muted">{c.categories.top_values.slice(0, 3).map((t) => `${t.value} (${t.count})`).join(", ")}</span> : <span className="small subtle">{c.examples.slice(0, 2).join(", ")}</span>}</td>
                   <td className="num small">{c.stats ? fmtNum(c.stats.median, 3) : c.categories?.top_values[0]?.value ?? "—"}</td>

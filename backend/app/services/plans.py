@@ -58,11 +58,14 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
     latest = latest_file(db, plan.project_id, "data")
     if latest is None:
         raise PlanError("The project has no data file.")
-    # One draft per plan and data version: clicking twice (or from two tabs) returns the same draft.
-    for p in db.scalars(select(Plan).where(Plan.project_id == plan.project_id, Plan.parent_id == plan.id,
-                                           Plan.status == "draft")):
-        if (plan_data_ref(p) or {}).get("file_id") == latest.id:
-            return p
+    # One draft per plan and data version: clicking twice (or from two tabs) returns the same draft; any other
+    # newer version (e.g. edited in another tab) is opened instead of creating a diverging one.
+    newer = newer_version(db, plan) if plan.status == "approved" else None
+    if newer is not None:
+        if newer.status == "draft" and (plan_data_ref(newer) or {}).get("file_id") == latest.id:
+            return newer
+        raise StaleEdit(f"A newer version of this plan already exists (version {newer.version}). Open it and use "
+                        "the new data version from there.", newer.id)
     data = copy.deepcopy(plan.data)
     if plan.kind == "analysis" and plan.data.get("column_types"):
         # Remember the types the plan was approved with, so the draft can warn about columns that changed type.
@@ -141,17 +144,25 @@ class StaleEdit(PlanError):
         self.latest_id = latest_id
 
 
+def newer_version(db: Session, plan: Plan) -> Plan | None:
+    """The newest version made from this plan (draft or approved), ignoring sensitivity variants."""
+    for p in db.scalars(select(Plan).where(Plan.parent_id == plan.id, Plan.kind == plan.kind)
+                        .order_by(Plan.created_at.desc())):
+        if not p.data.get("variant_of") and p.status in {"draft", "approved"}:
+            return newer_version(db, p) or p
+    return None
+
+
 def check_fresh(db: Session, plan: Plan, if_match: str | None) -> None:
-    """Refuse to save or approve a plan that changed since the editor loaded it."""
+    """Refuse to save or approve a plan that changed since the editor loaded it, or that has a newer version."""
+    newer = newer_version(db, plan) if plan.status == "approved" else None
+    if newer is not None:
+        raise StaleEdit(f"A newer version of this plan already exists (version {newer.version}, "
+                        f"{'approved' if newer.status == 'approved' else 'draft'}). Open it to keep working, so the "
+                        "two versions do not diverge.", newer.id)
     if if_match and if_match != plan_etag(plan):
-        raise StaleEdit("This plan was changed in another tab or window after you opened it. Load the latest version "
-                        "to see it; nothing was saved here.", plan.id)
-    if plan.status == "approved":
-        newer = db.scalar(select(Plan).where(Plan.parent_id == plan.id, Plan.status == "draft",
-                                             Plan.kind == plan.kind).order_by(Plan.created_at.desc()).limit(1))
-        if newer is not None and not newer.data.get("variant_of"):
-            raise StaleEdit(f"A newer draft of this plan already exists (version {newer.version}). Open it to keep "
-                            "editing, so the two versions do not diverge.", newer.id)
+        raise StaleEdit("This plan was changed elsewhere (in another tab, window or by another person) after you "
+                        "opened it. Load the latest version and review it; nothing was saved here.", plan.id)
 
 
 def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -> Plan:
@@ -197,6 +208,13 @@ def approve(db: Session, plan: Plan) -> Plan:
     plan.status = "approved"
     plan.approved_at = utcnow()
     plan.content_hash = content_hash(plan.data)
+    # A new version replaces the one it was made from (sensitivity variants are siblings, not replacements):
+    # the older version is superseded, so nobody keeps editing or approving it alongside the new one.
+    if plan.parent_id and not plan.data.get("variant_of"):
+        parent = db.get(Plan, plan.parent_id)
+        # A sensitivity variant stays approved: it is the record of a test, even after a copy of it is edited.
+        if parent is not None and parent.status == "approved" and not parent.data.get("variant_of"):
+            parent.status = "superseded"
     db.flush()
     return plan
 
@@ -275,12 +293,16 @@ def _post_analysis(db: Session, run: Run) -> None:
         data = next((i for i in run.inputs or [] if i.get("role") == "data"), {})
         prof = profile_for_file(db, run.project_id, data.get("file_id"))
         structure = ((prof.data if prof else {}).get("overview") or {}).get("structure") or {}
-        if structure.get("type") == "panel" and run.plan_snapshot.get("method") in {
-                "regression", "group_comparison", "correlation", "prediction"}:
+        method = run.plan_snapshot.get("method")
+        if structure.get("type") == "panel" and method in {"regression", "group_comparison", "correlation", "prediction"}:
+            units = f"{structure.get('unit_column')} × {structure.get('time_column')}"
             it.setdefault("caveats", []).append(
-                f"Rows repeat the same units over time (panel data: {structure.get('unit_column')} × "
-                f"{structure.get('time_column')}). This analysis treats every row as independent, so its p-values and "
-                "confidence intervals are too optimistic; consider one period or unit-level averages.")
+                f"Rows repeat the same units over time (panel data: {units}). The same units appear in both the "
+                "training and the held-out rows, so the held-out score is optimistic about new units; split by "
+                "unit to test that." if method == "prediction" else
+                f"Rows repeat the same units over time (panel data: {units}). This analysis treats every row as "
+                "independent, so its p-values and confidence intervals are too optimistic; consider one period or "
+                "unit-level averages.")
         run.interpretation = it
 
 

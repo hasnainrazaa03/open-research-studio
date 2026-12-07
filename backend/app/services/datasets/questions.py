@@ -139,6 +139,15 @@ def _token_match(alias: str, tokens: list[str]) -> int:
     return -1
 
 
+def strong_mentions(question: str, profile: dict) -> set[str]:
+    """Columns the question names by (most of) their name, e.g. "low income" for pct_low_income. Unlike
+    map_columns this ignores single distinctive words ("students" for student_teacher_ratio), so it can be used
+    to tell the user that part of their question was left out without inventing parts they never asked about."""
+    q = " " + re.sub(r"[_\-]+", " ", question.lower()) + " "
+    tokens = re.findall(r"[a-z0-9%]+", q.replace("%", " percent "))
+    return {c["name"] for c in _cols(profile) if any(_token_match(a, tokens) >= 0 for a in _aliases(c))}
+
+
 def map_columns(question: str, profile: dict) -> list[tuple[int, dict]]:
     q = " " + re.sub(r"[_\-]+", " ", question.lower()) + " "
     tokens = re.findall(r"[a-z0-9%]+", q.replace("%", " percent "))
@@ -350,7 +359,9 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         used = _used_columns(method, variables)
         # Part of the question must never be dropped silently: columns the question names that the proposed
         # analysis does not use make the question only partly answerable.
-        unused = [c["name"] for c in mentioned if c["name"] not in used and c["kind"] != "identifier"]
+        named = strong_mentions(question, profile)
+        unused = [c["name"] for c in mentioned if c["name"] not in used and c["kind"] != "identifier"
+                  and c["name"] in named]
         if unused:
             verdict = "partial"
             reasons.append({"level": "warning", "text": f"The question seems to also refer to {', '.join(repr(u) for u in unused)} "
@@ -358,7 +369,8 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
                                                         f"but the proposed {METHODS[method]['label'].lower()} does not use "
                                                         f"{'it' if len(unused) == 1 else 'them'}. Ask about "
                                                         f"{'it' if len(unused) == 1 else 'them'} separately, or change the "
-                                                        "method in the plan (e.g. a regression with both)."})
+                                                        "method in the plan to one that includes "
+                                                        f"{'it' if len(unused) == 1 else 'them'} (e.g. a regression)."})
         for name in used:
             c = cols.get(name)
             if not c:
@@ -433,7 +445,7 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         "question": question, "intent": intent, "causal_language": causal,
         "columns_mentioned": [c["name"] for c in mentioned],
         "unused_columns": [c["name"] for c in mentioned if method and c["name"] not in _used_columns(method, variables)
-                           and c["kind"] != "identifier"],
+                           and c["kind"] != "identifier" and c["name"] in strong_mentions(question, profile)],
         "answerable": verdict, "reasons": reasons, "warnings": warnings,
         "result_type": result_type, "reframed_question": reframed, "narrower_question": narrower,
         "method": method, "method_label": METHODS[method]["label"] if method else None,

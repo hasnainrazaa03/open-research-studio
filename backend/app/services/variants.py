@@ -84,7 +84,7 @@ def _candidates(db: Session, plan: Plan) -> list[Plan]:
     for p in plans:
         if p.id == plan.id:
             out.append(p)
-        elif (p.status == "approved" and p.data.get("approach") != "authors_code"
+        elif (p.status in {"approved", "superseded"} and p.data.get("approach") != "authors_code"
               and p.data.get("target", {}).get("id") == target
               and ((p.data.get("materials") or {}).get("data") or {}).get("file_id") == data_id
               and all(r["path"].startswith("decision.") for r in plan_diff(plan.data, p.data))):
@@ -99,7 +99,7 @@ def _n_user_changed(p: Plan) -> int:
 def base_of(db: Session, plan: Plan) -> tuple[Plan, list[Plan]]:
     """The family's base plan (the plan as drafted) and all members, oldest first."""
     members = _candidates(db, plan)
-    approved = [p for p in members if p.status == "approved"] or members
+    approved = [p for p in members if p.status in {"approved", "superseded"}] or members
     base = min(approved, key=lambda p: (_n_user_changed(p), p.created_at))
     return base, members
 

@@ -162,7 +162,7 @@ def paper_report(db: Session, project: Project) -> dict:
         for r in runs:
             plan = plans.get(r.plan_id)
             if (r.code_origin != "template" or ((r.plan_snapshot or {}).get("target") or {}).get("id") != t["id"]
-                    or plan is None or plan.status != "approved"):
+                    or plan is None or plan.status not in {"approved", "superseded"}):
                 continue
             v = variant_summary(db, plan)
             if v["base_id"] in seen or len(v["rows"]) < 2:

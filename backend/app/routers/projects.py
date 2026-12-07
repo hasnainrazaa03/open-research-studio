@@ -244,6 +244,8 @@ def workspace(db: Session = Depends(get_db)) -> dict:
         if r.plan_id and r.plan_id not in latest_by_plan:
             latest_by_plan[r.plan_id] = r
     for r in latest_by_plan.values():
+        if (r.plan_snapshot or {}).get("variant_of"):
+            continue  # sensitivity variants that do not match are expected: that is what they test
         base = {"project_id": r.project_id, "project_title": titles.get(r.project_id), "run_id": r.id,
                 "project_kind": kinds.get(r.project_id)}
         if r.status == "failed":

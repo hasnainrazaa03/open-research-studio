@@ -890,6 +890,18 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
     return out
 
 
+def decision_short_label(d: dict) -> str:
+    kind = d.get("kind")
+    if kind == "log_zero":
+        return f"zeros in {d.get('column', 'the logged variable')} before taking logs"
+    if kind == "se_type":
+        return "robust standard-error estimator"
+    if kind == "weights":
+        return "whether estimates are weighted"
+    q = d.get("question", d.get("id", ""))
+    return q if len(q) <= 80 else q[:80].rsplit(" ", 1)[0] + "…"
+
+
 def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
     causes = []
     mism = [r for r in rows if r["status"] == "mismatch"]
@@ -913,9 +925,7 @@ def likely_causes(plan: dict, rows: list[dict], values: dict) -> list[dict]:
                       "the difference." if d in changed_dec else
                       f"This plan used '{d['choice']}'. The paper does not settle this choice "
                       f"({d.get('rationale', '')}). Try the alternative option.")
-            q = d.get("question", "")
-            short = q if len(q) <= 90 else q[:90].rsplit(" ", 1)[0] + "…"
-            causes.append({"category": "ambiguous_method", "title": f"Researcher decision: {short}",
+            causes.append({"category": "ambiguous_method", "title": f"Researcher decision: {decision_short_label(d)}",
                            "detail": detail, "evidence": "inferred"})
     if coef_bad and not n_bad:
         causes.append({"category": "implementation", "title": "Same sample, different estimates",

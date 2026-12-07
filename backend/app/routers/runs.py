@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -49,35 +50,46 @@ class ApproveIn(BaseModel):
     if_match: str | None = Field(default=None, max_length=64)
 
 
+# Plan check-then-write must not interleave: two near-simultaneous saves/approvals would both pass the check.
+_plan_lock = threading.Lock()
+
+
 def _stale(exc: "plan_service.StaleEdit") -> HTTPException:
     return HTTPException(409, {"message": str(exc), "code": "stale", "latest_id": exc.latest_id})
 
 
 @router.put("/plans/{plan_id}")
 def update_plan(plan_id: str, body: PlanUpdate, db: Session = Depends(get_db)) -> dict:
-    plan = _plan(db, plan_id)
-    if plan.status == "superseded":
-        raise HTTPException(409, "This plan version has been superseded; edit the latest version.")
-    try:
-        plan_service.check_fresh(db, plan, body.if_match)
-    except plan_service.StaleEdit as exc:
-        raise _stale(exc) from exc
-    new = plan_service.update_plan(db, plan, body.data, body.title)
-    db.commit()
+    with _plan_lock:
+        db.expire_all()
+        plan = _plan(db, plan_id)
+        if plan.status == "superseded":
+            newer = plan_service.newer_version(db, plan)
+            raise _stale(plan_service.StaleEdit("This plan version was replaced by a newer one. Open the latest "
+                                                "version to keep working.", newer.id if newer else plan.id))
+        try:
+            plan_service.check_fresh(db, plan, body.if_match)
+        except plan_service.StaleEdit as exc:
+            raise _stale(exc) from exc
+        new = plan_service.update_plan(db, plan, body.data, body.title)
+        db.commit()
     return plan_service.plan_view(db, new)
 
 
 @router.post("/plans/{plan_id}/approve")
 def approve_plan(plan_id: str, body: ApproveIn | None = None, db: Session = Depends(get_db)) -> dict:
-    plan = _plan(db, plan_id)
-    if body and body.if_match and body.if_match != plan_service.plan_etag(plan):
-        raise _stale(plan_service.StaleEdit("This plan was changed in another tab or window after you reviewed it. "
-                                            "Load the latest version and review it before approving.", plan.id))
-    try:
-        plan_service.approve(db, plan)
-    except plan_service.PlanError as exc:
-        raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
-    db.commit()
+    with _plan_lock:
+        db.expire_all()
+        plan = _plan(db, plan_id)
+        if body and body.if_match and body.if_match != plan_service.plan_etag(plan):
+            raise _stale(plan_service.StaleEdit("This plan was changed elsewhere (in another tab, window or by another "
+                                                "person) after you reviewed it. Load the latest version and review it "
+                                                "before approving.", plan.id))
+        try:
+            plan_service.approve(db, plan)
+        except plan_service.PlanError as exc:
+            raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+        db.commit()
     return plan_service.plan_view(db, plan)
 
 
@@ -94,11 +106,15 @@ def run_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
 @router.post("/plans/{plan_id}/use-latest-data")
 def plan_use_latest_data(plan_id: str, db: Session = Depends(get_db)) -> dict:
     """Point a plan at the project's current data file (a new draft version when the plan was approved)."""
-    try:
-        new = plan_service.use_latest_data(db, _plan(db, plan_id))
-    except plan_service.PlanError as exc:
-        raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
-    db.commit()
+    with _plan_lock:
+        db.expire_all()
+        try:
+            new = plan_service.use_latest_data(db, _plan(db, plan_id))
+        except plan_service.StaleEdit as exc:
+            raise _stale(exc) from exc
+        except plan_service.PlanError as exc:
+            raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+        db.commit()
     return plan_service.plan_view(db, new)
 
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, isStale, type ApiError } from "../api";
 import { useAsyncAction } from "../hooks";
@@ -53,17 +53,27 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   const hasErrors = !!plan.errors?.length;
   const stale = isStale(act.error);
   const latestId = stale ? String((act.error as ApiError).data.latest_id ?? plan.id) : null;
+  const recoverRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+  // A different plan (or version) on screen must be reviewed again before it can be approved.
+  useEffect(() => { setConfirmed(false); }, [plan.etag, plan.id]);
+  useEffect(() => { if (stale) recoverRef.current?.focus(); }, [stale]);
+  const recover = () => act.run(async () => {
+    onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
+    requestAnimationFrame(() => confirmRef.current?.focus());
+  });
   return (
     <div className="stack tight">
-      <ErrorBox error={act.error} />
-      {stale && latestId && (
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button className="btn sm" onClick={() => act.run(async () => onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`)))}>
-            <Icon name="refresh" size={13} />{latestId === plan.id ? "Load the latest version" : "Open the newer draft"}{dirty ? " (discards your changes here)" : ""}
-          </button>
-        </div>
-      )}
+      {!stale && <ErrorBox error={act.error} />}
       <div className="approve-bar">
+        {stale && latestId && (
+          <div className="stale-box" role="alert">
+            <div className="small"><strong>{(act.error as ApiError).message}</strong></div>
+            <button ref={recoverRef} className="btn sm" onClick={recover}>
+              <Icon name="refresh" size={13} />{latestId === plan.id ? "Load the latest version" : "Open the newer version"}{dirty ? " (discards your changes here)" : ""}
+            </button>
+          </div>
+        )}
         <div className="small muted grow">
           {dirty ? "You have unsaved changes." :
             plan.status === "draft" ? "Nothing runs until you approve this plan." :
@@ -72,7 +82,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
         {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(onSave)}>{act.busy && <Spinner />}Save changes</button>}
         {!dirty && plan.status === "draft" && (
           <>
-            <label className="checkbox small"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
+            <label className="checkbox small"><input ref={confirmRef} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
             <button className={`btn ${tone}`} disabled={hasErrors || !confirmed || act.busy}
               onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/approve`, { if_match: plan.etag })))}>
               {act.busy && <Spinner />}<Icon name="check" size={15} />Approve plan

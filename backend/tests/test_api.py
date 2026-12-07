@@ -369,4 +369,9 @@ def test_concurrent_edits_are_refused_not_lost(client, assets):
     v2 = client.put(f"/api/plans/{plan['id']}", json={"data": approved["data"], "if_match": approved["etag"]}).json()
     again = client.put(f"/api/plans/{plan['id']}", json={"data": approved["data"], "if_match": approved["etag"]})
     assert again.status_code == 409 and again.json()["error"]["latest_id"] == v2["id"]
+    # Approving v2 supersedes v1; a tab still on v1 is sent to v2 instead of creating a second "version 2"
+    assert client.post(f"/api/plans/{v2['id']}/approve", json={"if_match": v2["etag"]}).status_code == 200
+    assert client.get(f"/api/plans/{plan['id']}").json()["status"] == "superseded"
+    late = client.put(f"/api/plans/{plan['id']}", json={"data": approved["data"]})
+    assert late.status_code == 409 and late.json()["error"]["latest_id"] == v2["id"]
     client.delete(f"/api/projects/{p['id']}")

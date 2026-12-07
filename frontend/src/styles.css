@@ -852,3 +852,13 @@ ol.clean.variant-list li { padding-left: 4px; }
 .page-meta > span { min-width: 0; overflow-wrap: anywhere; }
 .warn-rows { padding: 0 0 14px 82px; display: grid; gap: 6px; }
 @media (max-width: 600px) { .warn-rows { padding-left: 0; } }
+.warn-rows { min-width: 0; overflow: hidden; }
+.warn-rows .table-wrap { max-width: 100%; }
+@media (max-width: 600px) {
+  .warn-item { flex-wrap: wrap; }
+  .warn-item > .grow { flex-basis: calc(100% - 90px); min-width: 0; }
+  .warn-item > .row { flex-basis: 100%; flex-wrap: wrap; padding-left: 82px; }
+}
+.stale-box { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bad-bg); color: var(--bad); }
+.stale-box .btn { white-space: normal; text-align: left; }

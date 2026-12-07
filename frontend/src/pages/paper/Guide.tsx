@@ -27,12 +27,12 @@ function StepEditor({ step, onDone, onCancel }: { step: GuideStep; onDone: (s: G
         <div className="field"><label>How to check it worked</label><textarea className="textarea" rows={2} value={s.check} onChange={(e) => set("check", e.target.value)} /></div>
       </div>
       <div className="grid-2">
-        <div className="field"><label>Status</label>
-          <select className="select" value={s.status} onChange={(e) => set("status", e.target.value)}>
+        <div className="field"><label htmlFor={`status-${s.id}`}>Status</label>
+          <select id={`status-${s.id}`} className="select" value={s.status} onChange={(e) => set("status", e.target.value)}>
             <option value="ready">Ready</option><option value="needs_decision">Decision needed</option><option value="assumption">Assumption to record</option><option value="blocked">Blocked — missing material</option>
           </select></div>
-        <div className="field"><label>Stage</label>
-          <select className="select" value={s.stage} onChange={(e) => set("stage", e.target.value)}>
+        <div className="field"><label htmlFor={`stage-${s.id}`}>Stage</label>
+          <select id={`stage-${s.id}`} className="select" value={s.stage} onChange={(e) => set("stage", e.target.value)}>
             <option value="materials">Gather materials</option><option value="environment">Set up the environment</option><option value="data_prep">Prepare the data</option>
             <option value="analysis">Run the analyses</option><option value="outputs">Check the outputs</option>
           </select></div>
@@ -81,6 +81,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
   });
   const sm = guide.summary;
   const reviewedCount = guide.steps.filter((s) => s.reviewed).length;
+  const nAssume = guide.steps.filter((s) => s.status === "assumption").length;
 
   return (
     <div className="stack loose">
@@ -101,7 +102,7 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
             <span key={e} className={`ev ev-${e}`}><Icon name={EVIDENCE[e].icon} size={12} stroke={2.2} />{sm.by_evidence[e]} {EVIDENCE[e].short.toLowerCase()}</span>)}
           {sm.needs_decision > 0 && <span className="badge warn">{sm.needs_decision} decision{sm.needs_decision > 1 ? "s" : ""} needed</span>}
           {sm.blocked > 0 && <span className="badge bad">{sm.blocked} blocked</span>}
-          {!!sm.assumptions && <span className="badge info" title="Details the paper does not report and nobody can decide: write down what you assume">{sm.assumptions} assumption{sm.assumptions > 1 ? "s" : ""} to record</span>}
+          {nAssume > 0 && <span className="badge info" title="Details the paper does not report and nobody can decide: write down what you assume">{nAssume} assumption{nAssume > 1 ? "s" : ""} to record</span>}
           <span className="badge ok">{reviewedCount} reviewed by you</span>
         </div>
         {guide.blockers?.length > 0 && (
@@ -191,12 +192,12 @@ export default function GuideTab({ state, reload }: { state: PaperState; reload:
         <div className="card" style={{ position: "sticky", bottom: 12 }}>
           <div className="approve-bar">
             <span className="small">You have unsaved changes to the guide.</span>
-            <div className="row"><button className="btn" onClick={() => { setGuide(state.guide!); setDirty(false); }}>Discard</button>
+            <div className="row"><button className="btn" onClick={() => save.run(async () => { await reload(); setDirty(false); })}>Discard</button>
               <button className="btn paper" disabled={save.busy} onClick={doSave}>{save.busy && <Spinner />}Save guide</button></div>
           </div>
           <ErrorBox error={save.error} />
-          {isStale(save.error) && <div className="row" style={{ padding: "0 16px 12px", justifyContent: "flex-end" }}>
-            <button className="btn sm" onClick={() => save.run(async () => { await reload(); setDirty(false); })}><Icon name="refresh" size={13} />Load the latest guide (discards your changes here)</button></div>}
+          {isStale(save.error) && <div className="row wrap" style={{ padding: "0 16px 12px", justifyContent: "flex-end" }}>
+            <button className="btn sm" style={{ whiteSpace: "normal", textAlign: "left" }} onClick={() => save.run(async () => { await reload(); setDirty(false); })}><Icon name="refresh" size={13} />Load the latest guide (discards your changes here)</button></div>}
         </div>
       )}
       {regen && (

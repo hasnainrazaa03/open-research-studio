@@ -91,6 +91,11 @@ def infer_kind(name: str, s: pd.Series) -> tuple[str, dict]:
     return "categorical", notes
 
 
+def _is_text(s: pd.Series) -> bool:
+    """Text column, whatever pandas calls it (object in pandas 2, the str dtype in pandas 3)."""
+    return s.dtype == object or pd.api.types.is_string_dtype(s.dtype)
+
+
 def numeric_series(s: pd.Series, notes: dict) -> pd.Series:
     if notes.get("numbers_stored_as_text"):
         return _numeric_from_text(s)[0]
@@ -128,10 +133,14 @@ def _numeric_stats(x: pd.Series, detect: bool = True) -> dict:
     counts, edges = np.histogram(x.clip(rng_lo, rng_hi), bins=24 if x.nunique() > 24 else max(1, x.nunique()),
                                  range=(rng_lo, rng_hi))
     vc = x.value_counts()
-    sentinel_hits = [
-        {"value": float(v), "count": int(c)} for v, c in vc.items()
-        if float(v) in SENTINELS and c >= 3 and (float(v) > hi or float(v) < lo or float(v) < 0 <= q[1])
-    ] if detect else []
+    def _is_code(v: float, c: int) -> bool:
+        if v not in SENTINELS or c < 3:
+            return False
+        if v < 0:  # -1, -9, -99 ... are codes when every other value is non-negative
+            return bool((x[x != v] >= 0).all())
+        return v > hi or v < lo  # 99, 999, 9999 ... far outside the bulk of the data
+    sentinel_hits = [{"value": float(v), "count": int(c)} for v, c in vc.items() if _is_code(float(v), int(c))] \
+        if detect else []
     return {
         "mean": x.mean(), "std": x.std(), "min": q[0], "p5": q[2], "q1": q[3], "median": q[4], "q3": q[5],
         "p95": q[6], "max": q[8], "skew": float(x.skew()) if len(x) > 2 else None,
@@ -188,13 +197,14 @@ def main() -> None:
         kind, notes = infer_kind(name, s)
         kinds[name] = kind
         n_missing = int(s.isna().sum())
-        if s.dtype == object:
+        if _is_text(s):
             blank = s.astype(str).str.strip().isin(["", "NA", "N/A", "na", "n/a", "null", "NULL", "None", "-", "."])
             blank &= s.notna()
             n_blank = int(blank.sum())
         else:
             n_blank = 0
         xnum = numeric_series(s, notes) if kind in {"numeric", "year", "binary"} else None
+        xreal = xnum  # numbers without the missing-data codes (set below once codes are known)
         col = {
             "name": name, "kind": kind, "dtype": str(s.dtype), "n_missing": n_missing,
             "pct_missing": round(100 * n_missing / n_rows, 2) if n_rows else 0.0,
@@ -207,12 +217,13 @@ def main() -> None:
             col["stats"] = profile_numeric(name, x)
             if col["stats"].get("n_coded"):
                 col["n_coded_missing"] = col["stats"]["n_coded"]
+                xreal = xnum.where(~xnum.isin(col["stats"]["codes_excluded"]))
             if kind in {"numeric", "year"}:
                 numeric_cols.append(name)
         if kind in {"categorical", "binary"} or (kind == "numeric" and col["n_unique"] <= 12):
             col["categories"] = profile_categorical(s)
         if kind == "datetime":
-            parsed = pd.to_datetime(s, errors="coerce", format="mixed") if s.dtype == object else s
+            parsed = pd.to_datetime(s, errors="coerce", format="mixed") if _is_text(s) else s
             ok = parsed.dropna()
             if not ok.empty:
                 span_days = (ok.max() - ok.min()).days
@@ -268,21 +279,23 @@ def main() -> None:
             warn("info", f"'{name}' has {oc} extreme value{'s' if oc != 1 else ''} (beyond 3×IQR).",
                  "Extreme values can dominate means, correlations and regressions.",
                  "Check whether they are errors; consider medians or robustness checks.", name,
-                 ((xnum < st["outliers"]["low_fence"]) | (xnum > st["outliers"]["high_fence"]))
-                 if xnum is not None and st["outliers"].get("low_fence") is not None else None)
+                 ((xreal < st["outliers"]["low_fence"]) | (xreal > st["outliers"]["high_fence"]))
+                 if xreal is not None and st["outliers"].get("low_fence") is not None else None)
         if st and PCT_NAME.search(name) and st.get("max") is not None:
             if st["max"] > 100 or (st.get("min") is not None and st["min"] < 0):
                 warn("warning", f"'{name}' looks like a percentage or rate but has values outside 0–100.",
                      "Impossible values usually indicate data-entry errors or missing-data codes.",
-                     "Inspect these rows.", name, ((xnum > 100) | (xnum < 0)) if xnum is not None else None)
+                     "Inspect these rows.", name, ((xreal > 100) | (xreal < 0)) if xreal is not None else None)
         if st and COUNT_NAME.search(name) and st.get("n_negative"):
             warn("warning", f"'{name}' has {st['n_negative']} negative values but looks like a count or amount.",
                  "Negative values may be errors or missing-data codes.", "Inspect these rows.", name,
-                 (xnum < 0) if xnum is not None else None)
+                 (xreal < 0) if xreal is not None else None)
         cats = col.get("categories") or {}
         if cats.get("inconsistent_variants"):
             ex = "; ".join(" / ".join(f"'{f}'" for f in v["forms"][:3]) for v in cats["inconsistent_variants"][:3])
-            forms = [f for v in cats["inconsistent_variants"] for f in v["forms"]]
+            counts = s.astype(str).value_counts()
+            forms = [f for v in cats["inconsistent_variants"]
+                     for f in sorted(v["forms"], key=lambda f: -int(counts.get(f, 0)))[1:]]  # not the majority form
             warn("warning", f"'{name}' has inconsistent spellings of the same category: {ex}.",
                  "They will be counted as different groups.", "Standardize capitalization and spacing.", name,
                  s.astype(str).isin(forms))
@@ -303,12 +316,15 @@ def main() -> None:
     structure = {"type": "cross-section", "unit_column": id_cols[0] if id_cols else None,
                  "time_column": time_cols[0] if time_cols else None}
     dup_ids = {}
+    dfu = df.drop_duplicates()
     for idc in id_cols[:3]:
         keys = [idc] + ([time_cols[0]] if time_cols else [])
         d = int(df.duplicated(subset=keys).sum())
-        if time_cols and df[idc].duplicated().any() and d <= 0.05 * n_rows:
-            structure["type"] = "panel"
-            structure["unit_column"] = idc
+        if time_cols and d <= 0.05 * n_rows:
+            periods = dfu.groupby(idc, dropna=True)[time_cols[0]].nunique()
+            if len(periods) and (periods > 1).mean() >= 0.2:  # a real share of units observed in several periods
+                structure["type"] = "panel"
+                structure["unit_column"] = idc
         if d and not (time_cols and d == int(df.duplicated().sum())):
             dup_ids[idc] = d
             label = f"'{idc}'" + (f" + '{time_cols[0]}'" if time_cols else "")
@@ -339,6 +355,11 @@ def main() -> None:
     def rows(frame: pd.DataFrame) -> list[dict]:
         return [{"_row": int(i) + 1, **{c: v for c, v in r.items()}} for i, r in frame.iterrows()]
 
+    def evidence_rows(frame: pd.DataFrame) -> list[dict]:
+        # Values as text exactly as read; the data-row number (header not counted) under a key no column can use.
+        return [{"\u27e8row\u27e9": int(i) + 1, **{c: (None if pd.isna(v) else str(v)) for c, v in r.items()}}
+                for i, r in frame.iterrows()]
+
     head = df.head(100)
     sample = df.sample(n=min(100, n_rows), random_state=0).sort_index() if n_rows else df
 
@@ -347,7 +368,7 @@ def main() -> None:
         if mask is not None:
             mask = mask.fillna(False).astype(bool)
             w["n_rows_matched"] = int(mask.sum())
-            w["rows"] = rows(df[mask].head(20))
+            w["rows"] = evidence_rows(df[mask].head(20))
 
     severity_order = {"critical": 0, "warning": 1, "info": 2}
     warnings.sort(key=lambda w: severity_order.get(w["severity"], 3))
