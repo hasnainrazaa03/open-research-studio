@@ -56,6 +56,9 @@ def _check(ws: dict) -> int:
     ds = next(p for p in ws["projects"] if p["kind"] == "dataset" and p["is_sample"])
     rep_run = next(r for r in ws["runs"] if r["kind"] == "reproduction" and r["status"] == "succeeded")
     ana_run = next(r for r in ws["runs"] if r["kind"] == "analysis" and r["status"] == "succeeded")
+    # The sample's authors'-code plan and run (executed when Docker is available, "not executed" otherwise).
+    authors_plan = next((x for x in ws.get("plans", []) if "authors' code" in (x.get("title") or "")), None)
+    authors_run = next((r for r in ws["runs"] if "authors' code" in (r.get("title") or "")), None)
     pages = [
         ("home", "/", None), ("start dialog", "/", "start"), ("search", "/", "search"),
         ("papers", "/papers", None), ("datasets", "/datasets", None), ("runs", "/runs", None),
@@ -77,7 +80,9 @@ def _check(ws: dict) -> int:
         ("reproduction run", f"/runs/{rep_run['id']}", None),
         ("analysis run", f"/runs/{ana_run['id']}", None),
         ("not found", "/nope", None),
-    ]
+        ("settings checked", "/settings", "check"),
+    ] + ([("authors' code plan", f"/papers/{paper['id']}?tab=reproduce&plan={authors_plan['id']}", None)]
+         if authors_plan else []) + ([("authors' code run", f"/runs/{authors_run['id']}", None)] if authors_run else [])
     serious = 0
     with sync_playwright() as pw:
         br = pw.chromium.launch(channel="chrome", headless=True)
@@ -96,6 +101,9 @@ def _check(ws: dict) -> int:
                     pg.locator(".warn-item button").filter(has_text="Show").first.click()
                 elif action == "drawer":
                     pg.locator("tr.col-row").first.click()
+                elif action == "check":
+                    pg.get_by_role("button", name="Check isolation").click()
+                    pg.get_by_text("Could code running here").first.wait_for(timeout=60000)
                 pg.wait_for_timeout(300)
                 pg.add_script_tag(path=str(AXE))
                 res = pg.evaluate("""async () => {

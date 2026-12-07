@@ -328,6 +328,7 @@ button { font: inherit; color: inherit; }
 }
 .btn:hover { background: var(--hover); border-color: #c9cfdc; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
 .btn.primary, .btn.paper, .btn.dataset { color: #fff; border-color: transparent; box-shadow: 0 4px 12px rgba(46, 38, 140, .14); }
 .btn.primary, .btn.paper { background: var(--primary); }
 .btn.primary:hover:not(:disabled), .btn.paper:hover:not(:disabled) { background: var(--primary-hover); transform: translateY(-1px); box-shadow: 0 7px 18px rgba(46, 38, 140, .2); }

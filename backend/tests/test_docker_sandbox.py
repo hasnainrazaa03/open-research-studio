@@ -200,6 +200,97 @@ def test_isolation_check_reports_every_protection():
     docker = next(x for x in r["results"] if x["backend"] == "docker")
     assert docker["ok"] and set(docker["used_for"]) == {"system", "template", "uploaded"}
     assert {c["key"] for c in docker["checks"]} == {"network", "write_outside", "read_projects", "read_home",
-                                                     "secrets", "root"}
+                                                     "secrets", "root", "modify_inputs", "system_files"}
     assert all(c["blocked"] for c in docker["checks"]), docker["checks"]
     assert not list(Path(settings.data_dir).glob(".isolation-check-*"))
+
+
+@needs_docker
+def test_isolation_check_notices_a_weakened_container(monkeypatch):
+    """If the container lost its read-only mounts, the check must say so rather than report what it was told."""
+    from app.services.execution.selfcheck import check_isolation
+
+    original = DockerBackend.command
+
+    def weakened(self, *a, **kw):
+        cmd = original(self, *a, **kw)
+        cmd = [x for x in cmd if x != "--read-only"]
+        return [x[:-3] + ":rw" if x.endswith(":ro") else x for x in cmd]
+
+    monkeypatch.setattr(DockerBackend, "command", weakened)
+    docker = next(x for x in check_isolation()["results"] if x["backend"] == "docker")
+    by_key = {c["key"]: c for c in docker["checks"]}
+    assert not by_key["modify_inputs"]["blocked"] and "code/" in by_key["modify_inputs"]["detail"]
+    assert not by_key["system_files"]["blocked"]
+
+
+@needs_docker
+def test_links_made_in_a_container_are_not_followed(tmp_path):
+    """The real attack: the container learns the host path of its outputs folder and links to a host file."""
+    from app.services.execution.runner import collect_outputs
+
+    secret = settings.data_dir / "secret-for-link-test.txt"
+    secret.write_text("host secret")
+    code = f"""
+import os
+host_outputs = next(l.split()[3] for l in open("/proc/self/mountinfo") if l.split()[4] == "/job/outputs")
+os.symlink({str(secret)!r}, "outputs/stolen.txt")
+os.symlink("/etc/passwd", "outputs/passwd")
+print("linked", host_outputs != "")
+"""
+    job = new_job_dir("test")
+    (job / "code" / "main.py").write_text(code)
+    _, res = execute(job, "uploaded")
+    assert res.exit_code == 0, res.stderr
+    got = collect_outputs(job, tmp_path / "kept", trust_results=False)
+    assert got["files"] == [] and len(got["skipped"]) == 2
+    assert not any(p.is_file() for p in (tmp_path / "kept").rglob("*"))
+    shutil.rmtree(job, ignore_errors=True)
+
+
+@needs_docker
+def test_authors_code_can_import_its_own_modules():
+    job = new_job_dir("test")
+    (job / "code" / "helper.py").write_text("def answer():\n    return 42\n")
+    (job / "code" / "main.py").write_text("from helper import answer\nprint('answer', answer())\n")
+    _, res = execute(job, "uploaded")
+    assert res.exit_code == 0 and "answer 42" in res.stdout, res.stderr
+    shutil.rmtree(job, ignore_errors=True)
+
+
+@needs_docker
+def test_exit_codes_are_not_mistaken_for_limits():
+    _, res, _ = _run("import sys\nprint('done')\nsys.exit(124)\n", Limits(timeout_s=20))
+    assert res.exit_code == 124 and not res.killed_reason and not res.timed_out
+    _, res, _ = _run("import sys\nsys.stderr.write('Cannot connect to the Docker daemon\\n')\nsys.exit(125)\n")
+    assert res.exit_code == 125 and not res.setup_error
+    # A script that ignores the stop signal is killed 5 s later and still counts as a time-out.
+    _, res, _ = _run("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('x')\n"
+                     "while True:\n    time.sleep(0.1)\n", Limits(timeout_s=2))
+    assert res.timed_out and res.killed_reason == "time limit of 2 s exceeded", (res.exit_code, res.killed_reason)
+
+
+@needs_docker
+def test_container_that_cannot_start_falls_back(monkeypatch):
+    def broken(self, *a, **kw):
+        raise ValueError("The data folder's path contains ':'")
+
+    monkeypatch.setattr(DockerBackend, "command", broken)
+    sel, res, _ = _run("import json; json.dump({}, open('outputs/r.json', 'w'))\n")
+    assert sel.backend.name in {"macos", "process"} and res.exit_code == 0
+
+
+@needs_docker
+def test_cleanup_leaves_running_containers_alone():
+    docker = shutil.which("docker") or "docker"
+    name = "ors-test-cleanup-running"
+    subprocess.run([docker, "rm", "-f", name], capture_output=True)
+    subprocess.run([docker, "run", "-d", "--pull", "never", "--name", name, "--label", f"{OWNER_LABEL}={_owner_id()}",
+                    "--label", f"{SESSION_LABEL}=earlier", expected_worker_image(), "sleep", "30"],
+                   check=True, capture_output=True)
+    try:
+        cleanup_containers()
+        left = subprocess.run([docker, "ps", "--format", "{{.Names}}"], capture_output=True, text=True).stdout
+        assert name in left  # may belong to another server sharing this data folder; it stops by itself
+    finally:
+        subprocess.run([docker, "rm", "-f", name], capture_output=True)

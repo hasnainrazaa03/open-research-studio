@@ -29,35 +29,43 @@ function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
   useEffect(() => setSb(initial), [initial]);
   const label = (n: string | null) => (n ? sb.backends[n]?.label : "Not executed");
   const docker = sb.docker;
-  const active = sb.template.backend ?? sb.system.backend;
-  const strength = active === "docker" ? { tone: "ok", text: "Strongest isolation" } : active === "macos" ? { tone: "ok", text: "Isolated" }
-    : { tone: "warn", text: "Reduced isolation" };
-  const runCheck = () => run(async () => {
-    const r = await api.post<IsolationCheck>("/api/sandbox/check");
-    setSb(r.status);
-    setCheck(r);
-  });
+  const active = sb.template.backend;
+  const strength = active === "docker" ? "Strongest isolation" : active === "macos" ? "Isolated" : null;
+  const runCheck = () => {
+    if (busy) return; // stays focusable while busy (a disabled button would drop keyboard focus)
+    setCheck(undefined);
+    void run(async () => {
+      const r = await api.post<IsolationCheck>("/api/sandbox/check");
+      setSb(r.status);
+      setCheck(r);
+    });
+  };
+  const uploadedWhy = sb.uploaded.backend ? sb.uploaded.reason
+    : docker.available ? sb.uploaded.reason.replace(/^Code supplied with the paper is only executed inside a Docker container\. /, "")
+    : "Only in a Docker container, which is not available here (see above).";
   return (
     <section className="card card-pad stack" aria-labelledby="exec-title">
       <div className="row wrap"><Icon name="shield" /><h3 id="exec-title">Code execution</h3>
-        <button className="btn sm" style={{ marginLeft: "auto" }} onClick={runCheck} disabled={busy} aria-describedby="check-help">
-          <Icon name="refresh" size={14} />{busy ? "Checking…" : check ? "Check again" : "Check isolation"}</button></div>
+        <button className="btn sm" style={{ marginLeft: "auto" }} onClick={runCheck} aria-disabled={busy} aria-describedby="check-help">
+          <Icon name="refresh" size={14} />{busy ? "Checking…" : "Check isolation"}</button></div>
       <p className="muted" style={{ margin: 0 }}>
-        Runs now execute in the <strong>{label(active ?? null)}</strong>{" "}
-        <span className={`badge ${strength.tone}`}>{strength.text}</span>
+        {active ? <>Runs execute in the <strong>{label(active)}</strong>{strength && <>{" "}<span className="badge ok">{strength}</span></>}.</>
+          : <>Analyses and reproductions are not run (<code>ORS_SANDBOX={sb.configured}</code>): their plans and code are shown only. Profiling and PDF text use the <strong>{label(sb.system.backend)}</strong>.</>}
         {sb.uploaded.backend ? <> Code uploaded with a paper can run too.</> : <> Code uploaded with a paper is not run.</>}
       </p>
       {!docker.available && (
         <Callout tone={active === "process" ? "warn" : "info"} title={docker.state === "not_installed" ? "Docker is not installed" : "Docker isolation is off"}>
-          {withCommands(docker.reason)} Until then, analyses use the {label(sb.template.backend)}, and code uploaded with papers is shown but not run.
+          {withCommands(docker.reason)} Until then, {active ? <>analyses use the {label(active)}, and </> : null}code uploaded with papers is shown but not run.
         </Callout>
       )}
       <div className="table-wrap" style={{ boxShadow: "none" }}><table className="table" aria-label="Where each kind of code runs">
-        <thead><tr><th>Code</th><th>Runs in</th><th>Why</th></tr></thead>
+        <thead><tr><th>Code</th><th>Runs in</th></tr></thead>
         <tbody>
-          <tr><td>Data profiling & PDF text extraction</td><td className="nowrap">{label(sb.system.backend)}</td><td className="small muted">{sb.system.reason || "Parsing of untrusted files never happens inside the web server."}</td></tr>
-          <tr><td>Analyses & reproductions (generated from templates)</td><td className="nowrap">{label(sb.template.backend)}</td><td className="small muted">{sb.template.reason || "Code you approved, generated from vetted templates."}</td></tr>
-          <tr><td>Code uploaded with a paper</td><td className="nowrap">{label(sb.uploaded.backend)}</td><td className="small muted">{withCommands(sb.uploaded.reason)}</td></tr>
+          {([["Data profiling & PDF text extraction", sb.system.backend, sb.system.reason || "Parsing of untrusted files never happens inside the web server."],
+            ["Analyses & reproductions (generated from templates)", sb.template.backend, sb.template.reason || "Code you approved, generated from vetted templates."],
+            ["Code uploaded with a paper", sb.uploaded.backend, uploadedWhy]] as const).map(([what, where, why]) => (
+            <tr key={what}><td>{what}<div className="small muted">{withCommands(why)}</div></td><td style={{ verticalAlign: "top" }}>{label(where)}</td></tr>
+          ))}
         </tbody>
       </table></div>
       <div className="stack tight">
@@ -66,14 +74,14 @@ function CodeExecution({ initial }: { initial: Health["sandbox"] }) {
             <span className={`badge ${b.available ? "ok" : ""}`} style={{ minWidth: 96, justifyContent: "center" }}>{b.available ? "Available" : "Unavailable"}</span>
             <div><strong>{b.label}</strong><div className="small muted">{b.description}</div>
               {b.name === "docker" && docker.available && <div className="small subtle">Image <span className="mono">{docker.image}</span>{docker.python ? ` · Python ${docker.python}` : ""}{docker.created ? ` · built ${docker.created.slice(0, 10)}` : ""}{docker.custom_image ? " · set by ORS_DOCKER_IMAGE (library versions not checked)" : " · same library versions as the app"}</div>}
-              {!b.available && b.reason && <div className="small subtle">{withCommands(b.reason)}</div>}</div>
+              {!b.available && b.reason && b.name !== "docker" && <div className="small subtle">{withCommands(b.reason)}</div>}</div>
           </div>
         ))}
       </div>
       <p id="check-help" className="small subtle" style={{ margin: 0 }}>
         <strong>Check isolation</strong> runs a small test inside each sandbox in use and reports what code there could actually do. It changes nothing; its network test only tries a reserved address that no real server uses.
       </p>
-      <div role="status" aria-live="polite" className="sr-only">{busy ? "Checking isolation…" : check ? `Isolation checked: ${check.results.every((r) => r.ok && r.checks.every((c) => c.blocked)) ? "everything was blocked" : "some things were not blocked"}.` : ""}</div>
+      <div role="status" aria-live="polite" className="sr-only">{busy ? "Checking isolation…" : error ? "The isolation check could not run." : check ? `Isolation checked: ${check.results.every((r) => r.ok && r.checks.every((c) => c.blocked)) ? "everything was blocked" : "some things were not blocked"}.` : ""}</div>
       {error && <ErrorBox error={error} title="The check could not run" />}
       {check && check.results.map((r) => (
         <div key={r.backend} className="stack tight">

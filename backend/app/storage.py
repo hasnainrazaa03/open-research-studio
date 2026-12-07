@@ -220,6 +220,8 @@ def delete_project_files(project_id: str) -> None:
     d = project_dir(project_id)
     if d.exists():
         for p in d.rglob("*"):
+            if p.is_symlink():  # chmod would follow it and change the link's target instead
+                continue
             try:
                 p.chmod(0o755 if p.is_dir() else 0o644)
             except OSError:

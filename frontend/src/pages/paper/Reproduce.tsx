@@ -119,7 +119,7 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
           <p className="muted" style={{ marginTop: 6 }}>{data.scope_statement}</p>
           <dl className="kv" style={{ marginTop: 10 }}>
             <dt>Result</dt><dd>{data.target.label}: {data.target.title} <SourceChip source={{ kind: "paper", page: data.target.page, quote: data.target.title, section: "" }} /></dd>
-            <dt>Approach</dt><dd>{authors ? <>Run the authors' code <span className="small muted">— executes only in a disposable Docker container with no network{health?.sandbox.uploaded.backend ? ", which is available here." : <>. Docker is not available here, so the run will be recorded as not executed: {health?.sandbox.docker.reason} <Link to="/settings">Settings & privacy</Link> shows the details.</>}</span></>
+            <dt>Approach</dt><dd>{authors ? <>Run the authors' code <span className="small muted">— executes only in a disposable Docker container with no network{health?.sandbox.uploaded.backend ? ", which is available here." : <>. It cannot run here, so the run will be recorded as not executed. {health?.sandbox.uploaded.reason.replace(/^Code supplied with the paper is only executed inside a Docker container\. /, "").replace(/ Nothing was executed\.$/, "")} <Link to="/settings">Settings & privacy</Link> shows the details.</>}</span></>
               : <>Rebuild the analysis from the paper's description <span className="small muted">— code generated from vetted templates, run in the {health?.sandbox.template.backend ? health.sandbox.backends[health.sandbox.template.backend].label : "sandbox"}.</span></>}</dd>
             <dt>Data</dt><dd>{data.materials?.data ? <>{data.materials.data.name} <span className="small subtle">version {data.materials.data.version ?? "?"}</span> <span className="tiny subtle mono">sha256 {data.materials.data.sha256?.slice(0, 12)}…</span></> : <span className="badge bad">No dataset attached</span>}</dd>
             <dt>Code</dt><dd>{data.materials?.code?.length ? data.materials.code.map((c: any) => c.name).join(", ") : <span className="subtle">none supplied</span>}</dd>
@@ -132,12 +132,14 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
         {authors ? (
           <div className="plan-section">
             <h3>Authors' code</h3>
-            <div className="field" style={{ maxWidth: 420 }}><label>Script to run</label>
-              <select className="select" value={data.authors_code?.file_id ?? ""} onChange={(e) => change((d) => {
+            <div className="field" style={{ maxWidth: 420 }}><label htmlFor="authors-script">Script to run</label>
+              <select id="authors-script" className="select" value={data.authors_code?.file_id ?? ""} onChange={(e) => change((d) => {
                 const c = d.materials.code.find((x: any) => x.file_id === e.target.value);
                 d.authors_code = { file_id: c?.file_id, entry_name: c?.name, entrypoint: c?.name };
-              })}>{data.materials.code.map((c: any) => <option key={c.file_id} value={c.file_id}>{c.name}</option>)}</select></div>
-            <p className="small muted" style={{ marginTop: 8 }}>The script runs with the dataset path as its first argument, no network access and read-only inputs. Its printed output is shown in the logs; it is not compared with the paper automatically.</p>
+              })}>{data.materials.code.filter((c: any) => c.name.toLowerCase().endsWith(".py") || c.file_id === data.authors_code?.file_id)
+                .map((c: any) => <option key={c.file_id} value={c.file_id}>{c.name}</option>)}</select>
+              <span className="small subtle">Only Python scripts (.py) can run. Other uploaded files stay available as documentation.</span></div>
+            <p className="small muted" style={{ marginTop: 8 }}>It runs from a folder holding <code>code/</code> (all uploaded code files, read-only) and <code>inputs/</code> (the data, read-only), with the data file's path as its first argument; only <code>outputs/</code> is writable, and there is no network. The image has pandas, numpy, scipy, statsmodels, scikit-learn, pyarrow, openpyxl and pdfplumber. What it prints is shown in the logs; it is not compared with the paper automatically.</p>
           </div>
         ) : (
           <>

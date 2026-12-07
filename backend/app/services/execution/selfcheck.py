@@ -30,8 +30,8 @@ def check_isolation() -> dict:
     for name, origins in used.items():
         backend = BACKENDS[name]
         probe = settings.data_dir / f".isolation-check-{uuid.uuid4().hex[:8]}"
-        args = {"projects_dir": str(settings.projects_dir), "home": str(Path.home()), "write_probe": str(probe),
-                "data_dir": str(settings.data_dir), "secret_names": secret_names}
+        args = {"backend": name, "projects_dir": str(settings.projects_dir), "home": str(Path.home()),
+                "write_probe": str(probe), "data_dir": str(settings.data_dir), "secret_names": secret_names}
         out = run_system_script("isolation_probe.py", [], args, timeout_s=30, backend=backend)
         probe.unlink(missing_ok=True)  # if a weak sandbox let the probe write here and it could not delete it
         result = out.get("result") or {}

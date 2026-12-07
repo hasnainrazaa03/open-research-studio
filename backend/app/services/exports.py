@@ -151,6 +151,14 @@ def run_summary(run: Run, project: Project) -> str:
             f"- {('p. ' + str(c['page'])) if c.get('page') else c.get('file_name', '')}"
             f"{(' line ' + str(c['line'])) if c.get('line') else ''}: “{c.get('quote', '')[:200]}”"
             for c in run.citations] + [""]
+    if run.code_origin == "uploaded":
+        L += ["## How to rerun the authors' code", "",
+              "1. Use a folder with `code/` (the authors' files, included in the zip) and `inputs/` holding the data "
+              "file listed above (included when you export with inputs; check its sha256 hash).",
+              "2. Install Python with the package versions listed under Environment.",
+              f"3. From that folder, run `{run.command}`. In the app it ran in a container with no network, where "
+              "only `outputs/` was writable.", ""]
+        return "\n".join(L)
     L += ["## How to reproduce this run", "",
           f"1. Create a folder with `{script_name(run)}` (included) and an `inputs/` folder containing the input files "
           "listed above (check the sha256 hashes).",
@@ -170,7 +178,12 @@ def run_bundle(db: Session, run: Run, include_inputs: bool = False) -> bytes:
 def _write_run(z: zipfile.ZipFile, db: Session, run: Run, project: Project, prefix: str,
                include_inputs: bool) -> None:
     if run.code_origin == "uploaded":
-        z.writestr(prefix + "README.txt", "This run used code supplied with the paper; see the code/ folder.\n")
+        z.writestr(prefix + "README.txt", "This run used code supplied with the paper: the authors' files are in "
+                   f"code/. To rerun it, see run_summary.md (command: {run.command}).\n")
+        for i in run.inputs or []:  # the authors' code files are part of what ran, so they are always included
+            sf = db.get(StoredFile, i["file_id"]) if str(i.get("path", "")).startswith("code/") else None
+            if sf and file_path(sf).exists():
+                z.write(file_path(sf), prefix + i["path"])
     else:
         z.writestr(prefix + script_name(run), run.code)
         z.writestr(prefix + "notebook.ipynb", json.dumps(notebook(run), indent=1))
@@ -181,10 +194,12 @@ def _write_run(z: zipfile.ZipFile, db: Session, run: Run, project: Project, pref
     out_dir = run_output_dir(run.project_id, run.id)
     if out_dir.exists():
         for p in sorted(out_dir.rglob("*")):
-            if p.is_file():
+            if p.is_file() and not p.is_symlink():  # outputs are copied without links; never follow one here either
                 z.write(p, prefix + "outputs/" + str(p.relative_to(out_dir)))
     if include_inputs:
         for i in run.inputs or []:
+            if run.code_origin == "uploaded" and str(i.get("path", "")).startswith("code/"):
+                continue  # already written above
             sf = db.get(StoredFile, i["file_id"])
             if sf and file_path(sf).exists():
                 z.write(file_path(sf), prefix + i["path"])

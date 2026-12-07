@@ -315,7 +315,7 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
         </div></div>
       )}
       {run.status === "not_executed" && (
-        <Callout tone="neutral" icon="lock" title="This run was not executed (safe demo mode)">
+        <Callout tone="neutral" icon="lock" title={run.code_origin === "uploaded" ? "This run was not executed: the authors' code runs only in a Docker container" : "This run was not executed"}>
           <div className="small">{run.error?.hint}</div>
           <div className="small" style={{ marginTop: 4 }}>The plan and the exact code that would run are recorded below. No results are shown because nothing ran.</div>
         </Callout>

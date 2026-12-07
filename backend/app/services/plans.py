@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import shlex
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -284,7 +285,8 @@ def start_run(db: Session, plan: Plan) -> Run:
             code_files = [c["file_id"] for c in plan.data.get("materials", {}).get("code", [])]
             entry = ac.get("entry_name", "")
             code_origin = "uploaded"
-            command = f"python {entry} inputs/{data_file.original_name}"
+            # What runs inside the container, from the folder that holds code/ and inputs/.
+            command = f"python {shlex.quote('code/' + entry)} {shlex.quote('inputs/' + data_file.original_name)}"
             params.update({"code_files": code_files, "argv": [f"code/{entry}", f"inputs/{data_file.original_name}"]})
             for fid in code_files:
                 sf = db.get(StoredFile, fid)
@@ -330,6 +332,10 @@ def _post_reproduction(db: Session, run: Run) -> None:
         cmp["summary"] = ("The authors' code ran, but its printed output is not parsed automatically. Compare the "
                           "log output with the paper's values; no automatic match was recorded.")
         cmp["verdict"] = "could_not_check"
+        for row in cmp.get("rows", []):  # the values are in the log, not missing
+            row.update({"computed": None, "difference": None, "status": "not_checked",
+                        "reason": "Read this value from the log: the authors' output is not parsed."})
+        cmp["n_matched"] = cmp["n_checked"] = 0
     if run.status == "not_executed":
         cmp["summary"] = "Nothing was executed, so the result could not be checked. " + (run.error or {}).get("hint", "")
     run.comparison = cmp

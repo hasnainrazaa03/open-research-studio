@@ -179,3 +179,40 @@ def test_common_run_failures_are_explained(tmp_path):
     assert "contains text (about 78.9)" in explain("ValueError: could not convert string to float: 'about 78.9'")["message"]
     assert explain("pandas.errors.ParserError: Error tokenizing data. C error")["message"].startswith("The file could not be read")
     assert explain("weird failure")["hint"].startswith("Open the Logs tab")
+
+
+def test_outputs_never_follow_links(tmp_path):
+    """Code in a sandbox cannot read the host's files, but a link it leaves in outputs/ must not make the server
+    copy or read them either (found by the 3.3 tester: an authors' script exfiltrated the app's database)."""
+    from app.services.execution.runner import collect_outputs
+
+    secret = tmp_path / "secret.txt"
+    secret.write_text("host secret")
+    (tmp_path / "secret_dir").mkdir()
+    (tmp_path / "secret_dir" / "db.bin").write_text("host db")
+    job = new_job_dir("test")
+    out = job / "outputs"
+    (out / "table.csv").write_text("a\n1\n")
+    (out / "stolen.txt").symlink_to(secret)
+    (out / "result.json").symlink_to(secret)
+    (out / "linked_dir").symlink_to(tmp_path / "secret_dir")
+    (out / "sub").mkdir()
+    (out / "sub" / "also_stolen.txt").symlink_to(secret)
+    dest = tmp_path / "kept"
+    got = collect_outputs(job, dest)
+    assert [f["name"] for f in got["files"]] == ["table.csv"]
+    assert got["result"] is None and len(got["skipped"]) == 4
+    assert sorted(x.name for x in dest.rglob("*") if x.is_file()) == ["table.csv"]
+    shutil.rmtree(job)
+
+
+def test_uploaded_code_cannot_write_the_apps_results(tmp_path):
+    from app.services.execution.runner import collect_outputs
+
+    job = new_job_dir("test")
+    (job / "outputs" / "result.json").write_text(json.dumps({"values": {"b1": 0.123}}))
+    (job / "outputs" / "environment.json").write_text(json.dumps({"python": "3.9.0"}))
+    got = collect_outputs(job, tmp_path / "kept", trust_results=False)
+    assert got["result"] is None and got["environment"] == {}
+    assert {f["name"] for f in got["files"]} == {"result.json", "environment.json"}  # kept as plain files
+    shutil.rmtree(job)

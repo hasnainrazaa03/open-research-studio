@@ -77,6 +77,12 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
   const latestRun = s.runs.find((r) => !r.is_variant);
   const label = (planId?: string | null) => targetOf(planId)?.label ?? "this result";
 
+  const authorsRun = latestRun?.code_origin === "uploaded";
+  if (latestRun?.status === "failed" && latestRun.plan_id && authorsRun) {
+    return <NextStep facts={facts} title={`The authors' code for ${label(latestRun.plan_id)} stopped with an error`}
+      action={<><Link className="btn sm paper" to={`/runs/${latestRun.id}`}>Open the run</Link>{go("reproduce", "Rebuild it from the paper", false)}</>}>
+      The run page shows the error and what the script printed. Fix the script and upload it again, or rebuild the analysis from the paper's description.</NextStep>;
+  }
   if (latestRun?.status === "failed" && latestRun.plan_id) {
     return <NextStep facts={facts} title={`The last run for ${label(latestRun.plan_id)} failed — check the plan`} action={planBtn("Open the plan", latestRun.plan_id)}>
       The run page shows the error and the log. A column choice or filter in the plan is the usual cause.</NextStep>;
@@ -105,6 +111,16 @@ function PaperNext({ s, tab, planId, setTab, openPlan }: { s: PaperState; tab: T
     return <NextStep facts={facts} title={`${label(latestRun.plan_id)} ${v === "partial" ? "partly matched" : "did not match"} — find what explains it`}
       action={<><Link className="btn sm" to={`/runs/${latestRun.id}`}>Open the run</Link>{prevSame && <Link className="btn sm" to={`/runs/compare?a=${prevSame.id}&b=${latestRun.id}`}>Compare with the previous run</Link>}{planBtn("Change a decision", latestRun.plan_id)}</>}>
       The run lists likely causes. Try the other option for a researcher decision, then run the plan again.</NextStep>;
+  }
+  if (latestRun && latestRun.plan_id && authorsRun && latestRun.status === "succeeded") {
+    return <NextStep facts={facts} title={`Compare the authors' output for ${label(latestRun.plan_id)} with the paper`}
+      action={<><Link className="btn sm paper" to={`/runs/${latestRun.id}`}>Open the run</Link>{go("reproduce", "Rebuild it from the paper", false)}</>}>
+      The authors' code ran; what it printed is in the run's log and is not compared automatically. Rebuild the analysis from the paper's description to get a verdict.</NextStep>;
+  }
+  if (latestRun && latestRun.plan_id && authorsRun && latestRun.status === "not_executed") {
+    return <NextStep facts={facts} title={`The authors' code for ${label(latestRun.plan_id)} was not run`}
+      action={<><Link className="btn sm paper" to="/settings">Check Docker in Settings</Link>{go("reproduce", "Rebuild it from the paper", false)}</>}>
+      Code uploaded with a paper runs only in a Docker container. Settings & privacy says what is missing.</NextStep>;
   }
   if (latestRun && latestRun.plan_id && v === "could_not_check" && latestRun.status === "succeeded") {
     return <NextStep facts={facts} title={`Add reported values so ${label(latestRun.plan_id)} can be checked`} action={planBtn("Open the plan", latestRun.plan_id)}>

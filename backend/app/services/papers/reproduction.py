@@ -603,8 +603,14 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
     cols = {c["name"] for c in (profile or {}).get("columns", [])}
     a = plan.get("analysis", {})
     if plan.get("approach") == "authors_code":
-        if not plan.get("authors_code", {}).get("entrypoint"):
+        entry = plan.get("authors_code", {}).get("entrypoint") or ""
+        if not entry:
             errors.append("Choose which code file to run.")
+        elif not entry.lower().endswith(".py"):
+            errors.append(f"Only Python scripts (.py) can be run, and {entry} is not one. Choose a .py file, or "
+                          "rebuild the analysis from the paper's description instead.")
+        if not plan.get("materials", {}).get("data"):
+            errors.append("The authors' code needs the data file. Add it under Materials.")
         return errors
     if not plan.get("materials", {}).get("data"):
         errors.append("A dataset is required. Add it under Materials.")

@@ -114,10 +114,21 @@ def paper_report(db: Session, project: Project) -> dict:
     for t in targets:
         st = status[t["id"]]
         blocks.append({"type": "heading", "text": f"{t['label']}: {t.get('title', '')}".strip()})
+        authors_note = ""
+        if st.get("authors_run_id"):
+            ran = {"succeeded": "ran to the end", "failed": "stopped with an error",
+                   "not_executed": "was not executed (it runs only in a Docker container)"}.get(
+                       st["authors_run_status"], st["authors_run_status"])
+            authors_note = (f"The authors' own code was also run for this result (run {st['authors_run_id']}) and "
+                            f"{ran}; its printed output is not compared automatically.")
         if st["verdict"] is None:
             if st["in_progress"]:
                 counts["in_progress"] += 1
                 blocks.append({"type": "paragraph", "text": "A run of this result is in progress."})
+            elif st.get("authors_run_id"):
+                counts["could_not_check"] += 1
+                blocks.append({"type": "paragraph", "text": authors_note.replace(" also run", " run") + " Rebuild the "
+                               "analysis from the paper's description to compare it with the paper automatically."})
             else:
                 counts["not_attempted"] += 1
                 why = "Only sensitivity variants were run, with no approved plan of your own." if st["n_variants"] else "Not attempted yet."
@@ -125,6 +136,8 @@ def paper_report(db: Session, project: Project) -> dict:
             continue
         run = by_id[st["run_id"]]
         shown_runs.append(run)
+        if authors_note:
+            blocks.append({"type": "paragraph", "text": authors_note})
         counts[st["verdict"]] = counts.get(st["verdict"], 0) + 1
         cmp = run.comparison or {}
         facts = [{"label": "Verdict", "value": VERDICT.get(st["verdict"], st["verdict"]), "tone": st["verdict"]},
@@ -218,8 +231,8 @@ def paper_report(db: Session, project: Project) -> dict:
     env = _environment(shown_runs[0] if shown_runs else None)
     sections.append({"id": "rerun", "title": "Reproducing these runs", "blocks": [
         {"type": "paragraph", "text": "Every run keeps its approved plan, exact code, inputs with SHA-256 checksums, "
-                                      "environment and logs. Export a run (Everything .zip) and run python "
-                                      "reproduction.py with the data in the inputs folder."}] + ([env] if env else [])})
+                                      "environment and logs. Export a run (Everything .zip): its run_summary.md "
+                                      "says how to run it again."}] + ([env] if env else [])})
     return _wrap(project, doc.data.get("title") or "", headline, sections)
 
 

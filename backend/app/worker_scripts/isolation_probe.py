@@ -5,7 +5,7 @@ nothing: the one file it may create outside its run folder (the write test) is d
 never reads file contents, only whether a folder can be listed. The network test opens a TCP connection to
 192.0.2.1, an address reserved for documentation that no real server uses, so nothing is sent to anyone.
 
-Input:  inputs/args.json  {"data_dir", "projects_dir", "home", "write_probe", "secret_names"}
+Input:  inputs/args.json  {"backend", "data_dir", "projects_dir", "home", "write_probe", "secret_names"}
 Output: outputs/result.json {"checks": [{"key", "label", "blocked", "detail"}], "limits": {...}}
 """
 from __future__ import annotations
@@ -80,6 +80,32 @@ add("secrets", "See the app's API keys", not visible,
 # 5. Administrator rights
 uid = os.getuid() if hasattr(os, "getuid") else -1
 add("root", "Run as administrator (root)", uid != 0, "runs as root" if uid == 0 else f"runs as an ordinary user (uid {uid})")
+
+# 6. Containers only: the run's code and inputs, and the container's own system files, must be read-only
+if args.get("backend") == "docker":
+    writable = []
+    for folder in ("code", "inputs"):
+        probe = Path(folder, ".isolation-check")
+        try:
+            with open(probe, "x") as f:
+                f.write("isolation check")
+            probe.unlink()
+            writable.append(folder + "/")
+        except OSError:
+            pass
+    add("modify_inputs", "Change its own code or input files", not writable,
+        "could write to " + " and ".join(writable) if writable else "read-only")
+    root_opts = ""
+    try:
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            fields = line.split()
+            if len(fields) > 5 and fields[4] == "/":
+                root_opts = fields[5]
+    except OSError:
+        pass
+    ro = "ro" in root_opts.split(",")
+    add("system_files", "Change the system files it runs on", ro,
+        "the container's filesystem is read-only" if ro else "the container's filesystem is writable")
 
 # Limits the sandbox exposes (containers): memory, processes, CPUs
 limits = {}
