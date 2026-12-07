@@ -53,7 +53,8 @@ with sync_playwright() as pw:
     pg.get_by_text("I reviewed the variables").click()
     pg.get_by_role("button", name="Approve plan").click()
     pg.get_by_role("button", name="Run in sandbox").click(timeout=15000)
-    expect(pg.get_by_text("Plain-language summary")).to_be_visible(timeout=60000)
+    # The results' own heading (exact: the empty state's sentence also mentions a plain-language summary).
+    expect(pg.get_by_text("Plain-language summary", exact=True)).to_be_visible(timeout=60000)
     assert "/datasets/" in pg.url and "step=results" in pg.url, pg.url
     print("9 run results shown inside the project:", pg.url.split("8765")[-1][:60])
     card = pg.locator(".next-actions-card")

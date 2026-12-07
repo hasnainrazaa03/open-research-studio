@@ -269,7 +269,7 @@ export default function DatasetProject() {
         )
       )}
       {s.profile && step === "results" && (
-        s.runs.length === 0 ? <div className="card"><EmptyState icon="play" title="No results yet" action={<button className="btn dataset" onClick={() => go(s.plans.length ? "plan" : "question")}>{s.plans.length ? "Review the plan" : "Ask a question"}</button>}>Approve and run an analysis plan to see charts, tables and a plain-language summary here.</EmptyState></div> : (
+        s.runs.length === 0 && !runId ? <div className="card"><EmptyState icon="play" title="No results yet" action={<button className="btn dataset" onClick={() => go(s.plans.length ? "plan" : "question")}>{s.plans.length ? "Review the plan" : "Ask a question"}</button>}>Approve and run an analysis plan to see charts, tables and a plain-language summary here.</EmptyState></div> : (
           <div className="stack loose">
             {runId && <RunPanel key={runId} runId={runId} />}
             <div className="stack tight">
