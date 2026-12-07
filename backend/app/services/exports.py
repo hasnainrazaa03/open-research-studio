@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Artifact, Plan, Project, Run, StoredFile, iso, utcnow
+from ..models import Note, Artifact, Plan, Project, Run, StoredFile, iso, utcnow
 from ..storage import file_path
 from .execution.runner import run_output_dir
 from .papers.guide import guide_markdown
@@ -217,7 +217,19 @@ def project_bundle(db: Session, project: Project, include_files: bool = True) ->
             z.writestr(f"plans/{p.id}_v{p.version}.json", json.dumps(p.to_dict(), indent=1, default=str))
         for r in runs:
             _write_run(z, db, r, project, prefix=f"runs/{r.id}/", include_inputs=False)
+        notes = list(db.scalars(select(Note).where(Note.project_id == project.id).order_by(Note.created_at)))
+        if notes:
+            z.writestr("notes.md", notes_markdown(notes, project.title))
     return buf.getvalue()
+
+
+def notes_markdown(notes: list, title: str) -> str:
+    """The researcher's notes, oldest first, with what each one is about."""
+    L = [f"# Research notes — {title}", "", "Written by the researcher. Not generated, and not checked by the app.", ""]
+    for n in notes:
+        about = f" — about {n.ref_kind} “{n.ref_label}” ({n.ref_id})" if n.ref_kind else ""
+        L += [f"## {iso(n.created_at)[:16].replace('T', ' ')} UTC{about}", "", n.body, ""]
+    return "\n".join(L)
 
 
 def walkthrough_markdown(wt: dict) -> str:

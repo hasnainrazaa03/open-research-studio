@@ -49,6 +49,7 @@ class Project(Base):
     artifacts: Mapped[list["Artifact"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     plans: Mapped[list["Plan"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     runs: Mapped[list["Run"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    notes: Mapped[list["Note"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
     def to_dict(self) -> dict:
         return {
@@ -228,3 +229,24 @@ class Run(Base):
                 }
             )
         return out
+
+
+class Note(Base):
+    """A researcher's own dated note on a project, optionally about one plan or run. Never sent to a model."""
+    __tablename__ = "notes"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    body: Mapped[str] = mapped_column(Text, default="")
+    ref_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)  # plan | run
+    ref_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ref_label: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    project: Mapped[Project] = relationship(back_populates="notes")
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "project_id": self.project_id, "body": self.body, "ref_kind": self.ref_kind,
+                "ref_id": self.ref_id, "ref_label": self.ref_label, "created_at": iso(self.created_at),
+                "updated_at": iso(self.updated_at)}

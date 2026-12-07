@@ -201,3 +201,27 @@ def test_decision_variants(client, assets):
     assert client.get(f"/api/plans/{zero['plan_id']}/variants").json()["root_id"] == plan["id"]
     assert client.post(f"/api/plans/{zero['plan_id']}/variants").json()["run_ids"] == []
     client.delete(f"/api/projects/{p['id']}")
+
+
+def test_project_notes(client, assets):
+    import io
+    import zipfile
+
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Notes"}).json()
+    other = client.post("/api/projects", json={"kind": "dataset", "title": "Other"}).json()
+    url = f"/api/projects/{p['id']}/notes"
+    a = client.post(url, json={"body": "  First thought about locale.  "}).json()
+    assert a["body"] == "First thought about locale." and a["ref_kind"] is None
+    assert client.post(url, json={"body": "   "}).status_code == 400
+    assert client.post(url, json={"body": "x", "ref_kind": "run", "ref_id": "nope"}).status_code == 400
+    assert client.post(url, json={"body": "x", "ref_kind": "file", "ref_id": "x"}).status_code == 422
+    b = client.post(url, json={"body": "Second"}).json()
+    assert [n["id"] for n in client.get(url).json()] == [b["id"], a["id"]]   # newest first
+    assert client.patch(f"/api/notes/{a['id']}", json={"body": "Edited"}).json()["body"] == "Edited"
+    assert client.get(f"/api/projects/{other['id']}/notes").json() == []
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{p['id']}/export").content))
+    assert "Edited" in z.read("notes.md").decode()
+    assert client.delete(f"/api/notes/{b['id']}").status_code == 200
+    assert client.delete(f"/api/projects/{p['id']}").status_code == 200
+    assert client.patch(f"/api/notes/{a['id']}", json={"body": "gone"}).status_code == 404   # deleted with the project
+    client.delete(f"/api/projects/{other['id']}")

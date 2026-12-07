@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import REPO_ROOT, settings
 from .db import init_db
-from .routers import datasets, papers, projects, runs
+from .routers import datasets, notes, papers, projects, runs
 from .services import plans as _plans  # noqa: F401  (registers run post-processors)
 from .services.execution.runner import recover_interrupted_runs
 
@@ -36,6 +36,7 @@ app.include_router(projects.router)
 app.include_router(papers.router)
 app.include_router(datasets.router)
 app.include_router(runs.router)
+app.include_router(notes.router)
 
 
 @app.post("/api/samples")
