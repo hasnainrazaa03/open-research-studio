@@ -8,6 +8,6 @@ trap cleanup EXIT INT TERM
 (cd "$ROOT/frontend" && npm run dev -- --host 127.0.0.1) &
 echo ""
 echo "  App:  http://127.0.0.1:5173"
-echo "  API:  http://127.0.0.1:8000/docs"
+echo "  API:  http://127.0.0.1:8000/openapi.json"
 echo ""
 wait

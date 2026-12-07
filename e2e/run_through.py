@@ -68,7 +68,8 @@ with sync_playwright() as pw:
     pg.goto(B + "/papers/new")
     pg.set_input_files("input[type=file]", [A + "rural_broadband_paper.pdf", A + "rural_broadband_survey.csv"])
     pg.get_by_role("button", name="Create project & build walkthrough").click()
-    pg.wait_for_url("**/papers/**"); print("12 paper project created")
+    # The new project's own page (not /papers/new, where the form is), so the clean-up below deletes the right one.
+    pg.wait_for_url(re.compile(r"/papers/(?!new\b)[0-9a-f]+")); print("12 paper project created")
     paper_id = pg.url.split("/papers/")[1].split("?")[0]
     expect(pg.get_by_role("heading", name="At a glance")).to_be_visible(timeout=60000)
     expect(pg.locator(".next-step")).to_contain_text("Choose a result to reproduce", timeout=10000)

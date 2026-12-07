@@ -324,7 +324,10 @@ def run_system_script(script: str, files: list[StoredFile], args: dict, timeout_
         shutil.copyfile(WORKER_SCRIPTS_DIR / script, job_dir / "code" / "main.py")
         shutil.copyfile(WORKER_SCRIPTS_DIR / "_common.py", job_dir / "code" / "_common.py")
         sel, res = execute(job_dir, "system", limits=Limits(timeout_s=timeout_s), backend=backend)
-        assert sel.backend is not None and res is not None
+        if sel.backend is None or res is None:
+            return {"ok": False, "error": {"message": "No sandbox can process this file safely right now.",
+                                           "hint": sel.reason, "type": "sandbox_unavailable"},
+                    "sandbox": {"name": "none", "label": "Not executed"}}
         result = _read_json(job_dir / "outputs" / "result.json")
         info = sel.backend.info(Limits(timeout_s=timeout_s)).to_dict()
         if res.exit_code == 0 and result is not None:

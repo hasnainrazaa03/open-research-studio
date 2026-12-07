@@ -32,7 +32,10 @@ def check_isolation() -> dict:
         probe = settings.data_dir / f".isolation-check-{uuid.uuid4().hex[:8]}"
         # In the app's own container there is no one's home folder to protect (HOME is a scratch folder).
         home = None if in_container() else str(Path.home())
-        args = {"backend": name, "projects_dir": str(settings.projects_dir), "home": home,
+        sockets = ["/var/run/docker.sock", str(Path.home() / ".docker" / "run" / "docker.sock")]
+        if os.environ.get("DOCKER_HOST", "").startswith("unix://"):
+            sockets.append(os.environ["DOCKER_HOST"][len("unix://"):])
+        args = {"backend": name, "projects_dir": str(settings.projects_dir), "home": home, "docker_sockets": sockets,
                 "write_probe": str(probe), "data_dir": str(settings.data_dir), "secret_names": secret_names}
         out = run_system_script("isolation_probe.py", [], args, timeout_s=30, backend=backend)
         probe.unlink(missing_ok=True)  # if a weak sandbox let the probe write here and it could not delete it

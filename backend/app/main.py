@@ -1,8 +1,10 @@
 """FastAPI application entry point."""
 from __future__ import annotations
 
+import ctypes
 import html
 import logging
+import sys
 import threading
 from contextlib import asynccontextmanager
 
@@ -25,7 +27,18 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 
 @asynccontextmanager
+def _not_dumpable() -> None:
+    """Linux: make this process non-dumpable, so code running as the same user (a run in the separate-process
+    sandbox) cannot read the server's memory or /proc/<pid>/environ, where API keys live."""
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 4
+        except (OSError, AttributeError):  # pragma: no cover
+            logging.getLogger("ors").warning("Could not make the server process non-dumpable")
+
+
 async def lifespan(_app: FastAPI):
+    _not_dumpable()
     try:
         init_db()
     except SchemaError as exc:  # a database this version must not use: say why, and do not start
@@ -42,7 +55,9 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+# No interactive API pages (/docs, /redoc): they load scripts from a CDN, which the Content-Security-Policy blocks and
+# which would contact a third party. The schema stays at /openapi.json.
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"],
                    allow_headers=["*"])
 app.add_middleware(SecurityHeaders)
@@ -53,7 +68,7 @@ app.include_router(runs.router)
 app.include_router(notes.router)
 
 
-@app.get("/api/health/live", include_in_schema=False)
+@app.api_route("/api/health/live", methods=["GET", "HEAD"], include_in_schema=False)
 def live() -> dict:
     """Liveness: the server process answers. Used by the container's health check."""
     return {"status": "ok"}
@@ -134,7 +149,7 @@ DIST = REPO_ROOT / "frontend" / "dist"
 if DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
-    @app.get("/{path:path}", include_in_schema=False)
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def spa(path: str):
         if path.startswith("api/"):
             raise HTTPException(404, "Not found")

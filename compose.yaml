@@ -38,7 +38,9 @@ services:
     tmpfs:
       - /tmp:size=1g
     cap_drop: [ALL]
-    cap_add: [SETUID, SETGID]  # only for the entrypoint to switch to the unprivileged "ors" user
+    # Root needs these only briefly: the entrypoint switches to the unprivileged "ors" user (SETUID, SETGID), and the
+    # init process forwards stop signals to it (KILL), so the app shuts down cleanly. The app itself has none.
+    cap_add: [SETUID, SETGID, KILL]
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s

@@ -156,10 +156,14 @@ def test_missing_image_falls_back_without_pulling(monkeypatch):
     """If the container cannot start (here: the image is gone), nothing is pulled from a registry, template code
     runs once more in the next sandbox, and uploaded code is reported as not run."""
     monkeypatch.setattr(DockerBackend, "image", staticmethod(lambda: "ors-worker:not-built-0000"))
-    sel, res, _ = _run("import json; json.dump({}, open('outputs/r.json', 'w'))\n")
-    assert sel.backend.name != "docker" and res.exit_code == 0
-    DockerBackend._cache = None
+    # Docker counts as usable until the run finds the image gone (independent of when its status is re-checked).
     monkeypatch.setattr(DOCKER, "available", lambda: True)
+    sel, res, _ = _run("import json; json.dump({}, open('outputs/r.json', 'w'))\n")
+    if BACKENDS["macos"].available():
+        assert sel.backend.name == "macos" and res.exit_code == 0
+    else:  # Docker is reachable, so a separate process (which could control it) is not used instead: nothing ran
+        assert sel.backend.name == "docker" and res.setup_error and "not-built-0000" in res.setup_error
+    DockerBackend._cache = None
     job = new_job_dir("test")
     (job / "code" / "main.py").write_text("print('hi')\n")
     sel, res = execute(job, "uploaded")
@@ -200,7 +204,7 @@ def test_isolation_check_reports_every_protection():
     docker = next(x for x in r["results"] if x["backend"] == "docker")
     assert docker["ok"] and set(docker["used_for"]) == {"system", "template", "uploaded"}
     assert {c["key"] for c in docker["checks"]} == {"network", "write_outside", "read_projects", "read_home",
-                                                     "secrets", "root", "modify_inputs", "system_files"}
+                                                     "secrets", "docker", "root", "modify_inputs", "system_files"}
     assert all(c["blocked"] for c in docker["checks"]), docker["checks"]
     assert not list(Path(settings.data_dir).glob(".isolation-check-*"))
 
@@ -277,7 +281,11 @@ def test_container_that_cannot_start_falls_back(monkeypatch):
 
     monkeypatch.setattr(DockerBackend, "command", broken)
     sel, res, _ = _run("import json; json.dump({}, open('outputs/r.json', 'w'))\n")
-    assert sel.backend.name in {"macos", "process"} and res.exit_code == 0
+    if BACKENDS["macos"].available():
+        assert sel.backend.name == "macos" and res.exit_code == 0
+    else:  # no separate process while Docker is reachable: the run reports that it could not start
+        assert sel.backend.name == "docker" and res.setup_error and explain_failure(
+            res, Path("/nonexistent"))["type"] == "sandbox_unavailable"
 
 
 @needs_docker

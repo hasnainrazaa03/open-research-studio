@@ -15,7 +15,7 @@ from ..db import get_db
 from ..models import Artifact, Plan, Project, Run, StoredFile
 from ..services.common import latest_file, submit_job
 from ..services.datasets.service import process_dataset
-from ..services.execution.sandbox import sandbox_status
+from ..services.execution.sandbox import in_container, sandbox_status
 from ..services.execution.selfcheck import check_isolation
 from ..services.exports import project_bundle
 from ..services.report import build_report, report_markdown
@@ -46,7 +46,8 @@ def health() -> dict:
         "limits": {"max_upload_mb": settings.max_upload_mb, "max_rows": settings.max_rows,
                    "max_columns": settings.max_columns, "max_pdf_pages": settings.max_pdf_pages,
                    "run_timeout_s": settings.run_timeout_s, "run_memory_mb": settings.run_memory_mb},
-        "storage": {"location": "local disk (./data by default)",
+        "storage": {"location": ("the app's data volume, mounted at /data in its container (ors-data with "
+                                 "compose.yaml)") if in_container() else str(settings.data_dir),
                     "note": "Uploaded files are stored on this machine only, never modified, and never used to train "
                             "models. Deleting a project deletes its files, notes, plans and run outputs."},
     }

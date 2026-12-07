@@ -45,6 +45,12 @@ echo "== Removing and recreating the container (the data volume stays)"
 dc down >/dev/null
 dc up -d --wait --wait-timeout 120 >/dev/null
 check --compare "$WORK/ids.json"
+echo "== Stopping: the app must shut down cleanly"
+dc stop >/dev/null
+LOG="$(dc logs --no-color app 2>&1)"
+if ! printf '%s\n' "$LOG" | tail -n 20 | grep -q "Application shutdown complete"; then
+  printf '%s\n' "$LOG" | tail -n 20; echo "FAIL: the app did not shut down cleanly"; exit 1
+fi
 echo "== Container log: errors"
-if dc logs app 2>&1 | grep -E "Traceback|ERROR" ; then echo "FAIL: errors in the container log"; exit 1; fi
+if printf '%s\n' "$LOG" | grep -E "Traceback|ERROR|FATAL|CRITICAL"; then echo "FAIL: errors in the container log"; exit 1; fi
 echo "Compose check passed."

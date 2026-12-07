@@ -291,7 +291,11 @@ class ProcessBackend(Backend):
     name = "process"
 
     def available(self) -> bool:
-        return True
+        # Code in a separate process runs as the server's own user. If that user can reach Docker (the app's
+        # container is given the host's socket; on Linux the user may be in the docker group), the code could start
+        # privileged containers, which is as good as root on the host: then this backend is not used at all, and
+        # runs wait until Docker isolation is ready.
+        return not docker_reachable()
 
     _unshare_ok: tuple[str | None] | None = None
 
@@ -481,6 +485,11 @@ class DockerBackend(Backend):
                            "created": created[:19], "python": py}
         info = _quiet([docker, "info", "--format", "{{.ServerVersion}}"], timeout=10)
         if info is None or info.returncode != 0 or not info.stdout.strip():
+            if in_container() and not Path("/var/run/docker.sock").exists() and not os.environ.get("DOCKER_HOST"):
+                return base | {"state": "not_installed", "reason": "The app's container has no access to Docker (the "
+                               "host's socket is not mounted), so runs use a separate process inside it and code "
+                               "supplied with papers is not executed. To use disposable containers, mount "
+                               "/var/run/docker.sock into it, as compose.yaml does."}
             if in_container():
                 denied = info is not None and "permission denied" in (info.stderr or "").lower()
                 return base | {"state": "not_running", "reason": (
@@ -749,6 +758,11 @@ def cleanup_containers() -> int:
     return len(ids)
 
 
+def docker_reachable() -> bool:
+    """Whether this process can talk to a Docker daemon (whether or not runs can use it yet)."""
+    return BACKENDS["docker"].status()["state"] not in {"not_installed", "not_running"}
+
+
 def prepare_docker() -> None:
     """At startup: remove containers an earlier server process left behind, and check Docker once, which starts
     building the worker image if it is missing and ORS_WORKER_AUTOBUILD is on."""
@@ -799,19 +813,32 @@ def select_backend(code_origin: str, exclude: frozenset[str] = frozenset()) -> S
     for name in order:
         if usable(name):
             return Selection(BACKENDS[name], "")
+    if mode == "auto" and code_origin == "template" and docker_reachable():
+        return Selection(None, _nothing_safe_reason())
     if code_origin == "system":  # the app's own fixed scripts: use the strongest option there is
-        b = next((BACKENDS[n] for n in strongest_first if usable(n)), BACKENDS["process"])
+        b = next((BACKENDS[n] for n in strongest_first if usable(n)), None)
+        if b is None:
+            return Selection(None, _nothing_safe_reason())
         return Selection(b, f"The configured sandbox '{mode}' is not available, so the app's own scripts use the "
                             f"{b.info(Limits()).label}.")
     return Selection(None, f"The configured sandbox '{mode}' is not available on this machine. Nothing was "
                            "executed. Set ORS_SANDBOX=auto to use the best available option.")
 
 
+def _nothing_safe_reason() -> str:
+    st = BACKENDS["docker"].status()
+    return ("Docker isolation is not ready yet, and a separate process would not be isolated from Docker. "
+            + (st["reason"] + " " if st.get("reason") else "") + "Nothing was executed; try again once Settings & "
+            "privacy shows Docker as available.")
+
+
 def sandbox_status(refresh: bool = False) -> dict:
     limits = Limits()
     docker = BACKENDS["docker"].status(refresh=refresh)
     out = {"configured": settings.sandbox, "backends": {}, "docker": docker}
-    unavailable = {"docker": docker["reason"], "macos": "Only available on macOS.", "process": ""}
+    unavailable = {"docker": docker["reason"], "macos": "Only available on macOS.",
+                   "process": "Not used while Docker is reachable from the app: code in a separate process could "
+                              "control Docker. Runs use Docker once it is ready."}
     for name, b in BACKENDS.items():
         ok = b.available()
         out["backends"][name] = {"available": ok, "reason": "" if ok else unavailable[name], **b.info(limits).to_dict()}

@@ -6,8 +6,11 @@ The container itself is checked end to end by scripts/compose_check.sh (it needs
 from __future__ import annotations
 
 import dataclasses
+import sys
 import json
+import os
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 
@@ -179,3 +182,102 @@ def test_production_server_settings(monkeypatch):
 def test_image_build_context_leaves_out_data_and_secrets():
     ignored = {ln.strip() for ln in (REPO_ROOT / ".dockerignore").read_text().splitlines()}
     assert {".env", "data/", "**/.venv/", "**/node_modules/", ".git/"} <= ignored
+
+
+def _docker_state(monkeypatch, state: str, available: bool = False):
+    monkeypatch.setattr(sb.DockerBackend, "status", lambda self, refresh=False: {
+        "available": available, "state": state, "reason": f"(docker is {state})", "image": "ors-worker:x",
+        "custom_image": False})
+
+
+@pytest.mark.parametrize("state", ["building", "image_missing", "build_failed", "unusable_path"])
+def test_no_separate_process_while_docker_is_reachable(monkeypatch, state):
+    # Code in a separate process runs as the server's user; if that user can reach Docker (the app's container has
+    # the host's socket), the code could control the host. So nothing runs until Docker isolation is ready.
+    _docker_state(monkeypatch, state)
+    monkeypatch.setattr(sb.MacSandboxBackend, "available", lambda self: False)
+    assert not sb.BACKENDS["process"].available()
+    for origin in ("system", "template", "uploaded"):
+        sel = sb.select_backend(origin)
+        assert sel.backend is None, origin
+    assert "not be isolated from Docker" in sb.select_backend("system").reason
+    from app.services.execution.runner import run_system_script
+
+    out = run_system_script("profile_dataset.py", [], {"path": "inputs/x.csv"}, timeout_s=10)
+    assert not out["ok"] and out["error"]["type"] == "sandbox_unavailable" and "Docker" in out["error"]["hint"]
+
+
+def test_separate_process_is_used_when_docker_is_out_of_reach(monkeypatch):
+    _docker_state(monkeypatch, "not_running")
+    monkeypatch.setattr(sb.MacSandboxBackend, "available", lambda self: False)
+    assert sb.BACKENDS["process"].available()
+    assert sb.select_backend("template").backend is sb.BACKENDS["process"]
+
+
+def test_isolation_probe_notices_a_reachable_docker_socket():
+    import socket
+    import tempfile
+
+    from app.services.execution.runner import run_system_script
+
+    short = Path(tempfile.mkdtemp(prefix="ors-", dir="/tmp"))  # unix socket paths are limited to ~100 characters
+    path = str(short / "docker.sock")
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    server.listen(4)
+    try:
+        args = {"backend": "process", "projects_dir": "/nonexistent", "home": None, "write_probe": "/nonexistent/x",
+                "data_dir": "/nonexistent", "secret_names": [], "docker_sockets": [path, str(short / "missing.sock")]}
+        out = run_system_script("isolation_probe.py", [], args, timeout_s=30, backend=sb.BACKENDS["process"])
+        docker = next(c for c in out["result"]["checks"] if c["key"] == "docker")
+        assert docker["blocked"] is False and path in docker["detail"]
+        args["docker_sockets"] = [str(short / "missing.sock")]
+        out = run_system_script("isolation_probe.py", [], args, timeout_s=30, backend=sb.BACKENDS["process"])
+        assert next(c for c in out["result"]["checks"] if c["key"] == "docker")["blocked"] is True
+    finally:
+        server.close()
+        Path(path).unlink(missing_ok=True)
+        short.rmdir()
+
+
+NOT_DUMPABLE_SCENARIO = r"""
+import json, sys, tempfile
+from pathlib import Path
+from app.main import _not_dumpable
+from app.services.execution import sandbox as sb
+from app.services.execution.runner import run_system_script
+
+# /proc/<pid>/environ shows the environment a process started with (where a server's API keys are). Stand-in key: a
+# variable this process started with that runs do not get.
+started = {e.split(b"=", 1)[0].decode() for e in Path("/proc/self/environ").read_bytes().split(b"\0") if e}
+name = sorted(started - set(sb._minimal_env(Path(tempfile.mkdtemp()))) - {"_"})[0]
+sb.ProcessBackend._unshare_ok = (None,)  # a plain child process of this one
+args = {"backend": "process", "projects_dir": "/nonexistent", "home": None, "write_probe": "/nonexistent/x",
+        "data_dir": "/nonexistent", "secret_names": [name], "docker_sockets": []}
+
+def blocked():
+    out = run_system_script("isolation_probe.py", [], args, timeout_s=30, backend=sb.BACKENDS["process"])
+    return next(c for c in out["result"]["checks"] if c["key"] == "secrets")["blocked"]
+
+before = blocked()
+_not_dumpable()
+print(json.dumps({"before": before, "after": blocked()}))
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc and prctl are Linux only")
+def test_runs_cannot_read_the_servers_environment_once_it_is_not_dumpable(tmp_path):
+    # In a fresh process: this test process may already be non-dumpable (the app's startup made it so).
+    env = {k: v for k, v in os.environ.items()} | {"ORS_DATA_DIR": str(tmp_path), "ORS_SEED_SAMPLES": "false"}
+    r = subprocess.run([sys.executable, "-c", NOT_DUMPABLE_SCENARIO], cwd=REPO_ROOT / "backend", env=env,
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-2000:]
+    seen = json.loads(r.stdout.strip().splitlines()[-1])
+    assert seen == {"before": False, "after": True}  # the probe could read it before, and cannot after
+
+
+def test_head_requests_and_no_api_doc_pages(client):
+    assert client.head("/api/health/live").status_code == 200
+    for path in ("/docs", "/redoc"):
+        assert "swagger" not in client.get(path).text.lower() and "redoc.standalone" not in client.get(path).text
+    assert client.get("/openapi.json").status_code == 200
