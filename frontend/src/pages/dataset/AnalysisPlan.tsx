@@ -224,6 +224,18 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.out_of_range[col]; })} />
             Treat values of <code>{col}</code> {(rng as { high: number | null }).high == null ? "below 0" : `outside ${(rng as { low: number }).low}–${(rng as { high: number }).high}`} as missing{repairWord(`out_of_range:${col}`)}</label>
         ))}
+        {pre.outliers && (
+          <label className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.outliers; })} />
+            Extreme values of <code>{pre.outliers.column}</code> beyond its {Math.round((pre.outliers.lower ?? 0.01) * 100)}th–{Math.round((pre.outliers.upper ?? 0.99) * 100)}th percentile are {pre.outliers.mode === "trim" ? "dropped" : "capped (winsorized)"}</label>
+        )}
+        {pre.one_per_unit && (
+          <label className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.one_per_unit; })} />
+            One row per <code>{pre.one_per_unit.unit}</code>: its latest complete row by <code>{pre.one_per_unit.time}</code></label>
+        )}
+        {data.options?.cluster && (
+          <label className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.options.cluster; })} />
+            Standard errors clustered by <code>{data.options.cluster}</code> (instead of robust HC1)</label>
+        )}
         {notApplied.length > 0 && (
           <div className="small muted">Not applied in this plan: {notApplied.map((i, n) => <span key={i.id}>{n ? "; " : ""}{i.label} ({i.status === "declined" ? "declined for the dataset" : i.kind === "out_of_range" && i.status === "proposed" ? "waiting for approval in the Profile" : "removed from this plan"})</span>)}. Those values are analysed as they are.</div>
         )}
@@ -265,6 +277,10 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
         </div>
       </div>
 
+      {data.sweep_choice && (
+        <div className="callout warn" role="note" style={{ marginBottom: 12 }}><Icon name="layers" className="ic" /><div className="small">
+          <strong>Exploratory variant: {data.sweep_choice.label}: {data.sweep_choice.variant}</strong> (as planned: {data.sweep_choice.primary}). Made by a robustness sweep of another plan; editing it makes it a plan of your own, no longer reported beside that plan.</div></div>
+      )}
       {(data.extension_differences ?? []).length > 0 && (
         <div className="plan-section">
           <h3>How this starting plan differs from the reproduced one</h3>

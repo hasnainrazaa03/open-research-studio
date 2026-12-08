@@ -31,6 +31,7 @@ const PART_STATUS: Record<CoveragePart["status"], { label: (p: CoveragePart) => 
   value: { label: (p) => (p.role === "filter" ? "suggested filter" : p.role === "group" ? "group" : "a value"), cls: "info", icon: "info" },
   unused: { label: () => "not used", cls: "warn", icon: "alert" },
   no_column: { label: () => "no matching column", cls: "warn", icon: "alert" },
+  excluded: { label: () => "left out, as asked", cls: "", icon: "x" },
 };
 
 /** Every part of the question, with the column and role it became or why it is not in the analysis, so nothing a

@@ -31,7 +31,9 @@ NOT_A_SHARE = re.compile(r"\brates?\b|\bchange|\bgrowth|\bincrease|\bdecrease|\b
                          r"\bper\b|\bratio\b|\bshare of (income|wealth|spending|expenditure|budget)", re.I)
 # Columns whose cells are not group statistics: differences, tests, errors.
 NOT_A_GROUP = re.compile(r"\bdiff|difference|p-?val|^p$|\bt-?stat|^t$|^z$|\bs\.?e\.?$|std\.? ?err|^sd$|s\.d\.|"
-                         r"standard dev|change|ratio|total", re.I)
+                         r"standard dev|change|ratio|total|minus|\bgap\b|Δ|\bdelta\b|\bcoef|\bestimate|effect size|"
+                         r"t-?test|\bvs\.?\b|versus|\(\d\)\s*[-−–]\s*\(\d\)|\b[A-Z]\s*[-−–]\s*[A-Z]\b|"
+                         r"\bOR\b|\bHR\b|\bIRR\b|odds|hazard", re.I)
 # A row that states the N: "N", "Observations", "Respondents (N)", "Number of students", "Sample size".
 N_ROW = re.compile(r"(n|obs\.?|observations|sample size|number of [a-z ]+|[a-z][a-z ]*\(\s*n\s*\)|n of [a-z ]+)",
                    re.I)
@@ -47,8 +49,11 @@ NOT_SE = re.compile(r"\b(t|z)[- ]?(stat\w*|values?|ratios?)\b[^.]{0,40}\b(parent
                     r"confidence intervals?", re.I)
 RATIOS = re.compile(r"odds ratios?|hazard ratios?|incidence[- ]rate ratios?|relative risks?|risk ratios?|"
                     r"exponentiated|\bexp\s*\(\s*b|\bIRRs?\b|\bORs\b", re.I)
-NOT_COEF_ROW = re.compile(r"^(constant|intercept|_cons|cons\.?)$|mean of (the )?(dep|outcome|dependent)|"
-                          r"dep\.? var|dependent variable mean|control (group )?mean|baseline mean", re.I)
+NOT_COEF_ROW = re.compile(r"^(constant|intercept|_cons|cons\.?)$|\bmean\b|\baverage\b|\bbaseline\b|"
+                          r"control group|comparison group|dep\.? var|\bsample\b", re.I)
+# Stars that rest on something other than a two-sided normal test of the printed estimate and standard error.
+OTHER_TESTS = re.compile(r"one[- ]sided|one[- ]tailed|randomi[sz]ation|permutation|bootstrap|wild|exact test|"
+                         r"multiple[- ]testing|adjusted p|bonferroni|holm|fdr|romano|westfall|sharpened", re.I)
 CLUSTER = re.compile(r"cluster", re.I)
 
 
@@ -110,14 +115,22 @@ def _row_ns(table: dict) -> tuple[dict[int, list[tuple[int | None, str]]], list[
             v = c.get("value")
             out.append(int(v) if v is not None and float(v).is_integer() and v > 0 else None)
         return out
-    n_rows = [(ri, r) for ri, r in enumerate(rows) if r.get("kind") == "value" and _is_n_row(r.get("label", ""))]
+    def is_n(ri: int, r: dict) -> bool:
+        if r.get("kind") != "value" or not _is_n_row(r.get("label", "")):
+            return False
+        if re.match(r"(?i)number of", r.get("label", "").strip()):
+            # "Number of children" is a characteristic unless it opens its group, as an N row does.
+            first = next((i for i, x in enumerate(rows) if x.get("kind") == "value" and x.get("group") == r.get("group")), None)
+            return first == ri
+        return True
+    n_rows = [(ri, r) for ri, r in enumerate(rows) if is_n(ri, r)]
     by_group: dict[str | None, list[tuple[int, dict]]] = {}
     for ri, r in n_rows:
         by_group.setdefault(r.get("group"), []).append((ri, r))
     header = []
     for h in cols:
-        m = HEADER_N.search(h or "")
-        header.append(int(re.sub(r"\D", "", m.group(1))) if m else None)
+        found = HEADER_N.findall(h or "")  # "Men (N = 5466) T2DM (N = 207)": the innermost group's, the last
+        header.append(int(re.sub(r"\D", "", found[-1])) if found else None)
     result: dict[int, list[tuple[int | None, str]]] = {}
     for ri, r in enumerate(rows):
         own = by_group.get(r.get("group")) if r.get("group") else None
@@ -146,60 +159,112 @@ def _integer_column(profile: dict | None, name: str | None) -> bool:
     return False
 
 
+UNIT_WORDS = re.compile(r"\b(schools?|districts?|countries|country|firms?|companies|company|hospitals?|clinics?|"
+                        r"counties|county|states?|cities|city|regions?|villages?|municipalit\w*|plants?|classes|"
+                        r"classrooms?|establishments?|units?|sites?|markets?|provinces?)\b", re.I)
+N_PCT_LABEL = re.compile(r"\b(n|no\.?|number|count|freq\.?)\s*\(\s*%\s*\)|\(\s*n\s*,?\s*%\s*\)|n\s*/\s*%", re.I)
+WEIGHTED = re.compile(r"\bweight(ed|s)?\b", re.I)
+
+
+def _binary_column(profile: dict | None, name: str | None) -> bool:
+    for c in (profile or {}).get("columns", []):
+        if c["name"] == name:
+            return c.get("kind") == "binary" or c.get("n_unique") == 2
+    return False
+
+
+def _data_mean(profile: dict | None, name: str | None) -> float | None:
+    for c in (profile or {}).get("columns", []):
+        if c["name"] == name:
+            return (c.get("stats") or {}).get("mean")
+    return None
+
+
+def _difference_column(cols: list[str], ci: int, rows: list[dict], ns: dict) -> bool:
+    """A column of differences or estimates, by its header or its shape (signed values and no N of its own)."""
+    if NOT_A_GROUP.search(cols[ci] or ""):
+        return True
+    signed = any((r.get("values") or [{}] * (ci + 1))[ci].get("value") is not None
+                 and (r.get("values") or [{}] * (ci + 1))[ci]["value"] < 0
+                 for r in rows if r.get("kind") == "value" and len(r.get("values") or []) > ci)
+    no_n = not any(ci < len(v) and v[ci][0] for v in ns.values())
+    return signed and no_n
+
+
 def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, out: dict) -> None:
     from .reproduction import _variable_for_row
 
     table = target["table"]
     cols = table.get("columns") or []
     rows = table.get("rows") or []
+    note = " ".join([target.get("note") or ""] + list(table.get("notes") or []))
     ns, notes = _row_ns(table)
     out["skipped"] += notes
     variables = (walkthrough or {}).get("variables", [])
     data_cols = [c["name"] for c in (profile or {}).get("columns", [])]
+    weighted = bool(WEIGHTED.search(note))
+    unit_n = {ri: any(UNIT_WORDS.search(src) for _, src in v) for ri, v in ns.items()}
     ran: set[str] = set()
+    skipped_rows = 0
+    diff_cols = {ci for ci in range(len(cols)) if _difference_column(cols, ci, rows, ns)}
     for ri, r in enumerate(rows):
         label = r.get("label", "")
         if r.get("kind") != "value" or _is_n_row(label):
             continue
         full = f"{r['group']} {label}" if r.get("group") else label
-        share = bool(PCT_LABEL.search(label)) and not NOT_A_SHARE.search(full)
+        n_pct_row = bool(N_PCT_LABEL.search(label)) or bool(re.search(r"\bn\s*\(\s*%\s*\)", note, re.I)
+                                                            and PCT_LABEL.search(label) and not
+                                                            re.search(r"mean\s*\(\s*sd\s*\)", note, re.I))
+        share = (bool(PCT_LABEL.search(label)) or n_pct_row) and not NOT_A_SHARE.search(full)
+        if PCT_LABEL.search(label) and NOT_A_SHARE.search(full):
+            skipped_rows += 1
+        var = _variable_for_row(full, variables, data_cols) if data_cols else None
         mean_var = None
-        if not share and EXPLICIT_MEAN.search(label) and not NOT_MEAN.search(label) and data_cols:
-            v = _variable_for_row(full, variables, data_cols)
-            mean_var = v if _integer_column(profile, v) else None
-        for ci, cell in enumerate(r.get("values") or []):
-            if ci >= len(cols) or NOT_A_GROUP.search(cols[ci] or ""):
+        if not share and EXPLICIT_MEAN.search(label) and not NOT_MEAN.search(label) and var \
+                and _integer_column(profile, var) and not re.search(r"thousand|million|'000|\bk\b|\blog|\bln\b|per\b", full, re.I):
+            mean_var = var
+        proportions = share and all((c.get("value") is None or 0 <= c["value"] <= 1)
+                                    for c in r.get("values") or []) and not n_pct_row
+        cells = r.get("values") or []
+        for ci, cell in enumerate(cells):
+            if ci >= len(cols) or ci in diff_cols:
                 continue
             v, d, raw = cell.get("value"), cell.get("decimals") or 0, cell.get("raw") or ""
             n, n_src = (ns.get(ri) or [(None, "")] * len(cols))[ci] if ci < len(ns.get(ri) or []) else (None, "")
             col = cols[ci]
-            cells = r.get("values") or []
             nxt = cells[ci + 1] if ci + 1 < len(cells) else {}
             prev = cells[ci - 1] if ci > 0 else {}
-            if share and raw.startswith("(") and prev.get("value") is not None \
-                    and not str(prev.get("raw", "")).startswith("(") and float(prev["value"]).is_integer():
-                continue  # the percentage half of an "n | (%)" pair, checked with its n
-            m = N_PCT_CELL.match(raw)
-            if not m and share and v is not None and float(v).is_integer() and str(nxt.get("raw", "")).startswith("(") \
-                    and nxt.get("value") is not None:
-                # "97 | (48.5)": n and its percentage printed in two columns
-                m = re.match(r"(.*)", f"{int(v)} ({nxt['raw'].strip('()%')})")
-                m = N_PCT_CELL.match(m.group(1))
+            # n and its % in one cell "140 (77.8)", or in two columns "97 | (48.5)" / "97 | 48.5"
+            if n_pct_row and ci > 0 and prev.get("value") is not None and float(prev["value"]).is_integer() \
+                    and (raw.startswith("(") or not str(prev.get("raw", "")).startswith("(")) and ci - 1 not in diff_cols \
+                    and (prev.get("_paired") or (v is not None and v <= 100 and prev["value"] > v)):
+                continue  # the percentage half of a pair, checked with its n
+            m = N_PCT_CELL.match(raw) if n_pct_row else None
+            if not m and n_pct_row and v is not None and float(v).is_integer() and nxt.get("value") is not None \
+                    and 0 <= nxt["value"] <= 100 and nxt["value"] <= v * 100:
+                m = N_PCT_CELL.match(f"{int(v)} ({str(nxt['raw']).strip('()%')})")
+                cell["_paired"] = True
                 if n is None and ci + 1 < len(ns.get(ri) or []):
                     n, n_src = ns[ri][ci + 1]
-            if m and share:  # "140 (77.8)": n and its percentage
+            if m:
                 k, pct = int(m.group(1).replace(",", "")), float(m.group(2))
                 dp = len(m.group(2).split(".")[1]) if "." in m.group(2) else 0
+                if not n or k > n or weighted:
+                    continue  # no N, an n larger than N (not an n (%) cell), or weighted percentages
                 out["n_checked"] += 1
                 ran.add("n (%) cells against n / N")
-                if n and not abs(round(100 * k / n, dp) - pct) <= _unit(dp) / 2 + 1e-9:
+                gap = abs(100 * k / n - pct)
+                if gap > _unit(dp) / 2 + 1e-9:
+                    # Off by one in the last digit can be another rounding rule: a note. More is a flag.
+                    near = gap <= 1.5 * _unit(dp)
                     out["flags"].append(_flag(
-                        "grim", "flag", ri, ci, label, col, raw,
-                        f"{k} out of N = {n:,} (from {n_src}) is {100 * k / n:.{dp + 1}f}%, not the printed {pct}%. "
-                        "Possible explanations: a different N for this row (missing values), or a typo.",
-                        f"{k} / {n} × 100 = {100 * k / n:.{dp + 2}f}"))
+                        "grim", "note" if unit_n.get(ri) or near else "flag", ri, ci, label, col, raw,
+                        f"{k} out of N = {n:,} (from {n_src}) is {100 * k / n:.{dp + 2}f}%, not the printed {pct}%"
+                        + (" (one in the last digit: perhaps another rounding rule)." if near else
+                           ". Possible explanations: a different N for this row (missing values), weights, or a typo."),
+                        f"{k} / {n} × 100 = {100 * k / n:.{dp + 3}f}"))
                 continue
-            if v is None or m:
+            if v is None:
                 continue
             if share:
                 out["n_checked"] += 1
@@ -208,35 +273,57 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                     out["flags"].append(_flag("percent", "flag", ri, ci, label, col, raw,
                                               f"A share of {raw}% is outside 0–100."))
                     continue
-                if n:
-                    ok = grim_possible(float(v), d, n, 100.0)
+                if n and not weighted:
+                    scale = 1.0 if proportions else 100.0
+                    ok = grim_possible(float(v), d, n, scale)
                     if ok is not None:
                         ran.add("shares against the row's N (GRIM)")
                         if not ok:
+                            # A flag only when the data shows a yes/no variable behind the row; otherwise the share
+                            # may be an average of each unit's own percentage, which GRIM says nothing about.
+                            sure = var is not None and _binary_column(profile, var) and not unit_n.get(ri)
                             out["flags"].append(_flag(
-                                "grim", "flag", ri, ci, label, col, raw,
-                                f"No count out of N = {n:,} (from {n_src}) gives {raw}% once rounded to {d} "
-                                f"decimal{'s' if d != 1 else ''}. Possible explanations: this row's N differs (missing "
-                                "values), the share was computed on weighted data, or a typo.",
-                                "Nearest possible values: " + _nearest_counts(float(v), d, n, 100.0)))
-            elif mean_var and n:
+                                "grim", "flag" if sure else "note", ri, ci, label, col, raw,
+                                f"No count out of N = {n:,} (from {n_src}) gives {raw}{'' if proportions else '%'} once "
+                                f"rounded to {d} decimal{'s' if d != 1 else ''}"
+                                + (". Possible explanations: this row's N differs (missing values), weights, or a typo."
+                                   if sure else
+                                   ", if it is a share of the N people or units. If it is an average of each one's own "
+                                   "percentage (or of units such as schools), this check does not apply."),
+                                "Nearest possible values: " + _nearest_counts(float(v), d, n, scale)))
+            elif mean_var and n and not weighted:
+                dm = _data_mean(profile, mean_var)
+                if dm and abs(float(v) - dm) > 0.5 * abs(dm) + 1:
+                    continue  # printed in other units than the data (thousands, a log): GRIM does not apply
                 ok = grim_possible(float(v), d, n)
                 if ok is not None:
                     out["n_checked"] += 1
                     ran.add("means of whole-number columns against the row's N (GRIM)")
                     if not ok:
                         out["flags"].append(_flag(
-                            "grim", "flag", ri, ci, label, col, raw,
+                            "grim", "note" if unit_n.get(ri) else "flag", ri, ci, label, col, raw,
                             f"No total of {n:,} whole numbers ({mean_var}, whole numbers in the data; N from {n_src}) "
                             f"has a mean of {raw} once rounded to {d} decimal{'s' if d != 1 else ''}. Possible "
                             "explanations: this row's N differs (missing values), weights, or a typo.",
                             "Nearest possible values: " + _nearest_counts(float(v), d, n, 1.0)))
+    for r in rows:
+        for c in r.get("values") or []:
+            c.pop("_paired", None)
     out["checks"] += sorted(ran)
+    if skipped_rows:
+        out["skipped"].append(f"{skipped_rows} row{'s' if skipped_rows != 1 else ''} that "
+                              f"{'is a rate, change, percentile or difference' if skipped_rows == 1 else 'are rates, changes, percentiles or differences'}"
+                              " rather than a share were not checked as shares.")
+    if diff_cols:
+        out["skipped"].append("Columns of differences, estimates or tests were not checked as group statistics.")
+    if weighted:
+        out["skipped"].append("The note says the figures are weighted, so shares were not checked against N.")
     if not any(n for row_ns in ns.values() for n, _ in row_ns):
         out["skipped"].append("No N (an N row, or “N = …” in a column header), so shares and means were not checked "
                               "against it.")
-    if profile is None:
-        out["skipped"].append("No data attached, so means were not checked for whole-number columns (GRIM).")
+    if profile is None and any(EXPLICIT_MEAN.search(r.get("label", "")) for r in rows):
+        out["skipped"].append("No data attached, so means were not checked for whole-number columns (GRIM), and "
+                              "shares are checked only as notes.")
 
 
 def _stat_groups(stats: list[str]) -> list[dict[str, int]]:
@@ -276,6 +363,9 @@ def _summary(target: dict, walkthrough: dict | None, profile: dict | None, out: 
                 return (i, vals[i]) if i is not None and i < len(vals) and vals[i].get("value") is not None else (None, None)
             (mi, mean), (si, sd), (li, lo), (hi_i, hi), (_, cnt) = (cell(s) for s in ("mean", "sd", "min", "max", "count"))
             n = int(cnt["value"]) if cnt and float(cnt["value"]).is_integer() else overall_n
+            if lo and hi and mean and 0 <= lo["value"] and hi["value"] <= 1 < mean["value"] \
+                    and PCT_LABEL.search(label):
+                continue  # "Female (%)": a mean in percent beside a min and max as proportions; other units
             if lo and hi:
                 out["n_checked"] += 1
                 ran.add("minimum not above maximum")
@@ -346,7 +436,9 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
         out["skipped"].append("The note says the numbers in parentheses are not standard errors, so stars were not "
                               "checked against them.")
         return
-    if RATIOS.search(" ".join([note, target.get("title") or ""])):
+    if RATIOS.search(" ".join([note, target.get("title") or ""] + list(table.get("header_lines") or [])
+                              + list(table.get("columns") or []))) or \
+            re.search(r"\b(OR|HR|IRR|RR)\b", " ".join(list(table.get("header_lines") or []) + list(table.get("columns") or []))):
         out["skipped"].append("The table reports ratios (odds, hazard or rate ratios): they are tested against 1, and "
                               "the printed standard error may be of the ratio or of its logarithm, so stars were not "
                               "checked.")
@@ -358,6 +450,7 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     legend = significance_legend(document, [note] + list(table.get("notes") or []), target.get("page"), base_label)
     levels = legend["levels"]
     clustered = bool(CLUSTER.search(note))
+    other_test = bool(OTHER_TESTS.search(note))
     level_text = ", ".join(f"{star_text(lv['stars'])} p<{lv['p']}" for lv in levels if lv["stars"] > 0)
     used = (f"the conventional levels ({level_text}), as no legend was found" if legend.get("assumed") else
             f"the legend from {legend.get('where_text') or 'the paper'} ({level_text})")
@@ -376,20 +469,23 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
                 continue
             z_hi, z_lo = (b + hb) / (s - hs), max(b - hb, 0) / (s + hs)
             most, least = stars_for(_p_normal(z_hi), levels), stars_for(_p_normal(z_lo), levels)
-            printed = 0.5 if "†" in (c.get("raw") or "") else (c.get("stars") or 0)
+            raw_c = c.get("raw") or ""
+            printed = 0.5 if "†" in raw_c or re.search(r"[\d)]\+$", raw_c) else (c.get("stars") or 0)
             out["n_checked"] += 1
             col = cols[ci] if ci < len(cols) else str(ci + 1)
             arith = (f"|coefficient| / SE = {b:g} / {s:g} = {b / s:.2f}; at any value they round from, z is "
                      f"{z_lo:.2f}–{z_hi:.2f}, two-sided p = {_p_normal(z_hi):.3g}–{_p_normal(z_lo):.3g}; levels: {used}")
             if printed > most:
+                # A flag only with the paper's own legend and a standard two-sided test; otherwise a note.
+                sure = not legend.get("assumed") and not other_test
                 out["flags"].append(_flag(
-                    "stars", "flag", ri, ci, r.get("label", ""), col, c.get("raw") or "",
+                    "stars", "flag" if sure else "note", ri, ci, r.get("label", ""), col, c.get("raw") or "",
                     f"{_cap(star_text(printed))} printed, but the coefficient and its standard error "
                     + (f"give at most {star_text(most)}" if most else "are not significant at any level of the legend")
                     + ". Possible explanations: a one-sided test, a standard error other than the one printed, or a "
                       "typo.", arith))
             elif printed < least:
-                strong = z_lo >= 4 and not clustered and not legend.get("assumed")
+                strong = z_lo >= 4 and not clustered and not legend.get("assumed") and not other_test
                 out["flags"].append(_flag(
                     "stars", "flag" if strong else "note", ri, ci, r.get("label", ""), col, c.get("raw") or "",
                     f"{_cap(star_text(printed))} printed, but the coefficient and its standard error give at least "
@@ -401,7 +497,7 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     out["checks"].append(f"stars against the printed coefficient and standard error ({used})")
     if zero_se:
         out["skipped"].append(f"{zero_se} coefficient{'s' if zero_se != 1 else ''} with a standard error printed as 0 "
-                              "were not checked.")
+                              f"{'was' if zero_se == 1 else 'were'} not checked.")
 
 
 def table_checks(target: dict, document: dict | None, walkthrough: dict | None, profile: dict | None) -> dict | None:
@@ -421,3 +517,21 @@ def table_checks(target: dict, document: dict | None, walkthrough: dict | None, 
     out["n_flags"] = sum(1 for f in out["flags"] if f["severity"] == "flag")
     out["n_notes"] = len(out["flags"]) - out["n_flags"]
     return out
+
+
+def flag_key(target_id: str, f: dict) -> str:
+    return f"{target_id}|{f['row_index']}|{f['col_index']}|{f['kind']}"
+
+
+def apply_dismissals(res: dict | None, target_id: str, dismissed: dict) -> dict | None:
+    """Flags the researcher marked as not applicable stay listed, marked, and out of the flag count."""
+    if res is None:
+        return None
+    for f in res["flags"]:
+        d = dismissed.get(flag_key(target_id, f))
+        if d:
+            f["dismissed"] = d
+    res["n_flags"] = sum(1 for f in res["flags"] if f["severity"] == "flag" and not f.get("dismissed"))
+    res["n_notes"] = sum(1 for f in res["flags"] if f["severity"] == "note" and not f.get("dismissed"))
+    res["n_dismissed"] = sum(1 for f in res["flags"] if f.get("dismissed"))
+    return res

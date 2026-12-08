@@ -422,8 +422,8 @@ export interface ResultStatus {
 }
 
 /** Arithmetic on a table's printed numbers, before anything runs (services/papers/consistency.py). */
-export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row_index: number; col_index: number; row: string; column: string; raw: string; text: string; arithmetic: string }
-export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; n_notes: number; checks: string[]; skipped: string[] }
+export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row_index: number; col_index: number; row: string; column: string; raw: string; text: string; arithmetic: string; dismissed?: { reason: string; at: string } }
+export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; n_notes: number; n_dismissed?: number; checks: string[]; skipped: string[] }
 
 /** A dataset project that extends a reproduction (services/extensions.py). */
 export interface ExtensionOf {
@@ -509,7 +509,7 @@ export interface CoveragePart {
   end: number;
   column: string | null;
   role: string | null;
-  status: "used" | "unused" | "value" | "no_column";
+  status: "used" | "unused" | "value" | "no_column" | "excluded";
   note: string;
   /** Matched only by a word the column's name shares, while the rest of the phrase matched nothing. */
   check?: boolean;

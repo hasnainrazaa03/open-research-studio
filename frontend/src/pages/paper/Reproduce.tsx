@@ -18,8 +18,13 @@ const TARGET_KIND: Record<string, string> = {
 const CHECK_WORD: Record<string, string> = { percent: "Percentage", grim: "GRIM", range: "Range", stars: "Stars" };
 
 /** Consistency flags on a table's printed numbers: arithmetic, shown before anything runs; never a verdict. */
-function ConsistencyPanel({ c, label }: { c: Consistency; label: string }) {
-  const notes = c.flags.length - c.n_flags;
+function ConsistencyPanel({ c, label, projectId, targetId, onChanged }: { c: Consistency; label: string; projectId: string; targetId: string; onChanged: () => void }) {
+  const notes = c.n_notes;
+  const act = useAsyncAction();
+  const mark = (f: Consistency["flags"][number], dismissed: boolean) => act.run(async () => {
+    await api.post(`/api/papers/${projectId}/consistency/dismiss`, { target_id: targetId, row_index: f.row_index, col_index: f.col_index, kind: f.kind, dismissed });
+    onChanged();
+  });
   if (!c.n_checked) {
     return <div className="small muted">Consistency checks: nothing could be checked in this table.{c.skipped.length ? ` ${c.skipped.join(" ")}` : ""}</div>;
   }
@@ -31,13 +36,16 @@ function ConsistencyPanel({ c, label }: { c: Consistency; label: string }) {
   }
   return (
     <section className="cons-panel" aria-label={`Consistency checks on ${label}`}>
-      <div className="small"><strong>Consistency checks: {c.n_flags ? `${c.n_flags} flag${c.n_flags === 1 ? "" : "s"}` : ""}{c.n_flags && notes ? " and " : ""}{notes ? `${notes} note${notes === 1 ? "" : "s"}` : ""}</strong>
-        <span className="muted"> on {c.n_checked} printed values. Arithmetic on the numbers as printed, before anything runs: a flag is something to check, not an error in the paper.</span></div>
+      <div className="small"><strong>Consistency checks: {[c.n_flags ? `${c.n_flags} flag${c.n_flags === 1 ? "" : "s"}` : "", notes ? `${notes} note${notes === 1 ? "" : "s"}` : "", c.n_dismissed ? `${c.n_dismissed} marked not applicable` : ""].filter(Boolean).join(", ")}</strong>
+        <span className="muted"> on {c.n_checked} printed values. Arithmetic on the numbers as printed, before anything runs: a flag is something to check, not a verdict on the paper. Mark one “not applicable” if it does not fit this table; the report keeps that on the record.</span></div>
+      <ErrorBox error={act.error} />
       <ul className="clean small cons-list">
         {c.flags.map((f, i) => (
-          <li key={i}>
-            <span className={`badge ${f.severity === "flag" ? "warn" : ""}`}>{CHECK_WORD[f.kind] ?? f.kind}{f.severity === "note" ? " · note" : ""}</span>{" "}
-            <strong>{f.row}, {f.column}</strong> ({f.raw}): {f.text}
+          <li key={i} className={f.dismissed ? "cons-dismissed" : undefined}>
+            <span className={`badge ${f.severity === "flag" && !f.dismissed ? "warn" : ""}`}>{CHECK_WORD[f.kind] ?? f.kind}{f.severity === "note" ? " · note" : ""}{f.dismissed ? " · not applicable" : ""}</span>{" "}
+            <strong>{f.row}, {f.column}</strong> ({f.raw}): {f.text}{" "}
+            <button className="btn xs ghost" aria-disabled={act.busy} onClick={() => { if (!act.busy) void mark(f, !f.dismissed); }}
+              aria-label={`${f.dismissed ? "Undo not applicable" : "Mark not applicable"}: ${f.row}, ${f.column}`}>{f.dismissed ? "Undo" : "Not applicable"}</button>
             {f.arithmetic && <details className="flow-quote"><summary aria-label={`Show the arithmetic for ${f.row}, ${f.column}`}>Show the arithmetic</summary><span className="mono tiny">{f.arithmetic}</span></details>}
           </li>))}
       </ul>
@@ -46,7 +54,7 @@ function ConsistencyPanel({ c, label }: { c: Consistency; label: string }) {
   );
 }
 
-function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean }) {
+function TargetCard({ t, state, onPlan, busy, onChanged }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean; onChanged: () => void }) {
   const runs = state.runs.filter((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id === t.id);
   const status = state.results?.[t.id];
   // Same rule as the report: your best own attempt; sensitivity variants never count as the reproduction.
@@ -85,7 +93,7 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
         )}
         {(t.table?.rows.length ?? 0) > rows.length && <div className="tiny subtle">Showing {rows.length} of {t.table!.rows.length} rows{rows.some((r) => r._i >= 6) ? " (the first six and any with a consistency flag)" : ""}; the plan includes all of them.</div>}
         {(t.table?.notes ?? []).map((n, i) => <div key={i} className="small table-note"><Icon name="alert" size={13} />{n}</div>)}
-        {cons && <ConsistencyPanel c={cons} label={t.label} />}
+        {cons && <ConsistencyPanel c={cons} label={t.label} projectId={state.project.id} targetId={t.id} onChanged={onChanged} />}
         <div className="small muted">{t.support_note}</div>
         <div className="row wrap">
           <button className="btn paper" disabled={!t.supported || busy} onClick={() => onPlan("template")}><Icon name="target" size={15} />Plan reproduction</button>
@@ -413,12 +421,12 @@ export default function ReproduceTab({ state, reload, planId, setPlanId }: { sta
       {(() => {
         const flagged = state.targets.filter((t) => state.consistency?.[t.id]?.n_flags);
         return flagged.length > 0 && (
-          <div className="small cons-summary" role="note"><Icon name="alert" size={13} /> Consistency checks found flags in {flagged.map((t) => t.label).join(", ")}: see each table below. They are arithmetic on the printed numbers, not errors in the paper.</div>
+          <div className="small cons-summary" role="note"><Icon name="alert" size={13} /> Consistency checks found flags in {flagged.map((t) => t.label).join(", ")}: see each table below. They are arithmetic on the printed numbers, not verdicts on the paper.</div>
         );
       })()}
       <div className="stack">
         {state.targets.map((t) => (
-          <TargetCard key={t.id} t={t} state={state} busy={create.busy}
+          <TargetCard key={t.id} t={t} state={state} busy={create.busy} onChanged={() => { void reload(); }}
             onPlan={(approach) => create.run(async () => { const p = await api.post<PlanRec>(`/api/papers/${state.project.id}/plans`, { target_id: t.id, approach }); await reload(); setPlanId(p.id); })} />
         ))}
       </div>

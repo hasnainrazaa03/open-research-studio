@@ -202,10 +202,14 @@ def paper_report(db: Session, project: Project) -> dict:
     for t in targets:
         st = status[t["id"]]
         blocks.append({"type": "heading", "text": f"{t['label']}: {t.get('title', '')}".strip()})
-        cons = table_checks(t, doc.data, wt.data if wt else None, prof.data if prof else None)
+        from .papers.consistency import apply_dismissals
+
+        cons = apply_dismissals(table_checks(t, doc.data, wt.data if wt else None, prof.data if prof else None),
+                                t["id"], (project.state or {}).get("consistency_dismissed") or {})
         if cons is not None:
-            flags = [f for f in cons["flags"] if f["severity"] == "flag"]
-            cnotes = [f for f in cons["flags"] if f["severity"] == "note"]
+            flags = [f for f in cons["flags"] if f["severity"] == "flag" and not f.get("dismissed")]
+            cnotes = [f for f in cons["flags"] if f["severity"] == "note" and not f.get("dismissed")]
+            gone = [f for f in cons["flags"] if f.get("dismissed")]
             if not cons["n_checked"]:
                 value = "Nothing could be checked in this table." + (" " + " ".join(cons["skipped"]) if cons["skipped"] else "")
             else:
@@ -217,11 +221,15 @@ def paper_report(db: Session, project: Project) -> dict:
             blocks.append({"type": "facts", "items": [{"label": "Consistency checks", "value": value}]})
             for title, items in (("Consistency flags (arithmetic on the printed numbers; not a verdict on the paper)",
                                   flags),
-                                 ("Consistency notes (possible, but worth a look)", cnotes)):
+                                 ("Consistency notes (possible, but worth a look)", cnotes),
+                                 ("Marked not applicable by the researcher", gone)):
                 if items:
                     blocks.append({"type": "list", "title": title,
                                    "items": [{"text": f"{f['row']}, {f['column']} ({f['raw']}): {f['text']}",
-                                              "meta": f["arithmetic"]} for f in items]})
+                                              "meta": f["arithmetic"] + (f" — Not applicable, as marked: "
+                                                                         f"{f['dismissed'].get('reason') or 'no reason given'}"
+                                                                         if f.get("dismissed") else "")}
+                                             for f in items]})
         authors_note = ""
         authors_ran = st.get("authors_run_id") and st.get("authors_run_status") != "not_executed"
         if st.get("authors_run_id"):
@@ -506,16 +514,22 @@ def dataset_report(db: Session, project: Project) -> dict:
             names = list(sw["primary"]["values"])[:3]
 
             def fmt(vals: dict) -> str:
-                return "; ".join(f"{k}: {_fmt(vals[k]['value'], 4)}" + (f" (p {_fmt(vals[k]['p'], 2)})"
-                                                                         if vals[k].get("p") is not None else "")
+                return "; ".join(f"{k}: {_fmt(vals[k]['value'], 4)}" + (
+                    (" (p < 0.001)" if vals[k]["p"] < 0.001 else f" (p {vals[k]['p']:.3f})")
+                    if vals[k].get("p") is not None else "")
                                  for k in names if k in vals) or "—"
-            rows = [["Primary (as planned)", "—", _fmt(sw["primary"]["n_used"]), fmt(sw["primary"]["values"]), "—"]]
+            def n_fmt(n) -> str:
+                return f"{n:,}" if isinstance(n, int) else _fmt(n)
+            rows = [["Primary (as planned)", "", n_fmt(sw["primary"]["n_used"]), fmt(sw["primary"]["values"]), ""]]
             for v in done:
                 held = [x for x in v["holds"].values() if x is not None]
-                rows.append([f"{v['choice']['label']}: {v['choice']['variant']}", v["choice"]["primary"],
-                             _fmt(v["n_used"]), fmt(v["values"]),
-                             ("yes" if all(held) else f"no ({sum(1 for x in held if not x)} of {len(held)})")
-                             if held else "not judged"])
+                ch = next((c for c in (v.get("change") or {}).values() if c), None)
+                change = (f"change {_fmt(ch['diff'], 3)}" + (f" ({ch['relative']:+.0%})" if ch.get("relative") is not None
+                                                             else "")) if ch else ""
+                rows.append([f"{v['choice']['label']}: {v['choice']['variant']} (run {v['run']['id']})",
+                             v["choice"]["primary"], n_fmt(v["n_used"]), fmt(v["values"]),
+                             (("yes" if all(held) else f"no ({sum(1 for x in held if not x)} of {len(held)})")
+                              if held else "not judged") + (f"; {change}" if change else "")])
             res.append({"type": "table", "title": "Robustness sweep (exploratory: variants of choices the plan settled)",
                         "columns": ["Analysis", "As planned", "Rows used", "Result", "Same conclusion"],
                         "rows": rows, "note": sw["rule"] + " The variants were not planned; they show how much the "

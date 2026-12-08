@@ -103,6 +103,8 @@ def variant_data(data: dict, choice: dict, profile: dict) -> dict:
     elif cid == "cluster":
         st = (profile.get("overview") or {}).get("structure") or {}
         d.setdefault("options", {})["cluster"] = st["unit_column"]
+        d["assumptions"] = [a for a in d.get("assumptions") or [] if "HC1" not in a] + [
+            f"Standard errors are clustered by {st['unit_column']} (a variant of the plan's robust HC1 errors)."]
     d["variant_of"] = None  # set by the caller
     d["sweep_choice"] = {k: choice[k] for k in ("id", "label", "primary", "variant")}
     return d
@@ -121,6 +123,8 @@ def run_sweep(db: Session, plan: Plan, profile: dict) -> list[str]:
         raise PlanError("A robustness sweep starts from an analysis plan of your own, not from a variant.")
     if plan.status != "approved":
         raise PlanError("Approve the plan before sweeping its choices.")
+    if not db.scalar(select(Run.id).where(Run.plan_id == plan.id, Run.status == "succeeded").limit(1)):
+        raise PlanError("Run the plan first: the variants are compared with its result.")
     with _guard:
         lock = _locks.setdefault(plan.id, threading.Lock())
     with lock:  # two simultaneous requests must not create the same variants twice
@@ -132,9 +136,9 @@ def run_sweep(db: Session, plan: Plan, profile: dict) -> list[str]:
                 continue
             data = variant_data(plan.data, ch, profile)
             data["variant_of"] = plan.id
+            # Not a version of the primary (no parent): the variant is its own plan, linked by data["variant_of"].
             p = Plan(project_id=plan.project_id, kind="analysis",
-                     title=f"{plan.title} — variant: {ch['label']} {ch['variant']}"[:300], status="draft", data=data,
-                     parent_id=plan.id)
+                     title=f"Variant · {ch['label']}: {ch['variant']}"[:300], status="draft", data=data)
             db.add(p)
             db.flush()
             approve(db, p)
@@ -178,13 +182,21 @@ def key_values(run: Run | None) -> dict:
 
 
 def _holds(primary: tuple, other: tuple, signed: bool) -> bool | None:
+    """Same sign (and side of p = 0.05 where there is a p-value); None where no direction is judged."""
     a, pa = primary
     b, pb = other
-    if a is None or b is None:
+    if a is None or b is None or not signed:
         return None
-    same_sign = (a > 0) == (b > 0) if signed and a != 0 and b != 0 else True
+    same_sign = (a > 0) == (b > 0) if a != 0 and b != 0 else True
     same_sig = (pa < 0.05) == (pb < 0.05) if pa is not None and pb is not None else True
     return same_sign and same_sig
+
+
+def _change(primary: tuple, other: tuple) -> dict | None:
+    a, b = primary[0], other[0]
+    if a is None or b is None:
+        return None
+    return {"diff": b - a, "relative": (b - a) / abs(a) if a else None}
 
 
 def summary(db: Session, plan: Plan, profile: dict | None) -> dict:
@@ -204,9 +216,11 @@ def summary(db: Session, plan: Plan, profile: dict | None) -> dict:
         checks = {k: _holds(base[k], kv[k], signed) for k in base if k in kv}
         rows.append({"plan_id": p.id, "choice": p.data.get("sweep_choice"), "run": r.to_dict(full=False) if r else None,
                      "running": busy, "n_used": ((r.outputs or {}).get("values") or {}).get("n_used") if r else None,
-                     "values": {k: {"value": v[0], "p": v[1]} for k, v in kv.items()}, "holds": checks})
+                     "error": ((r.error or {}).get("message") if r and r.status == "failed" else None),
+                     "values": {k: {"value": v[0], "p": v[1]} for k, v in kv.items()}, "holds": checks,
+                     "change": {k: _change(base[k], kv[k]) for k in base if k in kv}})
     proposed = []
-    if profile is not None and not plan.data.get("variant_of"):
+    if profile is not None and not plan.data.get("variant_of") and plan.status == "approved" and primary_run:
         tried = {(r["choice"] or {}).get("id") for r in rows}
         proposed = [c for c in choices(plan.data, profile) if c["id"] not in tried]
     return {"primary": {"plan_id": plan.id, "run": primary_run.to_dict(full=False) if primary_run else None,

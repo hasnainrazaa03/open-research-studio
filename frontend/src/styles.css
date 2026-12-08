@@ -943,3 +943,7 @@ main:focus { outline: none; }
 .cons-summary { color: #8a5a10; display: flex; gap: 6px; align-items: baseline; }
 .commit-done .commit-ic { flex: none; margin-top: 2px; }
 .commit-done:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cons-dismissed { opacity: .7; }
+.cons-dismissed strong { text-decoration: line-through; }
+.sweep-table th[scope=row] { white-space: normal; min-width: 180px; }
+.sweep-table td { min-width: 110px; }

@@ -71,6 +71,9 @@ def update_plan(plan_id: str, body: PlanUpdate, db: Session = Depends(get_db)) -
             plan_service.check_fresh(db, plan, body.if_match)
         except plan_service.StaleEdit as exc:
             raise _stale(exc) from exc
+        shape = plan_service.shape_errors(plan.kind, body.data)
+        if shape:  # refused before anything is saved: a malformed plan could not even be opened again
+            raise HTTPException(422, {"message": "The plan is not in the expected shape.", "errors": shape})
         new = plan_service.update_plan(db, plan, body.data, body.title)
         db.commit()
     return plan_service.plan_view(db, new)
@@ -188,6 +191,25 @@ def extend_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     return {"project_id": proj.id, "title": proj.title}
 
 
+def _sweep_profile(db: Session, plan) -> dict | None:
+    """The profile the plan sees: its data file's, with the column types the plan was approved with."""
+    import copy
+
+    from ..models import Project
+    from ..services.common import current_profile
+    from ..services.datasets.overrides import column_overrides, effective_profile
+
+    prof = current_profile(db, plan.project_id)
+    if prof is None:
+        return None
+    eff = copy.deepcopy(effective_profile(prof.data, column_overrides(db.get(Project, plan.project_id))))
+    pinned = plan.data.get("column_types") or {}
+    for c in eff.get("columns", []):
+        if c["name"] in pinned:
+            c["kind"] = pinned[c["name"]]
+    return eff
+
+
 @router.get("/plans/{plan_id}/sweep")
 def get_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
     """A dataset analysis's robustness sweep: its result beside each variant of a settled choice (exploratory)."""
@@ -198,8 +220,7 @@ def get_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
     if plan.kind != "analysis":
         raise HTTPException(400, {"message": "A robustness sweep is for dataset analyses; reproductions use “Try the "
                                              "other decisions”."})
-    prof = current_profile(db, plan.project_id)
-    return sweep.summary(db, plan, prof.data if prof else None)
+    return sweep.summary(db, plan, _sweep_profile(db, plan))
 
 
 @router.post("/plans/{plan_id}/sweep")
@@ -209,11 +230,11 @@ def start_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
     from ..services.datasets import sweep
 
     plan = _plan(db, plan_id)
-    prof = current_profile(db, plan.project_id)
+    prof = _sweep_profile(db, plan)
     if prof is None:
         raise HTTPException(409, {"message": "The data has no profile yet."})
     try:
-        run_ids = sweep.run_sweep(db, plan, prof.data)
+        run_ids = sweep.run_sweep(db, plan, prof)
     except plan_service.PlanError as e:
         raise HTTPException(422, {"message": str(e), "errors": e.errors})
     return {"run_ids": run_ids}
@@ -234,8 +255,12 @@ def commitment_record(plan_id: str, db: Session = Depends(get_db)) -> Response:
 @router.delete("/plans/{plan_id}")
 def delete_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     from ..services import commitments
+    from ..services.datasets.sweep import members
 
     plan = _plan(db, plan_id)
+    if plan.kind == "analysis" and members(db, plan):
+        raise HTTPException(409, {"message": "This plan has sweep variants; it is kept as the result they are "
+                                             "compared with."})
     if commitments.for_plan(db, plan):
         raise HTTPException(409, {"message": "This plan is committed; it is kept as the record of what was planned.",
                                   "hint": "Edit it instead: an edit makes a new version, reported as exploratory."})

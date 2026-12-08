@@ -81,7 +81,14 @@ function ReplaceDataFile({ projectId, current, busy, onOpen, onDone }: {
 }
 
 /** The single recommended next action for a dataset project, with the facts behind it. */
+/** The researcher's own plans and runs, newest first: sweep variants are shown beside their plan, never as "latest". */
+function ownWork(s: DatasetState) {
+  const variant = new Set(s.plans.filter((x) => x.data?.variant_of && x.data?.sweep_choice).map((x) => x.id));
+  return { ownPlans: s.plans.filter((x) => !variant.has(x.id)), ownRuns: s.runs.filter((r) => !r.plan_id || !variant.has(r.plan_id)) };
+}
+
 function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; planId: string | null; go: Go }) {
+  const { ownPlans, ownRuns } = ownWork(s);
   const proc = s.project.state.processing;
   if (proc?.status === "running") return <NextStep busy title="Profiling the data">{proc.detail}. The file is read in an isolated worker; the original is never changed.</NextStep>;
   if (!s.profile) return null;
@@ -100,9 +107,9 @@ function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; pla
   if (done) facts.push({ label: `${done} analys${done > 1 ? "es" : "is"} run`, tone: "ok" });
 
   const btn = (label: string, target: Step, extra?: Record<string, string>, primary = true): ReactNode =>
-    target === step && (!extra || (target === "plan" && extra.plan === (planId ?? s.plans[0]?.id))) ? null : <button key={label} className={`btn sm${primary ? " dataset" : ""}`} onClick={() => go(target, extra)}>{label}</button>;
-  const latest = s.plans[0];
-  const latestRun = s.runs[0];
+    target === step && (!extra || (target === "plan" && extra.plan === (planId ?? ownPlans[0]?.id))) ? null : <button key={label} className={`btn sm${primary ? " dataset" : ""}`} onClick={() => go(target, extra)}>{label}</button>;
+  const latest = ownPlans[0];
+  const latestRun = ownRuns[0];
   const lastQ = s.assessments[0];
 
   const stale = latest && s.data_file && (latest.data as { data?: { file_id?: string } })?.data?.file_id && (latest.data as { data: { file_id: string } }).data.file_id !== s.data_file.file_id;
@@ -154,6 +161,7 @@ export default function DatasetProject() {
   if (st.error) return <div className="page"><LoadError error={st.error} onRetry={st.reload} back={{ to: "/datasets", label: "Back to datasets" }} /></div>;
   if (!st.data) return <div className="page"><Loading label="Loading project…" /></div>;
   const s = st.data;
+  const { ownPlans, ownRuns } = ownWork(s);
   const p = s.project;
   const proc = p.state.processing;
   const raw = params.get("step");
@@ -166,8 +174,8 @@ export default function DatasetProject() {
     for (const [a, b] of Object.entries(extra ?? {})) q.set(a, b);
     return q;
   }, { replace });
-  const activePlan = planId ? s.plans.find((x) => x.id === planId) : s.plans[0];
-  const runId = params.get("run") ?? s.runs[0]?.id;
+  const activePlan = planId ? s.plans.find((x) => x.id === planId) : ownPlans[0];
+  const runId = params.get("run") ?? ownRuns[0]?.id;
 
   return (
     <div className="page dataset-ctx">

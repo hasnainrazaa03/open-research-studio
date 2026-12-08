@@ -142,6 +142,10 @@ def can_commit(db: Session, plan: Plan) -> str | None:
                 "exploratory; edit the plan to commit a new version before running it.")
     if plan.data.get("variant_of"):
         return "Variants created to test other decisions are exploratory by design and cannot be committed."
+    if any((p.data or {}).get("variant_of") == plan.id for p in db.scalars(
+            select(Plan).where(Plan.project_id == plan.project_id))):
+        return ("Variants of this plan already exist, so their results may have been seen: committing it now would "
+                "not be a pre-commitment.")
     return None
 
 

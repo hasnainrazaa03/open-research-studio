@@ -90,6 +90,10 @@ def run_summary(run: Run, project: Project) -> str:
          f"- **Plan:** {run.plan_snapshot.get('_plan', {}).get('title', '')} v"
          f"{run.plan_snapshot.get('_plan', {}).get('version', '')} (sha256 {run.plan_hash[:16]}…)",
          f"- **Command:** `{run.command}`", ""]
+    sc = (run.plan_snapshot or {}).get("sweep_choice")
+    if sc:
+        L += [f"> **Exploratory variant** of plan {run.plan_snapshot.get('variant_of')}: {sc['label']}: {sc['variant']} "
+              f"(as planned: {sc['primary']}). It is not the planned analysis.", ""]
     L += ["## Inputs", ""] + [f"- `{i['path']}` — {i['role']}, v{i['version']}, {i['size_bytes']:,} bytes, sha256 "
                               f"`{i['sha256']}`" for i in run.inputs or []] + [""]
     env = run.environment or {}

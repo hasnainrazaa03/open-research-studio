@@ -92,6 +92,11 @@ def legend_from(texts: list[str]) -> dict | None:
         for sym, p in pairs:
             if 0 < p < 1:
                 levels[_level(sym)] = p
+        keys = sorted(levels)
+        ps = [levels[k] for k in keys]
+        if len(ps) > 1 and len(set(ps)) == len(ps) and ps == sorted(ps):
+            # "*, ** and *** denote significance at 1%, 5% and 10%": more stars always mark a smaller p
+            levels = dict(zip(keys, sorted(ps, reverse=True)))
         if any(k >= 1 for k in levels):
             lo, hi = span or (0, len(text))
             quote = text[max(0, lo - 60):hi + 20].strip()

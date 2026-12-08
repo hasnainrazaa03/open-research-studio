@@ -334,6 +334,36 @@ def approve(db: Session, plan: Plan) -> Plan:
     return plan
 
 
+def shape_errors(kind: str, data) -> list[str]:
+    """Structural problems in an edited plan (the editor never makes them; a hand-made API request can)."""
+    if not isinstance(data, dict):
+        return ["The plan must be an object."]
+    errs = []
+
+    def must(obj, key, typ, where):
+        if key in obj and obj[key] is not None and not isinstance(obj[key], typ):
+            errs.append(f"{where}{key} must be {'a list' if typ is list else 'an object'}.")
+    if kind == "analysis":
+        for k in ("variables", "options", "preprocessing", "data"):
+            must(data, k, dict, "")
+        pre = data.get("preprocessing")
+        if isinstance(pre, dict):
+            must(pre, "filters", list, "preprocessing.")
+            if isinstance(pre.get("filters"), list) and not all(isinstance(f, dict) for f in pre["filters"]):
+                errs.append("Each filter must be an object with a column, an operator and a value.")
+            if "filters" in pre and pre["filters"] is None:
+                errs.append("preprocessing.filters must be a list.")
+    else:
+        for k in ("sample", "analysis", "materials", "target"):
+            must(data, k, dict, "")
+        must(data, "comparisons", list, "")
+        sample = data.get("sample")
+        if isinstance(sample, dict):
+            for k in ("filters", "transforms", "decisions"):
+                must(sample, k, list, "sample.")
+    return errs
+
+
 def start_run(db: Session, plan: Plan) -> Run:
     from .commitments import for_plan
 
@@ -413,7 +443,10 @@ def _post_analysis(db: Session, run: Run) -> None:
         prof = profile_for_file(db, run.project_id, data.get("file_id"))
         structure = ((prof.data if prof else {}).get("overview") or {}).get("structure") or {}
         method = run.plan_snapshot.get("method")
-        if structure.get("type") == "panel" and method in {"regression", "group_comparison", "correlation", "prediction"}:
+        snap = run.plan_snapshot or {}
+        handled = (snap.get("options") or {}).get("cluster") or (snap.get("preprocessing") or {}).get("one_per_unit")
+        if structure.get("type") == "panel" and method in {"regression", "group_comparison", "correlation", "prediction"} \
+                and not handled:  # (clustered errors or one row per unit already deal with it)
             units = f"{structure.get('unit_column')} × {structure.get('time_column')}"
             it.setdefault("caveats", []).append(
                 f"Rows repeat the same units over time (panel data: {units}). The same units appear in both the "

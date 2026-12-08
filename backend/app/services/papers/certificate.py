@@ -153,7 +153,11 @@ def _run_facts(run: Run) -> dict:
             "inputs": [{"path": i.get("path"), "role": i.get("role"), "sha256": i.get("sha256"),
                         "size_bytes": i.get("size_bytes")} for i in run.inputs or []],
             "environment": run.environment or {}, "error": (run.error or {}).get("message"),
-            "outputs": _output_files(run), "left_out": _outputs(run)[1], "has_logs": bool(run.logs)}
+            "outputs": _output_files(run),
+            # The printed output of the authors' code can hold rows of data (df.head()): left out like their files.
+            "left_out": _outputs(run)[1] + ([f"runs/{run.id}/logs.txt (the printed output)"]
+                                           if run.code_origin == "uploaded" and run.logs else []),
+            "has_logs": bool(run.logs)}
 
 
 def _estimates(t: dict, cmp: dict) -> list[dict]:
@@ -613,7 +617,7 @@ def tables_programs_rows(rec: dict) -> tuple[list[str], list[list]]:
         if a:
             rows.append([i["label"], a["program"] or "n.a. (authors' code)", None,
                          ", ".join(o for o in a["outputs"] if not o.endswith(".json"))
-                         or (f"runs/{a['id']}/logs.txt (printed output)" if a["has_logs"] else None),
+                         or ("n.a. (printed output: in the run's own export)" if a["has_logs"] else None),
                          f"Authors' code; run {a['id']} {a['status']}; output not compared with the paper"])
         if not r and not a:
             rows.append([i["label"], "n.a. (not reproduced)", None, None,
@@ -768,7 +772,8 @@ def codecheck_markdown(rec: dict) -> str:
     if not rec.get("ready"):
         return "\n".join(L + [rec["message"], ""])
     L += ["## Summary", "", _md(_codecheck_summary(rec)), "", "## Manifest", "",
-          "The output files of the runs that finished, in this bundle, with each one's result:", ""]
+          "The output files of the runs that compared values with the paper, in this bundle, with each one's "
+          "result:", ""]
     man = codecheck_manifest(rec)
     L += _table(["File", "Comment"], [[m["file"], m["comment"]] for m in man]) if man else ["None yet.", ""]
     L += _checked_block(rec["checked"], rec["not_checked"])
@@ -876,8 +881,6 @@ def _write_run_files(z: zipfile.ZipFile, db: Session, run: Run, project: Project
                 sf = db.get(StoredFile, i["file_id"])
                 if sf and file_path(sf).exists():
                     z.write(file_path(sf), prefix + i["path"])
-        if run.logs:  # the authors' code prints its numbers
-            z.writestr(prefix + "logs.txt", run.logs)
     elif run.code:
         z.writestr(prefix + "reproduction.py", run.code)
     for path, p in _outputs(run)[0]:

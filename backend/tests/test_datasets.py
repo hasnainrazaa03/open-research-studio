@@ -428,3 +428,36 @@ def test_a_hand_added_filter_covers_the_suggestion_and_a_removed_one_is_said():
     assert not pending and set_aside            # added, then its filter removed: said in the caveat
     pending, set_aside = unapplied_suggestions({"suggested_filters": sug, "preprocessing": {"filters": []}})
     assert pending and not set_aside
+
+
+def test_malformed_plans_are_refused_before_saving_and_opposite_filters_do_not_apply_a_suggestion(client, assets):
+    import time
+
+    from app.services.datasets.questions import unapplied_suggestions
+
+    sug = [{"column": "sex", "op": "==", "value": "Female", "source": "for women"}]
+    opposite = {"suggested_filters": sug, "preprocessing": {"filters": [{"column": "sex", "op": "==", "value": "Male"}]}}
+    assert unapplied_suggestions(opposite)[0]                     # men are not what "for women" asked for
+
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Shapes"}).json()
+    try:
+        with (assets / "district_indicators.csv").open("rb") as f:
+            client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", f)})
+        for _ in range(120):
+            if client.get(f"/api/datasets/{p['id']}").json()["profile"]:
+                break
+            time.sleep(0.5)
+        plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "How do graduation rates differ by "
+                                                                                 "locale?"}).json()["plan"]
+        for bad in ({**plan["data"], "preprocessing": "x"},
+                    {**plan["data"], "preprocessing": {**plan["data"]["preprocessing"], "filters": "abc"}},
+                    {**plan["data"], "preprocessing": {**plan["data"]["preprocessing"], "filters": [1, 2]}}):
+            r = client.put(f"/api/plans/{plan['id']}", json={"data": bad})
+            assert r.status_code == 422, r.text
+        assert client.get(f"/api/plans/{plan['id']}").status_code == 200   # nothing was saved
+        data = plan["data"]
+        data["preprocessing"]["filters"] = [{"column": "grad_rate", "op": ">", "value": "1e999"}]
+        view = client.put(f"/api/plans/{plan['id']}", json={"data": data}).json()
+        assert any("finite number" in e for e in view["errors"])
+    finally:
+        client.delete(f"/api/projects/{p['id']}")

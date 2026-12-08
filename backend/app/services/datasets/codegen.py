@@ -5,6 +5,7 @@ through ``lit()`` / ``comment()`` and columns are renamed to safe identifiers be
 """
 from __future__ import annotations
 
+import math
 import re
 
 from ...config import settings
@@ -163,7 +164,8 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
 
         def _num(x):
             try:
-                return float(x)
+                v = float(x)
+                return v if math.isfinite(v) else None
             except (TypeError, ValueError):
                 return None
 
@@ -199,10 +201,14 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
     unit = pre.get("one_per_unit") or {}
     if unit and ident.get(unit.get("unit")) and ident.get(unit.get("time")):
         u, t = ident[unit["unit"]], ident[unit["time"]]
-        L += [f"# Choice: one row per {comment(unit['unit'])} (its latest {comment(unit['time'])}), so units observed many "
-              "times do not count many times",
-              f"df = df.sort_values({lit(t)}, kind='stable').groupby({lit(u)}, as_index=False, sort=False).tail(1)",
-              f"log_step({lit('Kept the latest row of each ' + str(unit['unit']))}, df)"]
+        is_date = kinds.get(t) == "datetime"
+        L += [f"# Choice: one row per {comment(unit['unit'])}: its latest row (by {comment(unit['time'])}) with every "
+              "variable used present, so units observed many times do not count many times",
+              (f"_t = pd.to_datetime(df[{lit(t)}], errors='coerce')" if is_date else f"_t = to_number(df[{lit(t)}])"),
+              "_ok = _t.notna() & df[list(LABEL)].notna().all(axis=1)",
+              f"df = df[_ok].assign(_t=_t[_ok]).sort_values('_t', kind='stable').groupby({lit(u)}, sort=False).tail(1)"
+              ".drop(columns='_t')",
+              f"log_step({lit('Kept the latest complete row of each ' + str(unit['unit']))}, df)"]
     out = pre.get("outliers") or {}
     if out and ident.get(out.get("column")) and out.get("mode") in {"trim", "winsorize"}:
         c, lo_q, hi_q = ident[out["column"]], float(out.get("lower", 0.01)), float(out.get("upper", 0.99))

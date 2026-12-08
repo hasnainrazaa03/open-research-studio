@@ -8,7 +8,7 @@ import { CodeView } from "./CodeView";
 import { DataTable } from "./DataTable";
 import { EvidenceBadge, Sources } from "./Evidence";
 import { Icon } from "./Icon";
-import { SweepPanel } from "./Sweep";
+import { SweepPanel, SweepVariantCallout } from "./Sweep";
 import { Callout, ErrorBox, fmtDate, fmtNum, Spinner, Tabs } from "./ui";
 
 export const VERDICT: Record<Verdict, { label: string; cls: string; icon: string; help: string }> = {
@@ -414,7 +414,7 @@ function Provenance({ run }: { run: Run }) {
             <dt>Plan hash</dt><dd className="mono small" title={run.plan_hash}>{run.plan_hash?.slice(0, 20)}…</dd>
             <dt>Seed</dt><dd>{String(run.params?.seed ?? (run.params?.options as Record<string, unknown> | undefined)?.seed ?? "not applicable (deterministic)")}</dd>
             <dt>Language model</dt><dd>{run.provider?.name ? `${run.provider.name} / ${run.provider.model}` : "none"}</dd>
-            <dt>Environment</dt><dd className="small">Python {env.python} · {env.platform}<div className="muted">{Object.entries(env.packages ?? {}).map(([k, v]) => `${k} ${v}`).join(" · ")}</div></dd>
+            <dt>Environment</dt><dd className="small">Python {env.python} · {env.platform}<div className="muted">{Object.entries(env.packages ?? {}).map(([k, v]) => `${k === "sklearn" ? "scikit-learn" : k} ${v}`).join(" · ")}</div></dd>
           </dl>
         </div>
       </div>
@@ -503,6 +503,7 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
             { key: "logs", label: "Logs", icon: "list" },
             { key: "provenance", label: "Provenance", icon: "shield" },
           ]} />
+          {tab === "results" && run.kind === "analysis" && <SweepVariantCallout run={run} />}
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :
             <div className="small muted">No results: the run did not complete.</div>)}
           {tab === "results" && run.kind === "analysis" && run.status === "succeeded" && <SweepPanel run={run} />}

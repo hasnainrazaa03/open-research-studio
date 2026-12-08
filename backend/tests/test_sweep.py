@@ -59,3 +59,57 @@ def test_sweep_runs_each_settled_choice_once_and_reports_beside_the_primary(clie
         assert client.put(f"/api/plans/{plan['id']}", json={"data": data}).status_code == 200
     finally:
         client.delete(f"/api/projects/{p['id']}")
+
+
+def test_sweep_judges_only_directions_keeps_the_latest_dated_row_and_never_replaces_the_primary(client):
+    import io
+    import random
+
+    rnd = random.Random(3)
+    lines = ["firm_id,report_date,ad_spend,sales"]
+    for f in range(40):
+        for d in ("12/15/2021", "06/15/2022", "01/15/2023"):   # text order differs from date order
+            x = rnd.uniform(0, 10)
+            lines.append(f"F{f:03d},{d},{x:.3f},{2 + 0.5 * x + rnd.gauss(0, 1):.3f}")
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Sweep dates"}).json()
+    try:
+        client.post(f"/api/projects/{p['id']}/files", data={"role": "data"},
+                    files={"file": ("panel.csv", io.BytesIO(("\n".join(lines) + "\n").encode()))})
+        st = _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None)
+        assert st["profile"]["overview"]["structure"]["type"] == "panel"
+        plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "Is ad spend associated with sales?"}).json()["plan"]
+        client.post(f"/api/plans/{plan['id']}/approve")
+        assert "Run the plan first" in client.post(f"/api/plans/{plan['id']}/sweep").json()["error"]["message"]
+        run = client.post(f"/api/plans/{plan['id']}/run").json()
+        _wait(client, f"/api/runs/{run['id']}", lambda r: r["status"] not in {"queued", "running"})
+        client.post(f"/api/plans/{plan['id']}/sweep")
+        sw = _wait(client, f"/api/plans/{plan['id']}/sweep", lambda s: s["variants"] and not any(v["running"] for v in s["variants"]))
+        by = {v["choice"]["id"]: v for v in sw["variants"]}
+        assert by["per_unit"]["n_used"] == 40                                   # every firm, its latest date
+        code = client.get(f"/api/runs/{by['per_unit']['run']['id']}").json()["code"]
+        assert "pd.to_datetime" in code
+        # Variants are their own plans, never versions of the primary; the primary keeps its place.
+        assert all(client.get(f"/api/plans/{v['plan_id']}").json()["parent_id"] is None for v in sw["variants"])
+        assert client.post(f"/api/plans/{plan['id']}/commit", json={}).status_code == 409     # results were seen
+        assert client.delete(f"/api/plans/{plan['id']}").status_code == 409
+        vplan = client.get(f"/api/plans/{by['trim']['plan_id']}").json()
+        data = vplan["data"]
+        data["options"] = {**data.get("options", {}), "standardize": True}
+        edited = client.put(f"/api/plans/{vplan['id']}", json={"data": data}).json()
+        client.post(f"/api/plans/{edited['id']}/approve")
+        er = client.post(f"/api/plans/{edited['id']}/run").json()
+        _wait(client, f"/api/runs/{er['id']}", lambda r: r["status"] not in {"queued", "running"})
+        rep = str(client.get(f"/api/projects/{p['id']}/report").json())
+        assert "Robustness sweep (exploratory" in rep and "replaced by the version shown" not in rep
+
+        # A method with no direction to judge: changes are shown, nothing is called the same conclusion.
+        desc = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "What are the average sales?"}).json()["plan"]
+        client.post(f"/api/plans/{desc['id']}/approve")
+        r2 = client.post(f"/api/plans/{desc['id']}/run").json()
+        _wait(client, f"/api/runs/{r2['id']}", lambda r: r["status"] not in {"queued", "running"})
+        client.post(f"/api/plans/{desc['id']}/sweep")
+        sw = _wait(client, f"/api/plans/{desc['id']}/sweep", lambda s: s["variants"] and not any(v["running"] for v in s["variants"]))
+        assert all(x is None for v in sw["variants"] for x in v["holds"].values())
+        assert any(c for v in sw["variants"] for c in v["change"].values())
+    finally:
+        client.delete(f"/api/projects/{p['id']}")

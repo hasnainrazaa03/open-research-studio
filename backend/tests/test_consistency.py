@@ -43,7 +43,12 @@ def test_shares_and_whole_number_means_against_the_column_n():
     assert ("grim", "Children (mean)", "Treated (N = 12)") in kinds    # 2.47 × 12 = 29.64: no whole total
     assert ("grim", "Female (%)", "Control") not in kinds              # 9/20 = 45.0 %
     flag = next(f for f in res["flags"] if f["row"] == "Female (%)")
-    assert "4/12" in flag["arithmetic"] and "missing values" in flag["text"]
+    # Without data showing a yes/no variable, the share may be an average of percentages: only a note.
+    assert flag["severity"] == "note" and "4/12" in flag["arithmetic"] and "if it is a share" in flag["text"]
+    yes_no = {"columns": profile["columns"] + [{"name": "female", "kind": "binary", "n_unique": 2, "stats": {}}]}
+    wt = {"variables": walkthrough["variables"] + [{"name": "female", "label": "female", "role": "control"}]}
+    flag = next(f for f in table_checks(target, None, wt, yes_no)["flags"] if f["row"] == "Female (%)")
+    assert flag["severity"] == "flag" and "missing values" in flag["text"]
     # Without data, means are not checked (whole numbers are unknown), and the skip says so.
     res = table_checks(target, None, walkthrough, None)
     assert not any(f["row"] == "Children (mean)" for f in res["flags"])
@@ -111,7 +116,7 @@ def test_no_false_flags_on_ordinary_tables():
                  {"label": "Smoker, n (%)", "kind": "value", "values": [{"raw": "30 (20.0)", "value": 30.0, "decimals": 0}]}]}}
     res = table_checks(npct, None, {}, None)
     assert [f["row"] for f in res["flags"]] == ["Smoker, n (%)"]          # 30/180 is 16.7 %, not 20.0
-    assert "16.67" in res["flags"][0]["text"] and "the column header" in res["flags"][0]["text"]
+    assert "16.667" in res["flags"][0]["text"] and "the column header" in res["flags"][0]["text"]
 
     note = "Odds ratios reported. Robust standard errors in parentheses. * p<0.10, ** p<0.05, *** p<0.01."
     reg = {"label": "Table 3", "page": 2, "title": "Logit estimates (odds ratios)", "note": note, "table": {
@@ -141,3 +146,38 @@ def test_flags_point_at_their_own_cell_and_ranges_do_not_cascade():
         "column_stats": ["mean", "sd", "min", "max"], "rows": [_row("Age", "16.5", "1.0", "18", "15")]}}
     f = table_checks(summ, None, {}, None)["flags"]
     assert len(f) == 1 and "above the maximum" in f[0]["text"]
+
+
+def test_second_round_of_false_flags_stays_quiet():
+    """The re-check's correct tables: difference columns, unit-level shares, a person's own percentages, mean (SD)
+    cells, ratio headers, outcome means, two-level headers and weighted percentages raise no flags."""
+    diff = {"label": "Table 1", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+            "columns": ["Control (N = 40)", "Treated (N = 40)", "(2) − (1)"],
+            "rows": [_row("Female (%)", "45.0", "41.5", "-3.5")]}}
+    schools = {"label": "Table 2", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+               "columns": ["Urban", "Rural"],
+               "rows": [_row("Number of schools", "12", "7"), _row("Free-lunch students (%)", "43.7", "51.2")]}}
+    own = {"label": "Table 3", "page": 1, "note": "Values are mean (SD) or n (%).", "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["Patients (N = 45)"],
+        "rows": [_row("HbA1c (%)", "7.43"), {"label": "Ejection fraction (%)", "kind": "value",
+                                             "values": [{"raw": "55 (10)", "value": 55.0, "decimals": 0}]}]}}
+    weighted = {"label": "Table 4", "page": 1, "note": "Percentages are weighted to the population.", "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["All (N = 180)"],
+        "rows": [{"label": "Smoker, n (%)", "kind": "value", "values": [{"raw": "30 (20.0)", "value": 30.0, "decimals": 0}]}]}}
+    two = {"label": "Table 6", "page": 4, "table": {"classification": "descriptive", "layout": "columns",
+           "columns": ["Men (N = 5466) T2DM (N = 207)"],
+           "rows": [{"label": "Employed, n (%)", "kind": "value", "values": [{"raw": "195 (94.2)", "value": 195.0, "decimals": 0}]}]}}
+    for t in (diff, schools, own, weighted, two):
+        res = table_checks(t, None, {}, None)
+        assert res["n_flags"] == 0, (t["label"], res["flags"])
+    ratios = {"label": "Table 4", "page": 2, "title": "Logistic regression", "note": "* p<0.10, ** p<0.05, *** p<0.01.",
+              "table": {"classification": "regression", "layout": "columns", "columns": ["Model 1"],
+                        "header_lines": ["OR"], "rows": [_row("Treatment", "1.523**", se=["(0.287)"])]}}
+    assert table_checks(ratios, None, None, None)["flags"] == []
+    means = {"label": "Table 5", "page": 2, "title": "OLS", "note": "* p<0.10, ** p<0.05, *** p<0.01.",
+             "table": {"classification": "regression", "layout": "columns", "columns": ["(1)"],
+                       "rows": [_row("Mean (control group)", "45.2", se=["(12.1)"]), _row("Outcome mean", "3.1", se=["(0.2)"])]}}
+    assert table_checks(means, None, None, None)["flags"] == []
+    one_sided = {**means, "note": "One-sided tests. * p<0.10, ** p<0.05, *** p<0.01.",
+                 "table": {**means["table"], "rows": [_row("Treatment", "0.040***", se=["(0.020)"])]}}
+    assert table_checks(one_sided, None, None, None)["n_flags"] == 0

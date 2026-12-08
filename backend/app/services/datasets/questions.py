@@ -23,6 +23,8 @@ CAUSAL = re.compile(r"\b(effect|effects|impact|impacts|cause[sd]?|causing|lead(s
 PREDICT = re.compile(r"\b(predict|predicting|prediction|forecast|classif|estimate whether|which .* will|"
                      r"identify .* at risk|can we tell)\w*", re.I)
 TIME = re.compile(r"\b(over time|trend|trends|changed|change over|change (?:from|between) \d{4}|"
+                  r"(?:rise|rose|risen|fall|fell|grow|grew|increase[sd]?|decrease[sd]?|change[sd]?) (?:in|during|across) "
+                  r"(?:\d{4}(?:\s*(?:,|&|and)\s*)?){2,}|"
                   r"(rise|rose|risen|fall|fell|fallen|grow|grew|grown|decline[sd]?|improved?|worsened?) (between|from|since|over)|"
                   r"by year|per year|each year|"
                   r"over the years|month(ly)?|year-over-year|annual|grown|growth|declin)\w*", re.I)
@@ -339,7 +341,7 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
     cols = {c["name"]: c for c in _cols(profile)}
     mentioned = [c for _, c in map_columns(question, profile)]
     # "Is income, not age, associated with …": a column set off by commas after "not" is named to be left out.
-    for phrase in re.findall(r"(?:^|[,;(])\s*not\s+([^,;()?.]{1,40}?)\s*(?=[,;)?.]|$)", question.lower()):
+    for phrase in re.findall(r"(?:^|[,;(]|\bbut|\band)\s*not\s+([^,;()?.]{1,40}?)\s*(?=[,;)?.]|$)", question.lower()):
         toks = _tokens(phrase)
         mentioned = [c for c in mentioned if not any(_token_match(a, toks) >= 0 for a in _aliases(c))]
     llm, fallback = _llm_map(question, profile)
@@ -802,6 +804,11 @@ def filter_issue(f: dict, c: dict) -> tuple[str, str] | None:
         if rng and (hi < lo_d or lo > hi_d):
             return "warning", f"The filter on '{col}' ({lo:g}–{hi:g}) is outside the data ({rng}), so it would keep no rows."
         return None
+    if op in {">", ">=", "<", "<=", "between"} or (op in {"==", "!=", "in"} and numeric):
+        bad = [x for x in vals if x not in (None, "") and num(x) is None
+               and re.fullmatch(r"\s*[-+]?(nan|inf(inity)?|\d[\d.e+-]*)\s*", str(x), re.I)]
+        if bad:
+            return "error", f"The filter on '{col}' has a value that is not a finite number ({', '.join(map(str, bad))})."
     if op in {">", ">=", "<", "<="} and numeric and rng:
         v = num(vals[0])
         if v is not None and ((op == ">" and v >= hi_d) or (op == ">=" and v > hi_d)
@@ -831,8 +838,29 @@ def unapplied_suggestions(plan: dict) -> tuple[list[dict], list[dict]]:
     """Subsets read from the question that the plan does not apply: (pending: no filter on that column, neither added
     nor set aside; set aside: the person chose to use every row, or added the suggestion and then removed it). Any
     filter on the suggestion's column, added by hand or from the suggestion and edited since, counts as applying it."""
-    filtered = {f.get("column") for f in (plan.get("preprocessing") or {}).get("filters") or []}
-    sug = [f for f in plan.get("suggested_filters") or [] if f.get("column") not in filtered]
+    filters = [f for f in (plan.get("preprocessing") or {}).get("filters") or [] if isinstance(f, dict)]
+
+    def norm(x) -> str:
+        return " ".join(str(x).split()).lower()
+
+    def covers(s: dict) -> bool:
+        """A filter on the same column that keeps what the suggestion keeps (not, say, its opposite)."""
+        mine = [f for f in filters if f.get("column") == s.get("column")]
+        if not mine:
+            return False
+        if s.get("op") not in {"==", "in", "!="}:
+            return True  # a range or bound on that column: the person set the subset themselves
+        want = {norm(v) for v in (s["value"] if isinstance(s.get("value"), list) else [s.get("value")])}
+        for f in mine:
+            vals = {norm(v) for v in (f["value"] if isinstance(f.get("value"), list) else [f.get("value")])}
+            if s["op"] in {"==", "in"} and f.get("op") in {"==", "in"} and vals & want:
+                return True
+            if s["op"] == "!=" and ((f.get("op") == "!=" and vals & want) or (f.get("op") in {"==", "in"} and not vals & want)):
+                return True
+            if f.get("op") not in {"==", "in", "!="}:
+                return True
+        return False
+    sug = [f for f in plan.get("suggested_filters") or [] if not covers(f)]
     return ([f for f in sug if not f.get("dismissed") and not f.get("added")],
             [f for f in sug if f.get("dismissed") or f.get("added")])
 
@@ -1238,7 +1266,8 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
             else:
                 break
         before = words[i - 1] if i > 0 else ""
-        if len(listed) > 1 and before not in {"since", "after", "before", "until", "through", "from", "between"}:
+        if len(listed) > 1 and (before not in {"since", "after", "before", "until", "through", "from", "between"}
+                                or (before == "between" and len(listed) > 2)):
             spans.append({"lo": i, "hi": listed[-1] + 1, "column": tcol["name"] if tcol else None, "how": "years",
                           "strength": 2, "value": [int(words[x]) for x in listed], "op": "in"})
             used_years |= set(listed)
@@ -1479,6 +1508,10 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
                                "filter in the plan.")
         elif name in roles:
             res["role"] = roles[name]
+        elif part["lo"] > 0 and words[part["lo"] - 1] == "not":
+            # "income, not age": named to be left out, as asked
+            res["status"] = "excluded"
+            res["note"] = f"Named to be left out (“not {text}”), so the analysis does not use {name}."
         else:
             res["status"] = "unused"
             unused_named.append(name)

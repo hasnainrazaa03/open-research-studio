@@ -92,15 +92,16 @@ def process_paper(project_id: str) -> None:
     set_processing(project_id, "done", "complete", detail="Walkthrough and guide are ready")
 
 
-def _consistency(targets, doc, wt, profile) -> dict:
-    """Consistency flags for each detected table (see consistency.py), computed from the paper and the data profile."""
-    from .consistency import table_checks
+def _consistency(targets, doc, wt, profile, dismissed: dict) -> dict:
+    """Consistency flags for each detected table (see consistency.py), computed from the paper and the data profile,
+    with the ones the researcher marked as not applicable."""
+    from .consistency import apply_dismissals, table_checks
 
     out = {}
     for t in (targets.data.get("targets", []) if targets else []):
         res = table_checks(t, doc.data if doc else None, wt.data if wt else None, profile.data if profile else None)
         if res is not None:
-            out[t["id"]] = res
+            out[t["id"]] = apply_dismissals(res, t["id"], dismissed)
     return out
 
 
@@ -131,7 +132,7 @@ def paper_state(db: Session, project: Project) -> dict:
         "guide": {**guide.data, "version": guide.version, "created_at": guide.to_dict()["created_at"]} if guide else None,
         "targets": targets.data["targets"] if targets else [],
         "results": coverage(targets.data["targets"] if targets else [], [r for r in runs if r.kind == "reproduction"]),
-        "consistency": _consistency(targets, doc, wt, profile),
+        "consistency": _consistency(targets, doc, wt, profile, (project.state or {}).get("consistency_dismissed") or {}),
         "data_profile": {"overview": profile.data["overview"], "file_id": profile.data.get("file_id"),
                          "columns": [{k: c[k] for k in ("name", "kind", "pct_missing", "n_unique")}
                                      for c in profile.data["columns"]]} if profile else None,

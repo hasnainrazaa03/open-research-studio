@@ -179,6 +179,38 @@ def get_materials(project_id: str, db: Session = Depends(get_db)) -> dict:
     return {**m, "data_ref": file_ref(None) if not m["data"] else m["data"]}
 
 
+class DismissIn(BaseModel):
+    target_id: str = Field(max_length=200)
+    row_index: int = Field(ge=0, le=100000)
+    col_index: int = Field(ge=0, le=1000)
+    kind: str = Field(max_length=20)
+    dismissed: bool = True
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/{project_id}/consistency/dismiss")
+def dismiss_flag(project_id: str, body: DismissIn, db: Session = Depends(get_db)) -> dict:
+    """Mark a consistency flag as not applicable (or undo it); kept on the record and shown in the report."""
+    from ..models import iso, utcnow
+    from ..services.common import _state_lock
+    from ..db import session_scope
+    from ..models import Project
+
+    _paper(db, project_id)
+    key = f"{body.target_id}|{body.row_index}|{body.col_index}|{body.kind}"
+    with _state_lock, session_scope() as s:
+        p = s.get(Project, project_id)
+        st = dict(p.state or {})
+        d = dict(st.get("consistency_dismissed") or {})
+        if body.dismissed:
+            d[key] = {"reason": body.reason.strip(), "at": iso(utcnow())}
+        else:
+            d.pop(key, None)
+        st["consistency_dismissed"] = d
+        p.state = st
+    return {"ok": True}
+
+
 @router.get("/{project_id}/reproducibility")
 def get_reproducibility(project_id: str, db: Session = Depends(get_db)) -> dict:
     """The record behind the reproducibility exports (ACRe / SSRP fields, the Data Editors' list of tables and
