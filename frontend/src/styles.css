@@ -894,3 +894,7 @@ main:focus { outline: none; }
 .cov-item.warn { background: var(--warn-bg); border-color: #f3dfb6; }
 .cov-phrase { font-weight: 600; overflow-wrap: anywhere; }
 .cov-note { flex-basis: 100%; overflow-wrap: anywhere; }
+
+/* Sample-flow ledger: the step where the counts first differ. */
+.table tr.flow-first td { background: var(--bad-bg); }
+.table tr.flow-first .subtle, .callout .tiny.subtle { color: #4a5163; }  /* readable on the tinted background */

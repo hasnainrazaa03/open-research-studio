@@ -157,6 +157,12 @@ def paper_report(db: Session, project: Project) -> dict:
                       "value": f"{st['n_runs']}" + (f", of which {st['n_variants']} sensitivity variants" if st["n_variants"] else "")
                       + ("; another run is in progress" if st["in_progress"] else "")})
         facts.append({"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"})
+        flow = cmp.get("sample_flow")
+        if flow and flow.get("n_stated"):
+            e = flow.get("explanation")
+            facts.append({"label": "Sample flow", "value": (
+                f"first differs at “{e['step']}” ({e['difference']:+,} rows against the paper's stated count)"
+                if e else f"row counts match all {flow['n_stated']} counts the paper states")})
         blocks.append({"type": "facts", "items": facts})
         if cmp.get("summary"):
             blocks.append({"type": "paragraph", "text": cmp["summary"]})

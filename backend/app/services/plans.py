@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Plan, Project, Run, StoredFile, utcnow
 from ..storage import read_text
-from .common import current_profile, file_ref, latest_file, profile_for_file
+from .common import current_profile, file_ref, latest_artifact, latest_file, profile_for_file
 from .datasets import codegen as ds_codegen
 from .datasets.interpret import interpret
 from .datasets.overrides import column_overrides, effective_profile
@@ -388,6 +388,11 @@ def _post_reproduction(db: Session, run: Run) -> None:
         cmp["n_matched"] = cmp["n_checked"] = 0
     if run.status == "not_executed":
         cmp["summary"] = "Nothing was executed, so the result could not be checked. " + (run.error or {}).get("hint", "")
+    if run.code_origin != "uploaded":
+        from .papers.sample_flow import sample_flow
+
+        doc = latest_artifact(db, run.project_id, "paper_document")
+        cmp["sample_flow"] = sample_flow(run.plan_snapshot or {}, run.outputs, doc.data if doc else None)
     run.comparison = cmp
 
 

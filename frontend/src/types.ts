@@ -194,6 +194,8 @@ export interface Run extends RunLite {
   comparison: {
     verdict?: Verdict;
     summary?: string;
+    /** Reproductions: the paper's stated sample sizes beside this run's row counts (services/papers/sample_flow.py). */
+    sample_flow?: SampleFlow | null;
     rows?: ComparisonRow[];
     n_checked?: number;
     n_matched?: number;
@@ -208,6 +210,20 @@ export interface Run extends RunLite {
   citations: Source[];
   limitations: string[];
   project: Project | null;
+}
+
+export interface SampleFlowRow {
+  step: string; rows: number | null; stated: number | null; source: { quote: string; page: number | null } | null;
+  status: "match" | "mismatch" | "none"; difference: number | null; kind: string;
+  decision: { text: string; evidence?: string; quote?: string | null; choice?: string } | null;
+}
+export interface SampleFlow {
+  rows: SampleFlowRow[];
+  first_divergence: number | null;
+  explanation: { step: string; difference: number; after: string | null; direction: string;
+    acting: { text: string; evidence?: string; quote?: string | null; step: string | null; removed: number | null; choice?: string; options?: string[] }[] } | null;
+  unplaced: { n: number; stage: string; quote: string; page: number | null }[];
+  n_stated: number;
 }
 
 export interface PlanRec {
