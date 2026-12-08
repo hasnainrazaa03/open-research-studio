@@ -411,7 +411,16 @@ def _post_analysis(db: Session, run: Run) -> None:
 
 
 def _post_reproduction(db: Session, run: Run) -> None:
-    cmp = reproduction.compare(run.plan_snapshot, run.outputs, run.status)
+    from .papers.verdicts import significance_legend
+
+    snap = run.plan_snapshot or {}
+    doc = latest_artifact(db, run.project_id, "paper_document")
+    targets = latest_artifact(db, run.project_id, "paper_targets")
+    tid = (snap.get("target") or {}).get("id")
+    target = next((t for t in (targets.data.get("targets", []) if targets else []) if t.get("id") == tid), {})
+    legend = significance_legend(doc.data if doc else None, (target.get("table") or {}).get("notes"),
+                                 (snap.get("target") or {}).get("page"))
+    cmp = reproduction.compare(snap, run.outputs, run.status, legend)
     if run.code_origin == "uploaded" and run.status == "succeeded":
         cmp["summary"] = ("The authors' code ran, but its printed output is not parsed automatically. Compare the "
                           "log output with the paper's values; no automatic match was recorded.")
@@ -425,8 +434,9 @@ def _post_reproduction(db: Session, run: Run) -> None:
     if run.code_origin != "uploaded":
         from .papers.sample_flow import sample_flow
 
-        doc = latest_artifact(db, run.project_id, "paper_document")
-        cmp["sample_flow"] = sample_flow(run.plan_snapshot or {}, run.outputs, doc.data if doc else None)
+        cmp["sample_flow"] = sample_flow(snap, run.outputs, doc.data if doc else None)
+    else:
+        cmp["conclusion"] = None
     run.comparison = cmp
 
 

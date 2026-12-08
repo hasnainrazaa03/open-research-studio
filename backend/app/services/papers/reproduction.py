@@ -946,7 +946,12 @@ def provenance_sentence(cmp: dict) -> str:
     return "; ".join(parts) + "."
 
 
-def compare(plan: dict, outputs: dict, run_status: str) -> dict:
+def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = None) -> dict:
+    """Each reported value against the run's (numeric verdict), and for coefficients whether the conclusion is the
+    same (sign, significance band from the table's ``legend``, relative size; see verdicts.py)."""
+    from .verdicts import CONVENTIONAL, conclusion_summary, value_checks
+
+    legend = legend or {"levels": CONVENTIONAL, "source": None, "assumed": True}
     values = (outputs or {}).get("values", {}) or {}
     rows = []
     for c in plan.get("comparisons", []):
@@ -969,6 +974,10 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
             limit = tol.get("value", 0) if tol.get("type") == "abs" else abs(reported) * tol.get("value", 0)
             row["difference"] = diff
             row["status"] = "match" if abs(diff) <= limit + 1e-12 else "mismatch"
+        if run_status == "succeeded":
+            checks = value_checks(row, values, legend)
+            if checks:
+                row["checks"] = checks
         rows.append(row)
     checked = [r for r in rows if r["status"] in {"match", "mismatch"}]
     matched = [r for r in checked if r["status"] == "match"]
@@ -1013,7 +1022,9 @@ def compare(plan: dict, outputs: dict, run_status: str) -> dict:
     n_entered = sum(1 for c in comps if comparison_origin(c) == "entered")
     out = {"verdict": verdict, "summary": summary, "rows": rows, "n_checked": len(checked),
            "n_matched": len(matched), "n_verified": n_verified, "n_entered": n_entered, "n_reported": len(rows),
-           "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", "")}
+           "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", ""),
+           "conclusion": conclusion_summary(rows) if run_status == "succeeded" else None,
+           "legend": {k: legend[k] for k in ("levels", "source", "assumed")}}
     out["provenance"] = provenance_sentence(out)
     return out
 

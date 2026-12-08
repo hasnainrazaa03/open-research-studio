@@ -162,6 +162,10 @@ export interface ComparisonRow {
   verified?: boolean;
   /** "entered": added or changed by the reviewer; "pdf": read from the PDF text automatically. */
   origin?: "entered" | "pdf";
+  /** Coefficients: does the reproduction reach the same conclusion? (services/papers/verdicts.py) */
+  checks?: { sign: "same" | "opposite" | "n/a"; band: "same" | "different" | "n/a"; p: number | null;
+    computed_stars: number | null; reported_stars: number | null; ratio: number | null; relative_difference: number | null;
+    conclusion: "same" | "different" | "unclear"; reasons: string[] };
 }
 
 export interface Run extends RunLite {
@@ -196,6 +200,11 @@ export interface Run extends RunLite {
     summary?: string;
     /** Reproductions: the paper's stated sample sizes beside this run's row counts (services/papers/sample_flow.py). */
     sample_flow?: SampleFlow | null;
+    /** The second verdict: the same conclusion as the paper (sign and significance band), over the coefficients. */
+    conclusion?: { verdict: "same" | "different" | "unclear"; text: string; n: number; same: number; same_sign: number; same_band: number } | null;
+    legend?: { levels: { stars: number; p: number }[]; source: string | null; assumed: boolean };
+    /** Across the variants of the open decisions, per compared coefficient. */
+    robustness?: { n_runs: number; rows: Record<string, { label: string; n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null }> } | null;
     rows?: ComparisonRow[];
     n_checked?: number;
     n_matched?: number;

@@ -157,6 +157,11 @@ def paper_report(db: Session, project: Project) -> dict:
                       "value": f"{st['n_runs']}" + (f", of which {st['n_variants']} sensitivity variants" if st["n_variants"] else "")
                       + ("; another run is in progress" if st["in_progress"] else "")})
         facts.append({"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"})
+        concl = cmp.get("conclusion")
+        if concl:
+            facts.append({"label": "Conclusion", "value": concl["text"]
+                          + (" (significance judged with the conventional * p<0.10, ** p<0.05, *** p<0.01: the paper's "
+                             "legend was not found)" if (cmp.get("legend") or {}).get("assumed") else "")})
         from .papers.sample_flow import ledger_for
 
         flow = ledger_for(db, run)

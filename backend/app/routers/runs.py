@@ -195,6 +195,11 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
         from ..services.papers.sample_flow import ledger_for
 
         out["comparison"] = {**(r.comparison or {}), "sample_flow": ledger_for(db, r)}
+    if r.kind == "reproduction" and r.status == "succeeded" and r.code_origin != "uploaded":
+        # How the conclusion holds across the variants of the open decisions (computed now: variants run later).
+        from ..services.papers.verdicts import robustness
+
+        out["comparison"] = {**out["comparison"], "robustness": robustness(db, r)}
     return out
 
 

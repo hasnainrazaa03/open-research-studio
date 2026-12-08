@@ -119,6 +119,35 @@ function SampleFlowPanel({ flow }: { flow: SampleFlow }) {
   );
 }
 
+const stars = (n: number | null) => (n == null ? "?" : n ? "*".repeat(n) : "none");
+
+function legendText(l?: { levels: { stars: number; p: number }[]; source: string | null; assumed: boolean }) {
+  if (!l) return "";
+  const levels = l.levels.filter((x) => x.stars >= 1).map((x) => `${"*".repeat(x.stars)} p<${x.p}`).join(", ");
+  return l.assumed ? `Significance bands use the conventional ${levels}: the paper prints stars, but no legend was found in it.`
+    : `Significance bands use the table's legend (${levels}).`;
+}
+
+function robustText(r: NonNullable<Run["comparison"]["robustness"]>) {
+  const rows = Object.values(r.rows);
+  if (!rows.length) return "";
+  const held = rows.filter((x) => x.same_conclusion === x.n).length;
+  return `Across ${r.n_runs} runs with different choices for the open decisions, the conclusion holds in every run for ${held} of ${rows.length} coefficient${rows.length === 1 ? "" : "s"}.`;
+}
+
+/** The second verdict for one coefficient: sign, significance band, relative size, and how often it holds across
+ *  the variants of the open decisions. */
+function ConclusionCell({ ck, rob }: { ck: NonNullable<import("../types").ComparisonRow["checks"]>; rob?: { n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null } }) {
+  return (
+    <div className="stack tight" style={{ gap: 2 }}>
+      <span className={`badge ${ck.conclusion === "same" ? "ok" : ck.conclusion === "different" ? "bad" : ""}`}>{ck.conclusion === "same" ? "Same" : ck.conclusion === "different" ? "Different" : "Unclear"}</span>
+      <span className="tiny">sign {ck.sign === "same" ? "same" : ck.sign === "opposite" ? <strong style={{ color: "var(--bad)" }}>reversed</strong> : "n/a"} · stars {stars(ck.computed_stars)} vs {stars(ck.reported_stars)}{ck.p != null ? ` (p = ${ck.p < 0.001 ? ck.p.toExponential(1) : ck.p.toFixed(3)})` : ""}</span>
+      {ck.ratio != null && <span className="tiny subtle">{(ck.ratio).toFixed(2)}× the paper's estimate</span>}
+      {rob && rob.n > 1 && <span className="tiny subtle">holds in {rob.same_conclusion} of {rob.n} variants{rob.min != null && rob.max != null ? `; estimates ${fmtNum(rob.min, 3)} to ${fmtNum(rob.max, 3)}` : ""}</span>}
+    </div>
+  );
+}
+
 function ComparisonPanel({ run }: { run: Run }) {
   const c = run.comparison;
   if (!c?.verdict) return null;
@@ -133,11 +162,19 @@ function ComparisonPanel({ run }: { run: Run }) {
         </div>
         {c.n_checked !== undefined && c.n_checked > 0 && <div className="num" style={{ fontSize: 22, fontWeight: 650 }}>{c.n_matched}/{c.n_checked}</div>}
       </div>
+      {c.conclusion && (
+        <div className={`callout ${c.conclusion.verdict === "same" ? "ok" : c.conclusion.verdict === "different" ? "bad" : "neutral"}`} role="note">
+          <Icon name={c.conclusion.verdict === "same" ? "check" : "alert"} className="ic" />
+          <div className="grow"><strong>Second verdict: {c.conclusion.verdict === "same" ? "same conclusion" : c.conclusion.verdict === "different" ? "a different conclusion" : "conclusion unclear"}</strong>
+            <div className="small">{c.conclusion.text} {legendText(c.legend)}</div>
+            {c.robustness && <div className="small muted" style={{ marginTop: 4 }}>{robustText(c.robustness)}</div>}</div>
+        </div>
+      )}
       {c.scope && <Callout tone="neutral" icon="target">{c.scope}</Callout>}
       {!!c.rows?.length && (
         <div className="table-wrap">
           <table className="table cmp-table">
-            <thead><tr><th>Reported result</th><th className="num">Paper</th><th className="num">Reproduced</th><th className="num">Difference</th><th>Tolerance</th><th>Status</th></tr></thead>
+            <thead><tr><th>Reported result</th><th className="num">Paper</th><th className="num">Reproduced</th><th className="num">Difference</th><th>Tolerance</th><th>Status</th>{c.rows.some((r) => r.checks) && <th>Conclusion</th>}</tr></thead>
             <tbody>
               {c.rows.map((r) => (
                 <tr key={r.id}>
@@ -152,6 +189,7 @@ function ComparisonPanel({ run }: { run: Run }) {
                     {r.status === "not_checked" && <span className="badge" title={r.reason}>Not checked</span>}
                     {r.status === "not_checked" && r.reason && <div className="tiny subtle">{r.reason}</div>}
                   </td>
+                  {c.rows!.some((x) => x.checks) && <td className="small">{r.checks ? <ConclusionCell ck={r.checks} rob={c.robustness?.rows?.[r.key]} /> : <span className="subtle">—</span>}</td>}
                 </tr>
               ))}
             </tbody>
