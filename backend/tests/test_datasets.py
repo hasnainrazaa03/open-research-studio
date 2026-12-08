@@ -232,3 +232,51 @@ def test_column_names_with_punctuation_and_accents_are_matched():
     out, _ = assess("Is age associated with score?", prof, {"file_id": "o", "name": "odd.csv", "sha256": "x"})
     used = set(sum((v if isinstance(v, list) else [v] for v in out["plan"]["variables"].values()), []))
     assert {"Score (%)", "Âge"} <= used
+
+
+def _parts(a):
+    return [(p["text"], p["column"], p["status"], p["role"]) for p in a["coverage"]["parts"]]
+
+
+def test_every_part_of_a_compound_question_is_accounted_for(profile):
+    out, _ = assess("Do districts with more low-income students have lower math proficiency, and does that differ "
+                    "by region?", profile, DATA)
+    a = out["assessment"]
+    assert _parts(a) == [("low-income students", "pct_low_income", "unused", None),
+                         ("math proficiency", "math_proficiency_pct", "used", "outcome"),
+                         ("region", "region", "used", "group")]
+    unused = a["coverage"]["parts"][0]
+    assert "does not include it" in unused["note"]  # and why
+    # "districts" describes the rows (district_id), "students" only shares a word with student_teacher_ratio:
+    # neither is presented as something the question asked about.
+    assert not any(p["column"] in {"district_id", "student_teacher_ratio"} for p in a["coverage"]["parts"])
+
+
+def test_a_grouping_with_no_column_is_said_not_dropped(profile):
+    out, _ = assess("Do districts with more low-income students have lower graduation rates, and does it differ by "
+                    "state?", profile, DATA)
+    a = out["assessment"]
+    state = next(p for p in a["coverage"]["parts"] if p["text"] == "state")
+    assert state["status"] == "no_column" and state["role"] == "group" and "no column matches" in state["note"]
+    assert a["answerable"] == "partial" and a["coverage"]["missing_groups"] == ["state"]
+    assert any("by “state”" in r["text"] for r in a["reasons"])
+    assert ("low-income students", "pct_low_income", "used", "explanatory variable") in _parts(a)
+
+
+def test_one_named_value_becomes_a_filter_and_several_a_comparison_of_just_those(profile):
+    out, _ = assess("Is per-pupil spending associated with graduation rates in the South?", profile, DATA)
+    south = out["assessment"]["coverage"]["parts"][-1]
+    assert (south["text"], south["status"], south["role"]) == ("South", "value", "filter")
+    assert out["plan"]["preprocessing"]["filters"] == [{"column": "region", "op": "==", "value": "South"}]
+    assert validate(out["plan"], profile) == ([], [])
+    out, _ = assess("Compare graduation rates in the South and the West", profile, DATA)
+    assert out["assessment"]["variables"] == {"outcome": "grad_rate", "group": "region"}
+    assert out["plan"]["preprocessing"]["filters"] == [{"column": "region", "op": "in", "value": ["South", "West"]}]
+    assert all(p["role"] == "group" for p in out["assessment"]["coverage"]["parts"] if p["status"] == "value")
+
+
+def test_columns_used_without_being_named_are_listed(profile):
+    out, _ = assess("What predicts chronic absence?", profile, DATA)
+    c = out["assessment"]["coverage"]
+    assert _parts(out["assessment"]) == [("chronic absence", "chronic_absence_pct", "used", "predicted")]
+    assert c["also_used"] and all(u["role"] == "predictor" for u in c["also_used"])

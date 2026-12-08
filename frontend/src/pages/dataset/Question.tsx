@@ -3,7 +3,7 @@ import { api } from "../../api";
 import { Icon } from "../../components/Icon";
 import { Callout, ErrorBox, Spinner, timeAgo } from "../../components/ui";
 import { useAsyncAction } from "../../hooks";
-import type { Assessment, DatasetState, PlanRec } from "../../types";
+import type { Assessment, CoveragePart, DatasetState, PlanRec } from "../../types";
 
 const ANSWERABLE = {
   yes: { label: "The data can address this", cls: "ok", icon: "check" },
@@ -17,16 +17,53 @@ const RESULT_TYPE: Record<string, string> = {
   exploratory: "Exploratory — patterns to investigate further",
 };
 
+const PART_STATUS: Record<CoveragePart["status"], { label: (p: CoveragePart) => string; cls: string; icon: string }> = {
+  used: { label: (p) => p.role ?? "used", cls: "ok", icon: "check" },
+  value: { label: (p) => (p.role === "filter" ? "filter" : p.role === "group" ? "group" : "a value"), cls: "info", icon: "info" },
+  unused: { label: () => "not used", cls: "warn", icon: "alert" },
+  no_column: { label: () => "no matching column", cls: "warn", icon: "alert" },
+};
+
+/** Every part of the question, with the column and role it became or why it is not in the analysis, so nothing a
+ *  question asks is dropped silently. */
+function CoverageStrip({ c }: { c: NonNullable<Assessment["coverage"]> }) {
+  if (!c.parts.length && !c.also_used.length) return null;
+  return (
+    <div className="stack tight">
+      <div className="label" id="coverage-label">What the question asks, and what the analysis does with it</div>
+      <ul className="cov-list" aria-labelledby="coverage-label">
+        {c.parts.map((p, i) => {
+          const st = PART_STATUS[p.status];
+          return (
+            <li key={`${p.start}-${i}`} className={`cov-item ${st.cls}`}>
+              <span className="cov-phrase">“{p.text}”</span>
+              <span aria-hidden="true" className="subtle">→</span>
+              {p.column ? <span className="mono small">{p.column}</span> : <span className="small muted">nothing in the data</span>}
+              <span className={`badge ${st.cls}`}><Icon name={st.icon} size={11} stroke={2.4} />{st.label(p)}</span>
+              {p.note && <span className="cov-note small muted">{p.note}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {c.also_used.length > 0 && (
+        <div className="small muted">Also in the analysis, though the question does not name {c.also_used.length === 1 ? "it" : "them"}:{" "}
+          {c.also_used.map((u, i) => <span key={u.column}>{i ? ", " : ""}<span className="mono">{u.column}</span> ({u.role})</span>)}.</div>
+      )}
+    </div>
+  );
+}
+
 export function AssessmentCard({ a, onPlan }: { a: Assessment; onPlan?: () => void }) {
   const ans = ANSWERABLE[a.answerable];
   const vars = Object.entries(a.variables ?? {}).filter(([, v]) => v && (!Array.isArray(v) || v.length));
   return (
     <div className="card">
-      <div className="card-head">
-        <div className="grow"><div className="kicker">Assessment</div><h3 style={{ marginTop: 2 }} id="assessment-title" tabIndex={-1}>“{a.question}”</h3></div>
+      <div className="card-head" style={{ flexWrap: "wrap", rowGap: 8 }}>
+        <div className="grow" style={{ minWidth: 220 }}><div className="kicker">Assessment</div><h3 style={{ marginTop: 2 }} id="assessment-title" tabIndex={-1}>“{a.question}”</h3></div>
         <span className={`badge ${ans.cls}`}><Icon name={ans.icon} size={12} stroke={2.6} />{ans.label}</span>
       </div>
       <div className="card-body stack">
+        {a.coverage && <CoverageStrip c={a.coverage} />}
         {a.causal_language && (
           <Callout tone="warn" title="This question asks about cause and effect">
             The data are observational, so an analysis can show whether variables are associated — not that one causes the other.

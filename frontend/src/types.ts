@@ -435,6 +435,17 @@ export interface Profile {
   sandbox?: SandboxInfo;
 }
 
+/** One part of a question and what the analysis does with it (services/datasets/questions.py: question_coverage). */
+export interface CoveragePart {
+  text: string;
+  start: number;
+  end: number;
+  column: string | null;
+  role: string | null;
+  status: "used" | "unused" | "value" | "no_column";
+  note: string;
+}
+
 export interface Assessment {
   id: string;
   question: string;
@@ -457,6 +468,8 @@ export interface Assessment {
   mapping_source: string;
   /** Why the language model was not used (configured, but failed or over a limit). */
   fallback_reason?: string | null;
+  /** Every part of the question with the column and role it became (absent on assessments made before 5.1). */
+  coverage?: { parts: CoveragePart[]; also_used: { column: string; role: string }[]; missing_groups: string[] };
   plan_id?: string;
   provider?: { name?: string; model?: string };
   created_at?: string;

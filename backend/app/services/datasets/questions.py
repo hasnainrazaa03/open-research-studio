@@ -446,6 +446,18 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         if not reasons:
             reasons.append({"level": "info", "text": "The required columns exist and have enough non-missing values."})
 
+    unusable = {c["name"]: f"{c['name']} has {c['n_unique']:,} different values, too many to use as a predictor or "
+                           "to compare as groups (at most 25)." for c in too_many}
+    coverage = question_coverage(question, profile, method, variables, mentioned, unusable)
+    if method and coverage["missing_groups"]:
+        # "…, and does it differ by region?" with no region column: that part cannot be answered, so it is said.
+        verdict = "partial" if verdict == "yes" else verdict
+        miss = coverage["missing_groups"]
+        reasons.append({"level": "warning", "text": f"The question also asks for the result by {', '.join(f'“{m}”' for m in miss)}, "
+                                                    "but no column matches "
+                                                    f"{'it' if len(miss) == 1 else 'them'}, so the analysis does not "
+                                                    "break the result down that way."})
+
     result_type = METHODS[method]["result_type"] if method else None
     reframed = None
     if causal and method:
@@ -496,6 +508,7 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         "limitations": (METHODS[method]["limitations"] if method else []),
         "mapping_source": "language model + rules" if used_model else "keyword rules",
         "fallback_reason": fallback,
+        "coverage": coverage,
     }
     plan = draft_plan(assessment, profile, data_file) if method else None
     return {"assessment": assessment, "plan": plan}, stamp
@@ -563,7 +576,7 @@ def draft_plan(assessment: dict, profile: dict, data_file: dict) -> dict:
         "sentinels": sentinels,
         "normalize_categories": normalize,
         "missing": "drop_rows",
-        "filters": [],
+        "filters": list((assessment.get("coverage") or {}).get("filters") or []),
     }
     return {
         "question": assessment["question"],
@@ -715,3 +728,209 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
     if plan.get("causal_language") and plan.get("result_type") != "predictive":
         warnings.append("Results will be reported as associations, not causal effects.")
     return errors, warnings
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Question coverage: every part of the question, with the column and role it became, or why it did not
+# --------------------------------------------------------------------------------------------------------------------
+
+# Words that carry no concept of their own: question words, connectives, comparison and method words. What is left
+# are the parts of the question that name something, each of which must end up in the analysis or be explained.
+FUNCTION_WORDS = set("""
+a an the of in on at to for from with without by across between among per each every and or but nor than then
+do does did doing done is are was were be been being has have had having can could would will should shall may might
+must how what which who whom whose when where why whether if there their they them it its this that these those
+i we you our my your me us he she his her any some all both either neither not no more less fewer most least
+higher lower greater smaller larger bigger better worse much many few over under into onto as about after before
+during since until vs versus compared compare comparing comparison differ differs differed different difference
+differences change changes changed changing trend trends trending time times associated association associate
+related relate relates relationship relationships correlated correlate correlation correlations link links linked
+affect affects affected effect effects impact impacts impacted predict predicts predicted predicting prediction
+explain explains explained influence influences increase increases increased decrease decreases decreased improve
+improves improved reduce reduces reduced raise raises raised lead leads led cause causes caused causing drive drives
+average averages typical mean means median distribution distributions describe summary summarize summarise
+overall general generally likely tend tends typically usually often whereas while also too still just only even
+same other another rather really very well number numbers count counts level levels amount share proportion
+value values high low big small large tend relative relatively
+""".split())
+# Nouns that describe the data or its rows rather than a variable.
+DATA_WORDS = {"data", "dataset", "datasets", "row", "rows", "record", "records", "observation", "observations",
+              "case", "cases", "people", "person", "individuals", "unit", "units", "column", "columns", "variable",
+              "variables", "sample", "file", "table", "group", "groups", "category", "categories", "type", "types"}
+GROUP_CUES = {"by", "across", "per", "among", "between", "each", "every"}
+ROLE_LABELS = {
+    "regression": {"outcome": "outcome", "predictors": "explanatory variable"},
+    "correlation": {"variables": "variable"},
+    "group_comparison": {"outcome": "outcome", "group": "group"},
+    "time_trend": {"value": "outcome", "time": "time", "group": "group"},
+    "prediction": {"target": "predicted", "features": "predictor"},
+    "clustering": {"features": "feature"},
+    "descriptive": {"variables": "summarised", "group": "group"},
+}
+
+
+def _fold(word: str) -> str:
+    w = unicodedata.normalize("NFKD", word)
+    return "".join(ch for ch in w if not unicodedata.combining(ch)).lower()
+
+
+def _roles(method: str | None, variables: dict) -> dict[str, str]:
+    """Column → its role in the proposed analysis, in plain words."""
+    out: dict[str, str] = {}
+    for key, label in ROLE_LABELS.get(method or "", {}).items():
+        v = variables.get(key)
+        for name in (v if isinstance(v, list) else [v] if v else []):
+            out.setdefault(name, label)
+    return out
+
+
+def _unit_words(profile: dict) -> set[str]:
+    """Words naming what a row is (district_id → district, districts), which are not variables to analyse."""
+    words = set()
+    for c in _cols(profile):
+        if c["kind"] == "identifier" or "id" in _tokens(c["name"]):
+            for w in _tokens(c["name"]):
+                if w not in {"id", "code", "number", "no"} and len(w) >= 3:
+                    words |= {w, w + "s", w[:-1] if w.endswith("s") else w}
+    return words
+
+
+def question_coverage(question: str, profile: dict, method: str | None, variables: dict,
+                      mentioned: list[dict], unusable: dict[str, str] | None = None) -> dict:
+    """Split the question into the parts that name something, and say for each which column it became and in which
+    role, or why it is not in the analysis. Parts that match no column are listed too, so a compound question
+    ("…, and does it differ by region?") can never lose a part silently.
+
+    Returns {"parts": [...], "also_used": [...], "missing_groups": [...]}, where each part is
+    {"text", "start", "end", "column", "role", "status", "note"} and status is used | unused | value | no_column."""
+    unusable = unusable or {}
+    toks = [(m.start(), m.end(), _fold(m.group()).replace("%", "percent"))
+            for m in re.finditer(r"[^\W_]+|%", question)]
+    words = [t[2] for t in toks]
+    cols = {c["name"]: c for c in _cols(profile)}
+    roles = _roles(method, variables)
+    distinct = _distinctive_words(profile)
+    units = _unit_words(profile)
+
+    # 1. Where each matched column is named: the earliest alias (or its distinctive word, or one of its values).
+    # Only columns the analysis uses or the question names outright get a part of their own: a column that merely
+    # shares a word ("students" in student_teacher_ratio) is not something the question asked about, and an
+    # identifier ("districts" for district_id) describes the rows.
+    strong = strong_mentions(question, profile)
+    spans: list[tuple[int, int, str, bool]] = []  # (first token, last token + 1, column, by a value)
+    values: dict[int, str] = {}  # first token of a value span -> the value as it appears in the data
+    for c in mentioned:
+        if c["name"] not in roles and (c["kind"] == "identifier" or c["name"] not in strong):
+            if not any(_token_match(" ".join(_tokens(str(tv["value"]))), words) >= 0
+                       for tv in (c.get("categories") or {}).get("top_values", [])[:12] if _tokens(str(tv["value"]))):
+                continue
+        best = None
+        for a in _aliases(c) + distinct.get(c["name"], []):
+            i = _token_match(a, words)
+            if i >= 0 and (best is None or i < best[0] or (i == best[0] and len(a.split()) > best[1] - best[0])):
+                best = (i, i + len(a.split()))
+        if best is not None:
+            spans.append((best[0], best[1], c["name"], False))
+        for tv in (c.get("categories") or {}).get("top_values", [])[:25]:  # every value the question names
+            vt = _tokens(str(tv["value"]))
+            if vt and len(" ".join(vt)) >= 3:
+                i = _token_match(" ".join(vt), words)
+                if i >= 0 and i not in values:
+                    spans.append((i, i + len(vt), c["name"], True))
+                    values[i] = str(tv["value"])
+    spans.sort()
+    taken: set[int] = set()
+    kept = []
+    for s in spans:  # two columns claiming the same words: the earlier (longer) match keeps them
+        if not any(i in taken for i in range(s[0], s[1])):
+            kept.append(s)
+            taken |= set(range(s[0], s[1]))
+
+    # 2. Chunks: runs of words that are not function words, broken at punctuation.
+    def gap_has_break(a: int, b: int) -> bool:
+        return bool(re.search(r"[,;:?!.()]", question[toks[a][1]:toks[b][0]])) if a >= 0 and b < len(toks) else True
+
+    chunks: list[list[int]] = []
+    for i, w in enumerate(words):
+        content = w not in FUNCTION_WORDS or i in taken
+        if content and chunks and chunks[-1][-1] == i - 1 and not gap_has_break(i - 1, i):
+            chunks[-1].append(i)
+        elif content:
+            chunks.append([i])
+
+    parts = []
+    for chunk in chunks:
+        inside = [s for s in kept if s[0] in chunk or (s[1] - 1) in chunk]
+        if inside:
+            # Words next to a column's name belong to it ("low-income students" is pct_low_income).
+            for n, s in enumerate(inside):
+                lo = chunk[0] if n == 0 else s[0]
+                hi = chunk[-1] + 1 if n == len(inside) - 1 else inside[n + 1][0]
+                parts.append((lo, hi, s[2], s[3]))
+            continue
+        rest = [i for i in chunk if words[i] not in DATA_WORDS and words[i] not in units and not words[i].isdigit()
+                and words[i] not in GENERIC_WORDS]
+        if rest:
+            parts.append((chunk[0], chunk[-1] + 1, None, False))
+
+    out_parts, missing_groups, filters = [], [], []
+    value_parts: dict[str, list[int]] = {}
+    for lo, hi, name, by_value in parts:
+        if by_value:
+            value_parts.setdefault(name, []).append(next((k for k in values if lo <= k < hi), lo))
+    for name, starts in value_parts.items():
+        # "Compare … in the South and the West" by region: compare just the groups the question names.
+        if roles.get(name) == "group" and len(starts) >= 2 and all(k in values for k in starts):
+            filters.append({"column": name, "op": "in", "value": [values[k] for k in starts]})
+    for lo, hi, name, by_value in parts:
+        text = question[toks[lo][0]:toks[hi - 1][1]]
+        part = {"text": text, "start": toks[lo][0], "end": toks[hi - 1][1], "column": name, "role": None,
+                "status": "used", "note": ""}
+        cue = words[lo - 1] if lo > 0 else ""
+        if name is None:
+            part["status"] = "no_column"
+            if cue in GROUP_CUES:
+                part["role"] = "group"
+                missing_groups.append(text)
+                part["note"] = (f"Asked as a grouping (“{cue} {text}”), but no column matches “{text}”. Check the "
+                                "column names in the profile; if the data has it under another name, name that column.")
+            else:
+                part["note"] = (f"No column matches “{text}”. If it is a variable in the data under another name, "
+                                "name that column; if it only describes the rows, it can be ignored.")
+        elif by_value:
+            part["status"], part["role"] = "value", "value"
+            j = lo - 1
+            while j >= 0 and words[j] in {"the", "a", "an"}:
+                j -= 1
+            start = next((k for k in values if lo <= k < hi), None)
+            if (j >= 0 and words[j] in {"in", "among", "for", "within", "from"} and name not in roles
+                    and len(value_parts.get(name, [])) == 1 and start is not None):
+                # "graduation rates in the South": the question is about those rows, so the plan starts filtered.
+                filters.append({"column": name, "op": "==", "value": values[start]})
+                part["role"] = "filter"
+                part["note"] = (f"The plan keeps only the rows where {name} is {values[start]} (from “{words[j]} "
+                                f"{text}”). Remove the filter in the plan to use every row.")
+            elif any(f["column"] == name and f["op"] == "in" for f in filters):
+                shown = next(f["value"] for f in filters if f["column"] == name and f["op"] == "in")
+                part["role"] = "group"
+                part["note"] = (f"The plan compares only {' and '.join(shown)} (the values of {name} the question names). "
+                                f"Remove the filter in the plan to compare every {name}.")
+            elif name in roles:
+                part["note"] = f"A value of {name}, which the analysis uses as its {roles[name]}."
+            else:
+                part["note"] = (f"A value of {name}. The analysis uses every row; to look at these rows only, add a "
+                                "filter in the plan.")
+        elif name in roles:
+            part["role"] = roles[name]
+        else:
+            part["status"] = "unused"
+            c = cols.get(name) or {}
+            part["note"] = unusable.get(name) or (
+                f"{name} looks like an identifier, so it is not analysed as a variable." if c.get("kind") == "identifier"
+                else f"The proposed {METHODS[method]['label'].lower()} does not include it. Ask about it separately, "
+                     "or choose a method in the plan that includes it." if method else "No analysis was proposed.")
+        out_parts.append(part)
+
+    named = {p["column"] for p in out_parts if p["column"]}
+    also = [{"column": n, "role": r} for n, r in roles.items() if n not in named]
+    return {"parts": out_parts, "also_used": also, "missing_groups": missing_groups, "filters": filters}
