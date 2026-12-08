@@ -169,6 +169,8 @@ export interface ComparisonRow {
 }
 
 export interface Run extends RunLite {
+  /** How the run stands against the project's pre-commitments, if it has any. */
+  commitment?: CommitmentStanding | null;
   /** Reproductions: the paper file the run was compared with, and whether the project still uses it. */
   paper_compared?: { file_id: string; name: string | null; current: boolean; current_name: string | null } | null;
   inputs: { file_id: string; name: string; role: string; version: number; sha256: string; size_bytes: number; path: string }[];
@@ -239,7 +241,28 @@ export interface SampleFlow {
   n_stated: number;
 }
 
+/** A local pre-commitment (services/commitments.py): not proof of time. */
+export interface Commitment {
+  id: string; plan_id: string; plan_version: number; plan_title: string; committed_at: string; expectation: string;
+  fingerprint: string; intact: boolean; exposure: Exposure;
+}
+export interface Exposure {
+  data: { name: string | null; version: number | null; sha256: string | null };
+  profile_shown: boolean;
+  raw_rows: { first: string; last: string; times: number } | null;
+  finding_rows: { first: string; last: string; times: number } | null;
+  earlier_runs: { id: string; title: string; created_at: string; status: string; result: string; same_analysis: boolean; shared_variables: string[] }[];
+  questions: string[];
+}
+export interface CommitmentStanding {
+  status: "pre_committed" | "exploratory" | "before"; commitment: Commitment | null;
+  deviations: { path: string; label: string; a: unknown; b: unknown }[]; note?: string;
+}
+
 export interface PlanRec {
+  commitment?: Commitment | null;
+  commit_block?: string | null;
+  exposure_preview?: Exposure;
   id: string;
   project_id: string;
   kind: "analysis" | "reproduction";

@@ -233,8 +233,9 @@ export default function DatasetProject() {
             </div>
             {view === "summary" && <span className="small subtle">Inspect the raw rows if anything here looks surprising.</span>}
           </div>
-          {view === "raw" ? <RawDataView profile={s.profile} /> : (
-            <ProfileView profile={s.profile} repairs={s.repairs} editing={{ projectId: p.id, kinds: s.column_kinds, onChanged: st.reload }} />
+          {view === "raw" ? <RawDataView profile={s.profile} onSeen={() => { void api.post(`/api/projects/${p.id}/seen`, { what: "raw_rows" }).catch(() => undefined); }} /> : (
+            <ProfileView profile={s.profile} repairs={s.repairs} editing={{ projectId: p.id, kinds: s.column_kinds, onChanged: st.reload }}
+              onRowsSeen={() => { void api.post(`/api/projects/${p.id}/seen`, { what: "finding_rows" }).catch(() => undefined); }} />
           )}
         </div>
       )}

@@ -93,6 +93,30 @@ def approve_plan(plan_id: str, body: ApproveIn | None = None, db: Session = Depe
     return plan_service.plan_view(db, plan)
 
 
+class CommitIn(BaseModel):
+    expectation: str = Field(default="", max_length=4000)
+    if_match: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/plans/{plan_id}/commit")
+def commit_plan(plan_id: str, body: CommitIn, db: Session = Depends(get_db)) -> dict:
+    """Commit an approved plan before its first run (see services/commitments.py; not proof of time)."""
+    from ..services import commitments
+
+    with _plan_lock:
+        db.expire_all()
+        plan = _plan(db, plan_id)
+        if body.if_match and body.if_match != plan_service.plan_etag(plan):
+            raise _stale(plan_service.StaleEdit("This plan was changed elsewhere after you reviewed it. Load the latest "
+                                                "version before committing it.", plan.id))
+        try:
+            commitments.commit(db, plan, body.expectation)
+        except commitments.CommitError as exc:
+            raise HTTPException(409, {"message": str(exc)}) from exc
+        db.commit()
+    return plan_service.plan_view(db, plan)
+
+
 @router.post("/plans/{plan_id}/run")
 def run_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     plan = _plan(db, plan_id)
@@ -187,9 +211,10 @@ def compare(a: str, b: str, db: Session = Depends(get_db)) -> dict:
 def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     r = _run(db, run_id)
     p = db.get(Project, r.project_id)
+    from ..services.commitments import run_status as commitment_status
     from ..services.papers.sample_flow import paper_of
 
-    out = {**r.to_dict(full=True), "project": p.to_dict() if p else None,
+    out = {**r.to_dict(full=True), "project": p.to_dict() if p else None, "commitment": commitment_status(db, r),
            "current_data": file_ref(latest_file(db, r.project_id, "data")), "paper_compared": paper_of(db, r)}
     if r.kind == "reproduction" and r.status not in {"queued", "running"} and "sample_flow" not in (r.comparison or {}):
         # Runs made before the sample-flow ledger existed: computed from what they recorded (not stored), and only

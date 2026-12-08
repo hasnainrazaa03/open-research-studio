@@ -228,6 +228,13 @@ def plan_view(db: Session, plan: Plan) -> dict:
         newer = newer_version(db, plan)
         if newer is not None:
             out["newer"] = {"id": newer.id, "version": newer.version, "status": newer.status}
+    from . import commitments
+
+    c = commitments.for_plan(db, plan)
+    out["commitment"] = commitments.public(c) if c else None
+    out["commit_block"] = None if c else commitments.can_commit(db, plan)
+    if not c and out["commit_block"] is None:  # what a commitment would record, shown before committing
+        out["exposure_preview"] = commitments.exposure(db, db.get(Project, plan.project_id), plan)
     if plan.kind == "analysis":
         out["repairs_change"] = repairs_change(db, plan)
         # The columns of the data version this plan names, for the plan editor's choices.

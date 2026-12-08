@@ -931,3 +931,9 @@ main:focus { outline: none; }
 .cons-list li { overflow-wrap: anywhere; }
 .cell-flag { background: #fdf3df; }
 .cell-flag-mark { color: #a76a12; margin-left: 3px; display: inline-flex; vertical-align: -1px; }
+
+/* pre-commitment */
+.commit-panel textarea { width: 100%; resize: vertical; }
+.commit-done { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: #f6f5ff; }
+.commit-done .mono { font-size: 12px; }
+.exposure-list { display: grid; gap: 3px; padding-left: 2px; }

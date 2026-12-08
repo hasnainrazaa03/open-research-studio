@@ -231,6 +231,24 @@ def export_project(project_id: str, include_files: bool = True, db: Session = De
                     headers={"Content-Disposition": attachment(f"{_stem(p.title, 40)}_{p.id}.zip")})
 
 
+class SeenIn(BaseModel):
+    what: str = Field(max_length=40)
+
+
+@router.post("/projects/{project_id}/seen")
+def record_seen(project_id: str, body: SeenIn, db: Session = Depends(get_db)) -> dict:
+    """Note that raw rows were shown, for the record a pre-commitment keeps of what had been seen."""
+    from ..services.commitments import CommitError, record_seen as note
+
+    p = get_project(db, project_id)
+    try:
+        note(p, body.what)
+    except CommitError as exc:
+        raise HTTPException(400, {"message": str(exc)}) from exc
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/projects/{project_id}/report")
 def project_report(project_id: str, db: Session = Depends(get_db)) -> dict:
     """The project report as sections and blocks (rendered by the app as a printable page)."""

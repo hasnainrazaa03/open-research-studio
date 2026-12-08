@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, isStale, type ApiError } from "../api";
 import { useAsyncAction } from "../hooks";
-import type { PlanRec, RunLite } from "../types";
+import type { Exposure, PlanRec, RunLite } from "../types";
 import { CodeView } from "./CodeView";
 import { Icon } from "./Icon";
 import { Disclosure, ErrorBox, Spinner } from "./ui";
@@ -41,6 +41,53 @@ export function CodePreview({ plan, label }: { plan: PlanRec; label: string }) {
 }
 
 /** Save / approve / run controls shared by both plan editors. */
+const utcTime = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+
+/** What a commitment records as already seen, in words. */
+export function ExposureList({ e }: { e: Exposure }) {
+  const same = e.earlier_runs.filter((r) => r.same_analysis);
+  const shared = [...new Set(e.earlier_runs.flatMap((r) => r.shared_variables))];
+  return (
+    <ul className="clean small exposure-list">
+      <li>Data: {e.data.name ?? "—"}{e.data.version != null ? ` (version ${e.data.version})` : ""}</li>
+      {e.profile_shown && <li>The data profile (it is shown when the data is added)</li>}
+      <li>Raw rows: {e.raw_rows ? `opened in the app ${e.raw_rows.times} time${e.raw_rows.times === 1 ? "" : "s"} (first ${utcTime(e.raw_rows.first)})` : "not opened in the app"}
+        {e.finding_rows ? `; rows behind data-quality findings shown ${e.finding_rows.times} time${e.finding_rows.times === 1 ? "" : "s"}` : ""}</li>
+      <li>Earlier runs: {e.earlier_runs.length ? `${e.earlier_runs.length}${same.length ? `, ${same.length} of this analysis` : ""}${shared.length ? `; they used ${shared.join(", ")}, which this plan uses too` : ""}` : "none"}</li>
+      {e.questions.length > 0 && <li>Questions asked before: {e.questions.length}</li>}
+    </ul>
+  );
+}
+
+/** Commit an approved plan before its first run: a local record of the plan and of what had been seen. */
+export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChanged: (p: PlanRec) => void; dirty: boolean }) {
+  const act = useAsyncAction();
+  const [expect, setExpect] = useState("");
+  const c = plan.commitment;
+  if (c) {
+    return (
+      <div className="commit-done small" role="status">
+        <Icon name="lock" size={14} /> <span><strong>Committed</strong> on {utcTime(c.committed_at)} (this computer's clock) · fingerprint <span className="mono">{c.fingerprint.slice(0, 16)}…</span>{c.intact ? "" : " · the record changed since"}. Runs of this version are reported as pre-committed; any edit makes a new version whose results are exploratory. Not proof of time.</span>
+      </div>
+    );
+  }
+  if (plan.status !== "approved" || plan.commit_block || !plan.exposure_preview || dirty) return null;
+  return (
+    <Disclosure summary="Commit this plan before running it (optional)">
+      <div className="stack tight commit-panel">
+        <div className="small muted">A commitment keeps this exact plan and a record of what you had already seen. The report then lists its runs as pre-committed and every other run of this analysis as exploratory, with how its plan deviates. It is kept on this computer with this computer's clock, so it is not proof of time; share its fingerprint with someone if you need that.</div>
+        <label className="small" htmlFor={`expect-${plan.id}`}><strong>What do you expect to find, and what would change your mind?</strong> (optional)</label>
+        <textarea id={`expect-${plan.id}`} className="input" rows={3} maxLength={4000} value={expect} onChange={(e) => setExpect(e.target.value)} />
+        <div className="small"><strong>Recorded as already seen:</strong></div>
+        <ExposureList e={plan.exposure_preview} />
+        <ErrorBox error={act.error} />
+        <div><button className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag }))); }}>
+          {act.busy && <Spinner />}<Icon name="lock" size={13} />Commit plan v{plan.version}</button></div>
+      </div>
+    </Disclosure>
+  );
+}
+
 export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun }: {
   plan: PlanRec; dirty: boolean; onSave: () => Promise<PlanRec | undefined>; onChanged: (p: PlanRec) => void; runs: RunLite[]; tone: "paper" | "dataset";
   /** Called with the new run instead of navigating to the run page (keeps the user inside the project). */
@@ -65,6 +112,9 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   return (
     // The whole block sticks to the bottom of the plan (not just the bar inside it), so errors and the refusal
     // box stay next to the buttons while the plan scrolls.
+    <>
+    {/* Outside the sticky dock: it can be long, and must not cover the plan while it is open. */}
+    {(planRuns.length === 0 || plan.commitment) && <CommitPanel plan={plan} onChanged={onChanged} dirty={dirty} />}
     <div className="stack tight approve-dock">
       {!stale && <ErrorBox error={act.error} />}
       <div className="approve-bar">
@@ -99,6 +149,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
         )}
       </div>
     </div>
+    </>
   );
 }
 

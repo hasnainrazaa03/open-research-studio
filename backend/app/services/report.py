@@ -86,6 +86,76 @@ def _processing_note(project: Project, what: str) -> str | None:
     return None
 
 
+def _commitments_section(db: Session, project: Project) -> dict | None:
+    """Pre-committed and exploratory results (services/commitments.py), or None without a commitment."""
+    from .commitments import NOT_PROOF, all_commitments, fingerprint, run_status
+
+    cs = all_commitments(db, project.id)
+    if not cs:
+        return None
+    runs = list(db.scalars(select(Run).where(Run.project_id == project.id, Run.status.notin_(["queued", "running"]))
+                           .order_by(Run.created_at)))
+    standing = {r.id: run_status(db, r) for r in runs}
+    blocks: list[dict] = [{"type": "callout", "tone": "neutral", "text": NOT_PROOF}]
+    for c in cs:
+        e = c.get("exposure") or {}
+        raw = e.get("raw_rows")
+        earlier = e.get("earlier_runs") or []
+        same = [x for x in earlier if x.get("same_analysis")]
+        shared = sorted({v for x in earlier for v in x.get("shared_variables") or []})
+        blocks.append({"type": "heading", "text": f"Commitment {c['id']}: plan “{c['plan_title']}” v{c['plan_version']}"})
+        facts = [{"label": "Committed", "value": c["committed_at"][:16].replace("T", " ") + " UTC (this computer's clock)"},
+                 {"label": "Fingerprint", "value": f"sha256 {c['fingerprint']}"
+                  + ("" if fingerprint(c) == c.get("fingerprint") else " (the record no longer matches it: changed "
+                                                                          "since it was committed)")},
+                 {"label": "What you expected", "value": c.get("expectation") or "Not stated."},
+                 {"label": "Data", "value": f"{(e.get('data') or {}).get('name')} · version "
+                                            f"{(e.get('data') or {}).get('version')} · sha256 "
+                                            f"{str((e.get('data') or {}).get('sha256') or '')[:12]}…"},
+                 {"label": "Raw rows", "value": (f"opened in the app {raw['times']} time{'s' if raw['times'] != 1 else ''} "
+                                                 f"before committing (first {raw['first'][:16].replace('T', ' ')} UTC)")
+                  if raw else "not opened in the app before committing (the file itself may still have been seen)"},
+                 {"label": "Earlier runs", "value": (f"{len(earlier)} run{'s' if len(earlier) != 1 else ''} already existed"
+                                                     + (f", {len(same)} of this analysis" if same else "")
+                                                     + (f"; they used {', '.join(shared)}, also in this plan" if shared
+                                                        else "")) if earlier else "none"},
+                 {"label": "Questions asked before", "value": str(len(e.get("questions") or [])) if e.get("questions")
+                  else "none"}]
+        if e.get("profile_shown"):
+            facts.append({"label": "Profile", "value": "shown (it is computed when the data is added)"})
+        blocks.append({"type": "facts", "items": facts})
+        mine = [r for r in runs if (standing.get(r.id) or {}).get("commitment", {}) and
+                standing[r.id]["commitment"]["id"] == c["id"]]
+        if mine:
+            word = {"pre_committed": "Pre-committed", "exploratory": "Exploratory", "before": "Before the commitment"}
+            blocks.append({"type": "table", "title": "Results under this commitment",
+                           "columns": ["Run", "Date (UTC)", "Standing", "Result"],
+                           "rows": [[r.id, _when(r.created_at), word[standing[r.id]["status"]]
+                                     + (f" ({len(standing[r.id]['deviations'])} deviation"
+                                        f"{'s' if len(standing[r.id]['deviations']) != 1 else ''})"
+                                        if standing[r.id]["deviations"] else ""),
+                                     (r.comparison or {}).get("summary") or (r.interpretation or {}).get("headline")
+                                     or r.status] for r in mine],
+                           "note": "Pre-committed: runs of the committed plan version. Exploratory: other runs of the "
+                                   "same analysis, made after the commitment."})
+            for r in mine:
+                devs = standing[r.id]["deviations"]
+                if devs:
+                    blocks.append({"type": "table", "title": f"How run {r.id} deviates from the commitment",
+                                   "columns": ["Field", "Committed", "This run"],
+                                   "rows": [[d["label"], d["a"] if d["a"] is not None else "—",
+                                             d["b"] if d["b"] is not None else "—"] for d in devs]})
+        else:
+            blocks.append({"type": "paragraph", "text": "No run under this commitment has finished yet."})
+    uncovered = [r for r in runs if (standing.get(r.id) or {}).get("status") == "exploratory"
+                 and not standing[r.id].get("commitment")]
+    if uncovered:
+        blocks.append({"type": "paragraph", "text": f"{len(uncovered)} other run{'s' if len(uncovered) != 1 else ''} "
+                       "are not covered by any commitment and are exploratory: "
+                       + ", ".join(f"{r.id} ({r.title})" for r in uncovered[:20]) + "."})
+    return {"id": "commitments", "title": "Pre-committed and exploratory results", "blocks": blocks}
+
+
 def _decision_label(d: dict) -> str:
     return next((o["label"] for o in d.get("options", []) if o.get("value") == d.get("choice")), str(d.get("choice")))
 
@@ -272,6 +342,9 @@ def paper_report(db: Session, project: Project) -> dict:
                                            for i in unclear["items"]]}]})
     if targets:
         sections.append({"id": "results", "title": "Results checked against the paper", "blocks": blocks})
+    commit_sec = _commitments_section(db, project)
+    if commit_sec:
+        sections.append(commit_sec)
     notes = _notes_section(db, project)
     if notes:
         sections.append(notes)
@@ -417,6 +490,9 @@ def dataset_report(db: Session, project: Project) -> dict:
         sections.append({"id": "unanswered", "title": "Questions this data could not answer", "blocks": [
             {"type": "list", "items": [{"text": f"“{a['question']}”", "meta": " ".join(x["text"] for x in a.get("reasons", [])[:2])}
                                        for a in unanswered[:10]]}]})
+    commit_sec = _commitments_section(db, project)
+    if commit_sec:
+        sections.append(commit_sec)
     notes = _notes_section(db, project)
     if notes:
         sections.append(notes)

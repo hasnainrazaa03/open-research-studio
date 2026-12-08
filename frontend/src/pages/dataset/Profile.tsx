@@ -154,7 +154,7 @@ function DataRepairs({ repairs, editing }: { repairs: RepairState; editing?: Typ
   );
 }
 
-export function ProfileView({ profile, editing, repairs }: { profile: Profile; editing?: TypeEditing; repairs?: RepairState | null }) {
+export function ProfileView({ profile, editing, repairs, onRowsSeen }: { profile: Profile; editing?: TypeEditing; repairs?: RepairState | null; onRowsSeen?: () => void }) {
   // Keep the column name, not the object, so the drawer shows the refreshed profile after a type correction.
   const [colName, setColName] = useState<string | null>(null);
   const col = colName ? profile.columns.find((c) => c.name === colName) ?? null : null;
@@ -192,7 +192,7 @@ export function ProfileView({ profile, editing, repairs }: { profile: Profile; e
                 <div className="small muted">{w.why}{w.suggestion ? ` ${w.suggestion}` : ""}</div>
               </div>
               <div className="row" style={{ gap: 6 }}>
-                {!!w.rows?.length && <button className="btn xs" aria-expanded={openRows === i} onClick={() => setOpenRows(openRows === i ? null : i)}>
+                {!!w.rows?.length && <button className="btn xs" aria-expanded={openRows === i} onClick={() => { if (openRows !== i) onRowsSeen?.(); setOpenRows(openRows === i ? null : i); }}>
                   {openRows === i ? "Hide rows" : `Show ${w.n_rows_matched && w.n_rows_matched > w.rows.length ? `first ${w.rows.length} of ${w.n_rows_matched.toLocaleString()}` : w.rows.length} row${w.rows.length === 1 ? "" : "s"}`}</button>}
                 {w.column && <button className="btn xs" onClick={() => setCol(profile.columns.find((c) => c.name === w.column) ?? null)}>Inspect column</button>}
               </div>
@@ -240,8 +240,10 @@ export function ProfileView({ profile, editing, repairs }: { profile: Profile; e
   );
 }
 
-export function RawDataView({ profile }: { profile: Profile }) {
+export function RawDataView({ profile, onSeen }: { profile: Profile; onSeen?: () => void }) {
   const [which, setWhich] = useState<"head" | "sample">("head");
+  // Opening the rows is recorded for any later pre-commitment's record of what had been seen.
+  useEffect(() => { onSeen?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = profile.preview[which];
   const cols = ["_row", ...profile.preview.columns];
   const ri = profile.read_info;
