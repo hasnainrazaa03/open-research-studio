@@ -178,7 +178,7 @@ function CommitmentStandingView({ s }: { s: NonNullable<Run["commitment"]> }) {
   const c = s.commitment;
   const when = c ? `${c.committed_at.slice(0, 10)} ${c.committed_at.slice(11, 16)} UTC` : "";
   if (s.status === "pre_committed" && c) {
-    return <Callout tone="ok" icon="lock" title={`Pre-committed: this run follows plan v${c.plan_version} as committed on ${when}`}>
+    return <Callout tone="ok" icon="lock" title={`Pre-committed: this run follows “${c.plan_title}” (v${c.plan_version}) as committed on ${when}`}>
       <div className="small">Fingerprint <span className="mono">{c.fingerprint.slice(0, 16)}…</span>{c.intact ? "" : " (the record changed since it was committed)"}. The commitment is kept on this computer with its clock: it shows what was planned, not when.</div></Callout>;
   }
   if (s.status === "before" && c) {

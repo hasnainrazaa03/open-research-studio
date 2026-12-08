@@ -242,10 +242,9 @@ def record_seen(project_id: str, body: SeenIn, db: Session = Depends(get_db)) ->
 
     p = get_project(db, project_id)
     try:
-        note(p, body.what)
+        note(p.id, body.what)
     except CommitError as exc:
         raise HTTPException(400, {"message": str(exc)}) from exc
-    db.commit()
     return {"ok": True}
 
 

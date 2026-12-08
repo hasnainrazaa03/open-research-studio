@@ -63,11 +63,14 @@ export function ExposureList({ e }: { e: Exposure }) {
 export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChanged: (p: PlanRec) => void; dirty: boolean }) {
   const act = useAsyncAction();
   const [expect, setExpect] = useState("");
+  const doneRef = useRef<HTMLDivElement>(null);
   const c = plan.commitment;
+  const stale = isStale(act.error);
   if (c) {
     return (
-      <div className="commit-done small" role="status">
-        <Icon name="lock" size={14} /> <span><strong>Committed</strong> on {utcTime(c.committed_at)} (this computer's clock) · fingerprint <span className="mono">{c.fingerprint.slice(0, 16)}…</span>{c.intact ? "" : " · the record changed since"}. Runs of this version are reported as pre-committed; any edit makes a new version whose results are exploratory. Not proof of time.</span>
+      <div className="commit-done small" role="status" tabIndex={-1} ref={doneRef} id={`commit-done-${plan.id}`}>
+        <Icon name="lock" size={14} className="commit-ic" /><span><strong>Committed</strong> on {utcTime(c.committed_at)} (this computer's clock) · fingerprint <span className="mono" title={c.fingerprint}>{c.fingerprint.slice(0, 16)}…</span>{c.intact ? "" : " · the record changed since it was committed"}. Runs of this version are reported as pre-committed; an edit makes a new version whose results are exploratory, and this version stays runnable. Not proof of time.{" "}
+          <a href={`/api/plans/${plan.id}/commitment.json`}>Download the record (.json)</a> to check its fingerprint or share it.</span>
       </div>
     );
   }
@@ -81,7 +84,9 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
         <div className="small"><strong>Recorded as already seen:</strong></div>
         <ExposureList e={plan.exposure_preview} />
         <ErrorBox error={act.error} />
-        <div><button className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag }))); }}>
+        {stale && <div><button className="btn sm" onClick={() => act.run(async () => onChanged(await api.get<PlanRec>(`/api/plans/${String((act.error as ApiError).data.latest_id ?? plan.id)}`)))}>
+          <Icon name="refresh" size={13} />Load the latest version</button></div>}
+        <div><button className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
           {act.busy && <Spinner />}<Icon name="lock" size={13} />Commit plan v{plan.version}</button></div>
       </div>
     </Disclosure>
@@ -141,10 +146,10 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
             </button>
           </>
         )}
-        {!dirty && plan.status === "approved" && (
+        {!dirty && (plan.status === "approved" || (plan.status === "superseded" && plan.commitment)) && (
           <button className={`btn ${tone}`} disabled={act.busy}
             onClick={() => act.run(async () => { const r = await api.post<RunLite>(`/api/plans/${plan.id}/run`); if (onRun) onRun(r); else nav(`/runs/${r.id}`); })}>
-            {act.busy && <Spinner />}<Icon name="play" size={14} />{planRuns.length ? "Run again" : "Run in sandbox"}
+            {act.busy && <Spinner />}<Icon name="play" size={14} />{plan.status === "superseded" ? "Run the committed version" : planRuns.length ? "Run again" : "Run in sandbox"}
           </button>
         )}
       </div>

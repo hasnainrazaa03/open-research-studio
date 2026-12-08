@@ -255,6 +255,14 @@ def project_bundle(db: Session, project: Project, include_files: bool = True) ->
         from .report import build_report, report_markdown  # local import: report reads plans and runs too
 
         z.writestr("report.md", report_markdown(build_report(db, project)))
+        from .commitments import FINGERPRINT_HOW, NOT_PROOF, all_commitments, full_record
+
+        cs = all_commitments(db, project.id)
+        for c in cs:  # whole records, so their fingerprints can be checked outside the app
+            z.writestr(f"commitments/commitment_{c['id']}.json", json.dumps(full_record(c), indent=1, default=str))
+        if cs:
+            z.writestr("commitments/README.txt", "Pre-commitment records of this project. Each fingerprint is the "
+                       + FINGERPRINT_HOW + ", taken over the \"record\" object.\n\n" + NOT_PROOF + "\n")
         notes = list(db.scalars(select(Note).where(Note.project_id == project.id).order_by(Note.created_at)))
         if notes:
             z.writestr("notes.md", notes_markdown(notes, project.title))

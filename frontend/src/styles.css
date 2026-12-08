@@ -941,3 +941,5 @@ main:focus { outline: none; }
 .cell-flag .subtle, .cell-note .subtle { color: #555d6e; }
 .cell-note-mark { color: #3a64a8; margin-left: 3px; display: inline-flex; vertical-align: -1px; }
 .cons-summary { color: #8a5a10; display: flex; gap: 6px; align-items: baseline; }
+.commit-done .commit-ic { flex: none; margin-top: 2px; }
+.commit-done:focus { outline: 2px solid var(--accent); outline-offset: 2px; }

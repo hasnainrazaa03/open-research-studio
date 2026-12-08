@@ -86,3 +86,79 @@ def test_commit_before_running_then_explore(client, assets):
         assert "changed since it was committed" in client.get(f"/api/projects/{p['id']}/report.md").text
     finally:
         client.delete(f"/api/projects/{p['id']}")
+
+
+def test_commitments_hold_against_rewrites_workarounds_and_tampering(client, assets):
+    import hashlib
+    import io
+    import json
+    import zipfile
+
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Commitments 2"}).json()
+    try:
+        with (assets / "district_indicators.csv").open("rb") as f:
+            client.post(f"/api/projects/{p['id']}/files", data={"role": "data"}, files={"file": ("d.csv", f)})
+        _wait(client, f"/api/datasets/{p['id']}", lambda s: s["profile"] is not None)
+        q = "How do graduation rates differ by locale?"
+        plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": q}).json()["plan"]
+        client.post(f"/api/plans/{plan['id']}/approve")
+        assert client.post(f"/api/projects/{p['id']}/seen", json={"what": "finding_rows"}).json()["ok"]
+        c1 = client.post(f"/api/plans/{plan['id']}/commit", json={}).json()["commitment"]
+        assert client.delete(f"/api/plans/{plan['id']}").status_code == 409            # the record stays
+
+        # An approved edit supersedes the committed version, which stays runnable.
+        data = plan["data"]
+        data["variables"]["group"] = "region"
+        v2 = client.put(f"/api/plans/{plan['id']}", json={"data": data}).json()
+        client.post(f"/api/plans/{v2['id']}/approve")
+        pre = _run(client, plan["id"])
+        assert pre["status"] == "succeeded" and pre["commitment"]["status"] == "pre_committed"
+        explored = _run(client, v2["id"])
+        assert explored["commitment"]["status"] == "exploratory"
+
+        # The same question asked again: another plan for the same analysis, exploratory against the commitment.
+        again = client.post(f"/api/datasets/{p['id']}/assess", json={"question": q}).json()["plan"]
+        client.post(f"/api/plans/{again['id']}/approve")
+        st = _run(client, again["id"])["commitment"]
+        assert st["status"] == "exploratory" and st["commitment"]["id"] == c1["id"]
+
+        # A later commitment never relabels a run that deviated from the earlier one.
+        data3 = client.get(f"/api/plans/{v2['id']}").json()["data"]
+        data3["variables"]["group"] = "locale"
+        v3 = client.put(f"/api/plans/{v2['id']}", json={"data": data3}).json()
+        client.post(f"/api/plans/{v3['id']}/approve")
+        client.post(f"/api/plans/{v3['id']}/commit", json={})
+        st = client.get(f"/api/runs/{explored['id']}").json()["commitment"]
+        assert st["status"] == "exploratory" and st["commitment"]["id"] == c1["id"] and st["deviations"]
+
+        # New data after the commitment shows as a deviation of its own.
+        text = (assets / "district_indicators.csv").read_text()
+        client.post(f"/api/projects/{p['id']}/files", data={"role": "data"},
+                    files={"file": ("d.csv", io.BytesIO((text + text.splitlines()[1] + "\n").encode()))})
+        _wait(client, f"/api/datasets/{p['id']}", lambda s: s["data_file"]["version"] == 2 and s["profile"]
+              and s["profile"].get("file_id") == s["data_file"]["file_id"])
+        nd = client.post(f"/api/plans/{again['id']}/use-latest-data").json()
+        client.post(f"/api/plans/{nd['id']}/approve")
+        st = _run(client, nd["id"])["commitment"]
+        assert any(d["label"] == "Data file" for d in st["deviations"]), st
+
+        # The whole record can be checked outside the app; every field is covered by the fingerprint.
+        rec = client.get(f"/api/plans/{plan['id']}/commitment.json").json()["record"]
+        body = {k: v for k, v in rec.items() if k != "fingerprint"}
+        assert hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest() == rec["fingerprint"]
+        z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{p['id']}/export").content))
+        assert f"commitments/commitment_{c1['id']}.json" in z.namelist()
+        md = client.get(f"/api/projects/{p['id']}/report.md").text
+        assert "rows behind data-quality findings shown 1 time" in md
+
+        from app.db import SessionLocal
+        from app.models import Artifact
+
+        with SessionLocal() as db:
+            a = db.query(Artifact).filter(Artifact.project_id == p["id"], Artifact.kind == "plan_commitment") \
+                .order_by(Artifact.version).first()
+            a.data = {**a.data, "lineage_root": "elsewhere"}
+            db.commit()
+        assert client.get(f"/api/plans/{plan['id']}").json()["commitment"]["intact"] is False
+    finally:
+        client.delete(f"/api/projects/{p['id']}")

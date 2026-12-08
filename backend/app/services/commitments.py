@@ -77,13 +77,18 @@ def exposure(db: Session, project: Project, plan: Plan) -> dict:
     mine = _variables(plan.data)
     runs = list(db.scalars(select(Run).where(Run.project_id == project.id).order_by(Run.created_at)))
     root = lineage_root(db, plan)
+    target = (plan.data.get("target") or {}).get("id")
+    key = analysis_key(plan.data) if plan.kind == "analysis" else None
     earlier = []
     for r in runs:
         rp = db.get(Plan, r.plan_id) if r.plan_id else None
         snap = r.plan_snapshot or {}
         shared = sorted(mine & _variables(snap)) if snap else []
         earlier.append({"id": r.id, "title": r.title, "created_at": iso(r.created_at), "status": r.status,
-                        "result": _summary(r), "same_analysis": bool(rp and lineage_root(db, rp) == root),
+                        "result": _summary(r),
+                        "same_analysis": bool(rp and (lineage_root(db, rp) == root
+                                                      or (target and (snap.get("target") or {}).get("id") == target)
+                                                      or (key and snap.get("method") and analysis_key(snap) == key))),
                         "shared_variables": shared})
     own_q = (plan.data.get("question") or "").strip()
     questions = [a.data.get("question") for a in db.scalars(
@@ -96,10 +101,25 @@ def exposure(db: Session, project: Project, plan: Plan) -> dict:
             "earlier_runs": earlier, "questions": list(dict.fromkeys(questions))[:50]}
 
 
+FINGERPRINT_HOW = ("SHA-256 of the record without its \"fingerprint\" field, written as JSON with sorted keys "
+                   "(Python: hashlib.sha256(json.dumps(record_without_fingerprint, sort_keys=True).encode()).hexdigest())")
+
+
 def fingerprint(record: dict) -> str:
-    body = {k: record[k] for k in ("id", "plan_id", "plan_version", "plan_data", "committed_at", "expectation",
-                                   "exposure")}
+    """Every field of the record counts (what was committed, and what decides how runs are classified)."""
+    body = {k: v for k, v in record.items() if k != "fingerprint"}
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _norm_q(q: str | None) -> str:
+    return " ".join((q or "").lower().split()).rstrip("?")
+
+
+def analysis_key(data: dict) -> list:
+    """What makes two dataset plans the same analysis: the method and the variable it is about."""
+    v = data.get("variables") or {}
+    main = v.get("outcome") or v.get("value") or v.get("target") or sorted(v.get("variables") or [None])[0]
+    return [data.get("method"), main, v.get("group")]
 
 
 def all_commitments(db: Session, project_id: str) -> list[dict]:
@@ -134,6 +154,8 @@ def commit(db: Session, plan: Plan, expectation: str) -> dict:
               "plan_kind": plan.kind, "lineage_root": lineage_root(db, plan),
               "target_id": (plan.data.get("target") or {}).get("id"), "plan_hash": plan.content_hash,
               "plan_data": copy.deepcopy(plan.data), "committed_at": iso(utcnow()),
+              "question": plan.data.get("question"),
+              "analysis_key": analysis_key(plan.data) if plan.kind == "analysis" else None,
               "expectation": (expectation or "").strip()[:4000], "exposure": exposure(db, project, plan)}
     record["fingerprint"] = fingerprint(record)
     save_artifact(db, plan.project_id, KIND, record, {"name": "local", "model": "commitment-v1"})
@@ -145,47 +167,115 @@ def public(c: dict) -> dict:
     return {k: v for k, v in c.items() if k != "plan_data"} | {"intact": fingerprint(c) == c.get("fingerprint")}
 
 
-def run_status(db: Session, run: Run) -> dict | None:
-    """How a run stands against the project's commitments: pre_committed, exploratory (with deviations), before (made
-    before the commitment it would fall under), or None when the project has no commitment."""
-    from .compare import plan_diff
+APPROACH = {"template": "rebuilt from the paper", "authors_code": "the authors' code"}
+REPAIR_PATHS = ("preprocessing.normalize_categories", "preprocessing.placeholders", "preprocessing.sentinels",
+                "preprocessing.out_of_range")
 
+
+def _related(c: dict, plan: Plan | None, root: str | None, target: str | None, snap: dict) -> bool:
+    if c["lineage_root"] == root or (target and c.get("target_id") == target):
+        return True
+    if plan is not None and plan.data.get("variant_of") == c["plan_id"]:
+        return True
+    if c.get("plan_kind") == "analysis" and snap.get("method"):
+        return (bool(c.get("question")) and _norm_q(c.get("question")) == _norm_q(snap.get("question"))) \
+            or (c.get("analysis_key") is not None and analysis_key(snap) == c["analysis_key"])
+    return False
+
+
+def deviations(c: dict, snap: dict, run: Run) -> list[dict]:
+    """How a run's plan differs from a commitment, field by field, including the data file it used."""
+    from .compare import plan_diff
+    from .datasets.codegen import _used
+
+    devs = []
+    committed, mine = c["plan_data"], {k: v for k, v in snap.items() if k != "_plan"}
+    try:
+        both = set(_used(committed)) & set(_used(mine)) if committed.get("variables") and mine.get("variables") else None
+    except (KeyError, TypeError):
+        both = None
+    for d in plan_diff(committed, mine):
+        if d["path"].startswith(("suggested_filters", "commitment", "sweep_choice", "variant_of", "extension")):
+            continue
+        if both is not None and d["path"].startswith(REPAIR_PATHS):
+            # A repair on a column one of the plans does not use is no choice about this analysis.
+            a = (committed.get("preprocessing") or {}).get(d["path"].split(".")[1])
+            b = (mine.get("preprocessing") or {}).get(d["path"].split(".")[1])
+            keep = (lambda x: {k: x[k] for k in x if k in both} if isinstance(x, dict) else
+                    sorted(k for k in (x or []) if k in both))
+            if keep(a or ({} if isinstance(b, dict) else [])) == keep(b or ({} if isinstance(a, dict) else [])):
+                continue
+        if d["path"] == "approach":
+            d = {**d, "a": APPROACH.get(d["a"], d["a"]), "b": APPROACH.get(d["b"], d["b"])}
+        devs.append(d)
+    ref = (committed.get("data") or (committed.get("materials") or {}).get("data") or {})
+    used = next((i for i in run.inputs or [] if i.get("role") == "data"), {})
+    if ref.get("sha256") and used.get("sha256") and ref["sha256"] != used["sha256"]:
+        devs.insert(0, {"path": "data", "label": "Data file",
+                        "a": f"{ref.get('name')} (version {ref.get('version')})",
+                        "b": f"{str(used.get('path', '')).removeprefix('inputs/')} (version {used.get('version')})"})
+    return devs
+
+
+def run_status(db: Session, run: Run) -> dict | None:
+    """How a run stands against the project's commitments: pre_committed, exploratory (with deviations from the
+    commitment in force when it was made), before (made before any commitment that covers it), or None when the project
+    has no commitment."""
     cs = all_commitments(db, run.project_id)
     if not cs or run.plan_id is None:
         return None
     plan = db.get(Plan, run.plan_id)
+    snap = run.plan_snapshot or {}
     root = lineage_root(db, plan) if plan else None
-    target = ((run.plan_snapshot or {}).get("target") or {}).get("id")
-    snap_version = ((run.plan_snapshot or {}).get("_plan") or {}).get("version")
-    for c in cs:
-        if c["plan_id"] == run.plan_id and (snap_version is None or snap_version == c["plan_version"]):
+    target = (snap.get("target") or {}).get("id")
+    snap_version = (snap.get("_plan") or {}).get("version")
+    made = iso(run.created_at)
+    own = [c for c in cs if c["plan_id"] == run.plan_id and (snap_version is None or snap_version == c["plan_version"])]
+    if own:
+        c = own[-1]
+        if made >= c["committed_at"]:
             return {"status": "pre_committed", "commitment": public(c), "deviations": []}
-    related = [c for c in cs if c["lineage_root"] == root or (target and c.get("target_id") == target)
-               or (plan and plan.data.get("variant_of") and c["plan_id"] == plan.data.get("variant_of"))]
+        return {"status": "before", "commitment": public(c), "deviations": [],
+                "note": "Started before the commitment was recorded, so it is not counted as pre-committed."}
+    related = [c for c in cs if _related(c, plan, root, target, snap)]
     if not related:
         return {"status": "exploratory", "commitment": None, "deviations": [],
                 "note": "No commitment covers this analysis: it is exploratory."}
-    c = related[-1]
-    if iso(run.created_at) < c["committed_at"]:
-        return {"status": "before", "commitment": public(c), "deviations": [],
+    in_force = [c for c in related if c["committed_at"] <= made]
+    if not in_force:
+        return {"status": "before", "commitment": public(related[0]), "deviations": [],
                 "note": "Made before the commitment, and listed in its record of what had been seen."}
-    snap = {k: v for k, v in (run.plan_snapshot or {}).items() if k != "_plan"}
-    devs = [d for d in plan_diff(c["plan_data"], snap) if not d["path"].startswith(("suggested_filters", "commitment"))]
+    c = in_force[-1]  # the latest commitment already made when this run started
+    devs = deviations(c, snap, run)
+    n = len(devs)
     return {"status": "exploratory", "commitment": public(c), "deviations": devs,
-            "note": f"Deviates from the plan committed on {c['committed_at'][:16].replace('T', ' ')} UTC in "
-                    f"{len(devs)} field{'s' if len(devs) != 1 else ''}." if devs else
-                    "Same plan content as the commitment, but a different plan version: reported as exploratory."}
+            "note": (f"deviates from the plan committed on {c['committed_at'][:16].replace('T', ' ')} UTC in {n} "
+                     f"field{'s' if n != 1 else ''}.") if devs else
+                    "another plan version with the same content as the commitment."}
 
 
-def record_seen(project: Project, what: str) -> None:
+def record_seen(project_id: str, what: str) -> None:
     """Note that something was shown in the app (raw rows, rows behind a data-quality finding)."""
+    from ..db import session_scope
+    from .common import _state_lock
+
     if what not in {"raw_rows", "finding_rows"}:
         raise CommitError("Unknown view.")
-    state = dict(project.state or {})
-    exp = dict(state.get("exposure") or {})
-    now = iso(utcnow())
-    cur = dict(exp.get(what) or {"first": now, "times": 0})
-    cur["last"], cur["times"] = now, int(cur.get("times") or 0) + 1
-    exp[what] = cur
-    state["exposure"] = exp
-    project.state = state
+    with _state_lock, session_scope() as db:  # the same lock as every other write to project.state
+        project = db.get(Project, project_id)
+        if project is None:
+            return
+        state = dict(project.state or {})
+        exp = dict(state.get("exposure") or {})
+        now = iso(utcnow())
+        cur = dict(exp.get(what) or {"first": now, "times": 0})
+        cur["last"], cur["times"] = now, int(cur.get("times") or 0) + 1
+        exp[what] = cur
+        state["exposure"] = exp
+        project.state = state
+
+
+def full_record(c: dict) -> dict:
+    """The whole record, as committed, for anyone to check its fingerprint ("record" is exactly what was hashed,
+    plus the fingerprint itself)."""
+    return {"record": c, "fingerprint_how": FINGERPRINT_HOW, "not_proof_of_time": NOT_PROOF}

@@ -128,9 +128,9 @@ def extend(db: Session, run: Run) -> Project:
 def create_pending_plan(project_id: str) -> None:
     """After an extension's data is profiled: its draft plan, built from the reproduced plan."""
     from ..db import session_scope
-    from .common import current_profile, file_ref, latest_file
-    from .datasets.questions import draft_plan
+    from .common import current_profile, file_ref, latest_file, set_state
     from .datasets.overrides import column_overrides, effective_profile
+    from .datasets.questions import draft_plan
 
     with session_scope() as db:
         proj = db.get(Project, project_id)
@@ -145,33 +145,33 @@ def create_pending_plan(project_id: str) -> None:
         profile = effective_profile(prof.data, column_overrides(proj))
         names = {c["name"] for c in profile.get("columns", [])}
         v = spec["variables"]
-        missing = [c for c in ([v.get("outcome"), v.get("group")] + (v.get("predictors") or []) + (v.get("variables") or []))
-                   if c and c not in names]
+        missing = [c for c in ([v.get("outcome"), v.get("group")] + (v.get("predictors") or [])
+                               + (v.get("variables") or [])) if c and c not in names]
         if missing:
             ext.update(pending_plan=None, plan_error=f"Columns not found in the copied data: {', '.join(missing)}.")
-            proj.state = {**(proj.state or {}), "extension_of": ext}
-            return
-        assessment = {"question": spec["question"], "reframed_question": None, "result_type": "associational",
-                      "causal_language": False, "unused_columns": [], "method": spec["method"], "variables": v,
-                      "assumptions": ["Starts from the reproduced plan: the same outcome, variables and sample filters."],
-                      "limitations": ["An extension of the paper's analysis: its results are not part of the "
-                                      "reproduction and were not reported by the paper."],
-                      "improvements": [], "coverage": {}}
-        plan_data = draft_plan(assessment, profile, file_ref(data))
-        pre = plan_data["preprocessing"]
-        pre.update({"drop_duplicates": False, "sentinels": {}, "placeholders": [], "normalize_categories": [],
-                    "out_of_range": {}, "filters": spec["filters"]})
-        pre.pop("repairs", None)  # not drafted from the dataset's repair decisions: see the differences
-        plan_data["decisions"] = []
-        plan_data["extension_of"] = {k: ext.get(k) for k in ("project_id", "run_id", "paper_title", "target_label",
-                                                              "verdict")}
-        plan_data["extension_differences"] = ext.get("differences") or []
-        plan = Plan(project_id=project_id, kind="analysis", title=f"Extension: {spec['question']}"[:300],
-                    status="draft", data=plan_data)
-        db.add(plan)
-        db.flush()
-        ext.update(pending_plan=None, plan_id=plan.id)
-        proj.state = {**(proj.state or {}), "extension_of": ext}
+        else:
+            assessment = {"question": spec["question"], "reframed_question": None, "result_type": "associational",
+                          "causal_language": False, "unused_columns": [], "method": spec["method"], "variables": v,
+                          "assumptions": ["Starts from the reproduced plan: the same outcome, variables and sample "
+                                          "filters."],
+                          "limitations": ["An extension of the paper's analysis: its results are not part of the "
+                                          "reproduction and were not reported by the paper."],
+                          "improvements": [], "coverage": {}}
+            plan_data = draft_plan(assessment, profile, file_ref(data))
+            pre = plan_data["preprocessing"]
+            pre.update({"drop_duplicates": False, "sentinels": {}, "placeholders": [], "normalize_categories": [],
+                        "out_of_range": {}, "filters": spec["filters"]})
+            pre.pop("repairs", None)  # not drafted from the dataset's repair decisions: see the differences
+            plan_data["decisions"] = []
+            plan_data["extension_of"] = {k: ext.get(k) for k in ("project_id", "run_id", "paper_title",
+                                                                  "target_label", "verdict")}
+            plan_data["extension_differences"] = ext.get("differences") or []
+            plan = Plan(project_id=project_id, kind="analysis", title=f"Extension: {spec['question']}"[:300],
+                        status="draft", data=plan_data)
+            db.add(plan)
+            db.flush()
+            ext.update(pending_plan=None, plan_id=plan.id)
+    set_state(project_id, extension_of=ext)  # under the lock every write to project.state takes
 
 
 def extensions_of(db: Session, project_id: str, run_id: str | None = None) -> list[dict]:

@@ -107,8 +107,9 @@ def commit_plan(plan_id: str, body: CommitIn, db: Session = Depends(get_db)) -> 
         db.expire_all()
         plan = _plan(db, plan_id)
         if body.if_match and body.if_match != plan_service.plan_etag(plan):
+            newer = plan_service.newer_version(db, plan) if plan.status == "superseded" else None
             raise _stale(plan_service.StaleEdit("This plan was changed elsewhere after you reviewed it. Load the latest "
-                                                "version before committing it.", plan.id))
+                                                "version before committing it.", newer.id if newer else plan.id))
         try:
             commitments.commit(db, plan, body.expectation)
         except commitments.CommitError as exc:
@@ -119,11 +120,13 @@ def commit_plan(plan_id: str, body: CommitIn, db: Session = Depends(get_db)) -> 
 
 @router.post("/plans/{plan_id}/run")
 def run_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
-    plan = _plan(db, plan_id)
-    try:
-        run = plan_service.start_run(db, plan)
-    except plan_service.PlanError as exc:
-        raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+    with _plan_lock:  # never at the same instant as a commitment of this plan
+        db.expire_all()
+        plan = _plan(db, plan_id)
+        try:
+            run = plan_service.start_run(db, plan)
+        except plan_service.PlanError as exc:
+            raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
     return run.to_dict(full=False)
 
 
@@ -216,9 +219,26 @@ def start_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
     return {"run_ids": run_ids}
 
 
+@router.get("/plans/{plan_id}/commitment.json")
+def commitment_record(plan_id: str, db: Session = Depends(get_db)) -> Response:
+    """The plan's commitment record, whole, so that anyone can recompute its fingerprint."""
+    from ..services import commitments
+
+    c = commitments.for_plan(db, _plan(db, plan_id))
+    if c is None:
+        raise HTTPException(404, {"message": "This plan is not committed."})
+    return Response(json.dumps(commitments.full_record(c), indent=1, default=str), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="commitment_{c["id"]}.json"'})
+
+
 @router.delete("/plans/{plan_id}")
 def delete_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    from ..services import commitments
+
     plan = _plan(db, plan_id)
+    if commitments.for_plan(db, plan):
+        raise HTTPException(409, {"message": "This plan is committed; it is kept as the record of what was planned.",
+                                  "hint": "Edit it instead: an edit makes a new version, reported as exploratory."})
     if db.scalar(select(Run).where(Run.plan_id == plan_id).limit(1)):
         raise HTTPException(409, {"message": "This plan has runs; it is kept as part of their record.", "hint": "Edit it instead: editing an approved plan creates a new version, and past runs keep this one."})
     for n in db.scalars(select(Note).where(Note.ref_kind == "plan", Note.ref_id == plan_id)):

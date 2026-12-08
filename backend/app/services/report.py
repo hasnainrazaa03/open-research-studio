@@ -112,32 +112,46 @@ def _commitments_section(db: Session, project: Project) -> dict | None:
                  {"label": "Data", "value": f"{(e.get('data') or {}).get('name')} · version "
                                             f"{(e.get('data') or {}).get('version')} · sha256 "
                                             f"{str((e.get('data') or {}).get('sha256') or '')[:12]}…"},
-                 {"label": "Raw rows", "value": (f"opened in the app {raw['times']} time{'s' if raw['times'] != 1 else ''} "
-                                                 f"before committing (first {raw['first'][:16].replace('T', ' ')} UTC)")
-                  if raw else "not opened in the app before committing (the file itself may still have been seen)"},
-                 {"label": "Earlier runs", "value": (f"{len(earlier)} run{'s' if len(earlier) != 1 else ''} already existed"
-                                                     + (f", {len(same)} of this analysis" if same else "")
-                                                     + (f"; they used {', '.join(shared)}, also in this plan" if shared
-                                                        else "")) if earlier else "none"},
+                 {"label": "Raw rows", "value": "; ".join(x for x in [
+                     (f"opened in the app {raw['times']} time{'s' if raw['times'] != 1 else ''} before committing "
+                      f"(first {raw['first'][:16].replace('T', ' ')} UTC)") if raw else "",
+                     (f"rows behind data-quality findings shown {e['finding_rows']['times']} "
+                      f"time{'s' if e['finding_rows']['times'] != 1 else ''}") if e.get("finding_rows") else ""] if x)
+                  or "not opened in the app before committing (the file itself may still have been seen)"},
+                 {"label": "Earlier runs", "value": (f"{len(earlier)} run{'s' if len(earlier) != 1 else ''} already "
+                                                     f"existed" + (f", {len(same)} of this analysis" if same else "")
+                                                     + (f"; {'it' if len(earlier) == 1 else 'they'} used "
+                                                        f"{', '.join(shared)}, also in this plan" if shared else ""))
+                  if earlier else "none"},
                  {"label": "Questions asked before", "value": str(len(e.get("questions") or [])) if e.get("questions")
                   else "none"}]
         if e.get("profile_shown"):
             facts.append({"label": "Profile", "value": "shown (it is computed when the data is added)"})
         blocks.append({"type": "facts", "items": facts})
+        if earlier:
+            blocks.append({"type": "list", "title": "Runs that already existed when it was committed",
+                           "items": [{"text": f"{x['title']} (run {x['id']}, {x['status']}): {x['result']}",
+                                      "meta": ("this analysis" if x.get("same_analysis") else "another analysis")
+                                      + (f"; shared variables: {', '.join(x['shared_variables'])}"
+                                         if x.get("shared_variables") else "")} for x in earlier[:30]]})
+        if e.get("questions"):
+            blocks.append({"type": "list", "title": "Questions asked before it was committed",
+                           "items": [{"text": q} for q in e["questions"][:30]]})
         mine = [r for r in runs if (standing.get(r.id) or {}).get("commitment", {}) and
                 standing[r.id]["commitment"]["id"] == c["id"]]
         if mine:
             word = {"pre_committed": "Pre-committed", "exploratory": "Exploratory", "before": "Before the commitment"}
             blocks.append({"type": "table", "title": "Results under this commitment",
                            "columns": ["Run", "Date (UTC)", "Standing", "Result"],
-                           "rows": [[r.id, _when(r.created_at), word[standing[r.id]["status"]]
+                           "rows": [[f"{r.title} ({r.id})", _when(r.created_at), word[standing[r.id]["status"]]
                                      + (f" ({len(standing[r.id]['deviations'])} deviation"
                                         f"{'s' if len(standing[r.id]['deviations']) != 1 else ''})"
                                         if standing[r.id]["deviations"] else ""),
                                      (r.comparison or {}).get("summary") or (r.interpretation or {}).get("headline")
                                      or r.status] for r in mine],
                            "note": "Pre-committed: runs of the committed plan version. Exploratory: other runs of the "
-                                   "same analysis, made after the commitment."})
+                                   "same analysis, made after the commitment. Before the commitment: runs that "
+                                   "already existed, listed in what had been seen."})
             for r in mine:
                 devs = standing[r.id]["deviations"]
                 if devs:
@@ -151,7 +165,8 @@ def _commitments_section(db: Session, project: Project) -> dict | None:
                  and not standing[r.id].get("commitment")]
     if uncovered:
         blocks.append({"type": "paragraph", "text": f"{len(uncovered)} other run{'s' if len(uncovered) != 1 else ''} "
-                       "are not covered by any commitment and are exploratory: "
+                       f"{'is' if len(uncovered) == 1 else 'are'} not covered by any commitment and "
+                       f"{'is' if len(uncovered) == 1 else 'are'} exploratory: "
                        + ", ".join(f"{r.id} ({r.title})" for r in uncovered[:20]) + "."})
     return {"id": "commitments", "title": "Pre-committed and exploratory results", "blocks": blocks}
 

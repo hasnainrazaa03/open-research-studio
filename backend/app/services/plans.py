@@ -335,7 +335,10 @@ def approve(db: Session, plan: Plan) -> Plan:
 
 
 def start_run(db: Session, plan: Plan) -> Run:
-    if plan.status != "approved":
+    from .commitments import for_plan
+
+    # A committed version stays runnable after an edit supersedes it: it is the record of what was planned.
+    if plan.status != "approved" and not (plan.status == "superseded" and for_plan(db, plan)):
         raise PlanError("Approve the plan before running it.")
     errors, _ = validate_plan(db, plan)
     if errors:
