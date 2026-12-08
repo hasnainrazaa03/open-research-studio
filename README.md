@@ -271,17 +271,18 @@ e2e/container_check.py  checks a running container (scripts/compose_check.sh dep
 - **Logs** go to standard error: readable text by default, one JSON object per line with `ORS_LOG_FORMAT=json` (the container's setting, so `docker compose logs app` feeds a log collector as is). The request log has one line per request: method, the route as a template (`/api/projects/{project_id}`, never the query string), status, duration, size, client address and a request id (`X-Request-ID`, echoed back). Never bodies, headers, cookies or file contents; the values of keys, tokens, secrets and passwords are masked in every line. Successful health checks are not logged.
 - **Health:** `GET /api/health/live` (the process answers; the container's health check) and `GET /api/health/ready` (the database answers at the current schema, the data folder is writable, and its disk has at least `ORS_MIN_FREE_MB`, 500 MB, free; 503 with the names of what failed). Both answer without signing in and reveal nothing else.
 - **Storage:** Settings & privacy → Storage and backups shows where the data is, what the app uses (projects, database, backups), the free space, and every project's size, largest first; it warns when the disk is nearly full.
-- **Backups:** `python -m app.backup create [archive]` (`make backup`) writes one `.tar.gz` while the app keeps running: a consistent copy of the database (SQLite's online backup), every project's files and run outputs, and a manifest with each file's SHA-256 (`verify` checks an archive). Runs in progress, earlier backups and the sign-in secrets are left out. By default it goes to `data/backups/`; **keep a copy elsewhere**, since a backup on the same disk does not survive the disk.
+- **Backups:** `python -m app.backup create [archive]` (`make backup`) writes one `.tar.gz` while the app keeps running: a consistent copy of the database (SQLite's online backup), every project's files and run outputs, and a manifest with each file's SHA-256 (`verify` checks an archive). Runs still in progress are recorded as not finished (run them again), without their partial outputs; earlier backups and the sign-in secrets are left out. Every file the database refers to must be readable, or the backup fails and names it; a backup that fails or is stopped leaves nothing behind, and one that would not fit on the disk is refused before it starts. By default it goes to `data/backups/`; **keep a copy elsewhere**, since a backup on the same disk does not survive the disk.
   - Restore with `python -m app.backup restore <archive> --data-dir <new empty folder>` (`make restore archive=… dir=…`), then start the app with `ORS_DATA_DIR` pointing there. It writes only into an empty folder, checks every file against the manifest before putting anything in place, refuses links and paths outside the folder, upgrades an archive from an older version, and refuses one from a newer version.
   - With Docker Compose:
     ```bash
     docker compose exec -u ors app python -m app.backup create /data/backups/today.tar.gz
     docker compose cp app:/data/backups/today.tar.gz .                     # off the server's volume
+    chmod a+r today.tar.gz            # the app's user (uid 10001) must be able to read it when restoring
     # restore into a new installation (an empty volume), e.g. on another server:
     docker compose run --rm -v "$PWD/today.tar.gz:/restore.tar.gz:ro" app python -m app.backup restore /restore.tar.gz
     docker compose up -d
     ```
-    The restored installation uses `ORS_PASSWORD` or generates a new password. `make compose-check` does exactly this round trip and checks that every project and run came back.
+    Restoring needs an empty volume: to replace an installation's data on the same server, copy the backup off first, then `docker compose down -v` (this deletes the volume) before restoring. The restored installation uses `ORS_PASSWORD` or generates a new password. `make compose-check` does exactly this round trip and checks that every project and run came back.
 
 ## Changing the database schema
 

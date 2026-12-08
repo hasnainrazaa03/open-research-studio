@@ -227,3 +227,197 @@ def test_backup_command_line(tmp_path, project):
     done = run("restore", str(tmp_path / "cli.tar.gz"), "--data-dir", str(tmp_path / "new"))
     assert done.returncode == 0 and "Restored" in done.stdout
     assert sqlite3.connect(tmp_path / "new" / "studio.db").execute("SELECT count(*) FROM projects").fetchone()[0] >= 1
+
+
+# --- backups that cannot be complete fail cleanly; restores keep what they should ---------------------------------------
+
+def _copy_data(tmp_path: Path) -> Path:
+    """A copy of the test workspace to break things in (never the shared one)."""
+    import shutil as sh
+
+    from app.schema import backup_database
+
+    d = tmp_path / "data"
+    d.mkdir()
+    backup_database(settings.db_path, d, "x").rename(d / "studio.db")
+    sh.copytree(settings.projects_dir, d / "projects", symlinks=True)
+    return d
+
+
+def _leftovers(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+def test_an_unreadable_file_fails_the_backup_and_leaves_nothing(tmp_path, project):
+    d = _copy_data(tmp_path)
+    victim = next((d / "projects" / project["id"] / "files").rglob("*.csv"))
+    victim.chmod(0o000)
+    try:
+        with pytest.raises(BackupError, match="cannot be read") as err:
+            backup.create(tmp_path / "out" / "b.tar.gz", data_dir=d)
+        assert victim.name in str(err.value)
+    finally:
+        victim.chmod(0o444)
+    assert _leftovers(tmp_path / "out") == []
+
+
+def test_a_file_the_database_needs_but_is_gone_fails_the_backup(tmp_path, project):
+    d = _copy_data(tmp_path)
+    victim = next((d / "projects" / project["id"] / "files").rglob("*.csv"))
+    victim.chmod(0o644)
+    victim.unlink()
+    with pytest.raises(BackupError, match="missing from the data folder"):
+        backup.create(tmp_path / "out" / "b.tar.gz", data_dir=d)
+    assert _leftovers(tmp_path / "out") == []
+
+
+def test_a_failure_midway_leaves_no_partial_archive(tmp_path, project, monkeypatch):
+    d = _copy_data(tmp_path)
+    real = tarfile.TarFile.addfile
+    calls = {"n": 0}
+
+    def disk_full(self, ti, fileobj=None):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise OSError(28, "No space left on device")
+        return real(self, ti, fileobj)
+
+    monkeypatch.setattr(tarfile.TarFile, "addfile", disk_full)
+    with pytest.raises(OSError):
+        backup.create(tmp_path / "out" / "b.tar.gz", data_dir=d)
+    assert _leftovers(tmp_path / "out") == []  # no .partial file, no temporary database copy
+
+
+def test_a_backup_that_would_not_fit_is_refused_before_it_starts(tmp_path, project, monkeypatch):
+    import collections
+
+    monkeypatch.setattr(backup.shutil, "disk_usage", lambda p: collections.namedtuple("u", "total used free")(1, 1, 10))
+    with pytest.raises(BackupError, match="Not enough free space"):
+        backup.create(tmp_path / "out" / "b.tar.gz")
+    assert _leftovers(tmp_path / "out") == []
+
+
+def test_runs_in_progress_are_restored_as_not_finished_without_partial_outputs(tmp_path, project):
+    d = _copy_data(tmp_path)
+    con = sqlite3.connect(d / "studio.db")
+    con.execute("INSERT INTO runs (id, project_id, kind, title, status, mode, code_origin, sandbox, inputs, "
+                "plan_snapshot, plan_hash, code, command, environment, params, logs, outputs, interpretation, "
+                "comparison, provider, citations, limitations, error, created_at) VALUES ('inflight0001', ?, "
+                "'analysis', 'Run', 'running', 'executed', 'template', '{}', '[]', '{}', '', '', '', '{}', '{}', "
+                "'', '{}', '{}', '{}', '{}', '[]', '[]', '{}', '2026-12-07')", (project["id"],))
+    con.commit()
+    con.close()
+    partial_out = d / "projects" / project["id"] / "runs" / "inflight0001" / "outputs" / "half.csv"
+    partial_out.parent.mkdir(parents=True)
+    partial_out.write_text("a,b\n1,")
+    out = backup.create(tmp_path / "b.tar.gz", data_dir=d)
+    assert out["unfinished_runs"] == 1
+    with tarfile.open(tmp_path / "b.tar.gz") as tar:
+        assert not any("inflight0001" in n for n in tar.getnames())
+    backup.restore(tmp_path / "b.tar.gz", tmp_path / "r")
+    status, error = sqlite3.connect(tmp_path / "r" / "studio.db").execute(
+        "SELECT status, error FROM runs WHERE id = 'inflight0001'").fetchone()
+    assert status == "failed" and "still in progress when the backup was made" in error
+    assert sqlite3.connect(d / "studio.db").execute(
+        "SELECT status FROM runs WHERE id = 'inflight0001'").fetchone() == ("running",)  # the live database untouched
+
+
+def test_restore_keeps_originals_read_only_and_tolerates_finder_files(tmp_path, project):
+    backup.create(tmp_path / "b.tar.gz")
+    target = tmp_path / "r"
+    target.mkdir()
+    (target / ".DS_Store").write_bytes(b"\0")
+    backup.restore(tmp_path / "b.tar.gz", target)
+    original = next((target / "projects" / project["id"] / "files").rglob("*.csv"))
+    assert oct(original.stat().st_mode & 0o777) == "0o444"
+
+
+def test_an_unreadable_archive_says_so_not_that_it_is_damaged(tmp_path, project):
+    arch = tmp_path / "b.tar.gz"
+    backup.create(arch)
+    arch.chmod(0o000)
+    try:
+        with pytest.raises(BackupError, match="cannot be read by this user") as err:
+            backup.restore(arch, tmp_path / "r")
+        assert "chmod a+r" in str(err.value) and "damaged" not in str(err.value)
+    finally:
+        arch.chmod(0o600)
+
+
+def test_a_restore_that_cannot_be_upgraded_leaves_the_folder_empty(tmp_path, project):
+    good = tmp_path / "b.tar.gz"
+    backup.create(good)
+    broken = tmp_path / "broken.tar.gz"
+
+    def old_db(name, data):
+        if name != "studio.db":
+            return data
+        db = tmp_path / "old.db"
+        db.write_bytes(data)
+        con = sqlite3.connect(db)
+        con.execute("DROP TABLE alembic_version")
+        con.execute("ALTER TABLE notes DROP COLUMN ref_kind")  # an old database this version cannot adopt
+        con.commit()
+        con.close()
+        return db.read_bytes()
+
+    _rewrite(good, broken, old_db)
+    m_changed = tmp_path / "broken2.tar.gz"
+
+    def fix_manifest(name, data):
+        if name != "manifest.json":
+            return data
+        m = json.loads(data)
+        import hashlib
+
+        db = (tmp_path / "old.db").read_bytes()
+        m["files"]["studio.db"] = {"size": len(db), "sha256": hashlib.sha256(db).hexdigest()}
+        m["schema_revision"] = None
+        return json.dumps(m).encode()
+
+    _rewrite(broken, m_changed, fix_manifest)
+    with pytest.raises(BackupError, match="left empty again"):
+        backup.restore(m_changed, tmp_path / "t")
+    assert _leftovers(tmp_path / "t") == []
+
+
+# --- logs: the request id reaches the person and the log ------------------------------------------------------------
+
+def test_an_unexpected_error_is_logged_once_with_the_id_the_person_sees(client, monkeypatch, caplog):
+    from app.routers import projects as projects_router
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(projects_router, "storage_use", lambda: 1 / 0)
+    r = client.get("/api/storage")
+    rid = r.headers["x-request-id"]
+    assert r.status_code == 500 and rid in r.json()["error"]["hint"] and r.json()["error"]["request_id"] == rid
+    errors = [x for x in caplog.records if x.getMessage() == "Unhandled error"]
+    assert len(errors) == 1 and errors[0].fields["request_id"] == rid and errors[0].exc_info
+    line = [x for x in caplog.records if x.name == "ors.request"][-1]
+    assert line.fields["status"] == 500 and line.fields["bytes"] > 0
+    text = logs.TextFormatter().format(line)
+    assert f"id={rid}" in text and "B " in text
+
+
+def test_masking_survives_json_escaping_and_covers_late_secrets(monkeypatch):
+    monkeypatch.setattr(logs, "_SECRETS", [])
+    logs.add_secret('pa"ss\\word-123')
+    logs.add_secret("generated-pw-abcdef")
+    rec = logging.LogRecord("ors", logging.INFO, __file__, 1, "route /api/%s/x and %s",
+                            ('pa"ss\\word-123', "generated-pw-abcdef"), None)
+    out = logs.JsonFormatter().format(rec)
+    assert "word-123" not in out and "generated-pw" not in out and out.count("[redacted]") == 2
+
+
+def test_a_variable_naming_a_secrets_file_is_not_itself_masked(monkeypatch):
+    monkeypatch.setenv("ORS_PASSWORD_FILE", "/run/secrets/ors_password")
+    assert "/run/secrets/ors_password" not in logs._secret_values()
+
+
+def test_projects_with_nothing_stored_are_listed(client):
+    p = client.post("/api/projects", json={"kind": "dataset", "title": "Empty so far"}).json()
+    try:
+        row = next(x for x in client.get("/api/storage").json()["projects"] if x["id"] == p["id"])
+        assert row["total_bytes"] == 0 and row["title"] == "Empty so far"
+    finally:
+        client.delete(f"/api/projects/{p['id']}")

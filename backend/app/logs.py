@@ -12,11 +12,13 @@ are replaced by [redacted], so a secret that ends up in an error message does no
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
 import re
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -33,13 +35,23 @@ QUIET_PATHS = {"/api/health/live", "/api/health/ready"}
 ID_SEGMENT = re.compile(r"/[0-9a-f]{12}(?=/|$)")
 
 
+NOT_A_SECRET = re.compile(r"_(FILE|PATH|DIR)$", re.I)  # ORS_PASSWORD_FILE names a file; the file holds the secret
+
+
 def _secret_values() -> list[str]:
-    values = {v for k, v in os.environ.items() if SECRET_NAME.search(k) and len(v) >= 6}
+    values = {v for k, v in os.environ.items() if SECRET_NAME.search(k) and not NOT_A_SECRET.search(k) and len(v) >= 6}
     values |= {v for v in (settings.password, settings.secret_key) if v and len(v) >= 6}
     return sorted(values, key=len, reverse=True)
 
 
 _SECRETS = _secret_values()
+
+
+def add_secret(value: str) -> None:
+    """Mask a secret the app learned after starting (a generated password, one read from a file)."""
+    global _SECRETS
+    if value and len(value) >= 6 and value not in _SECRETS:
+        _SECRETS = sorted([*_SECRETS, value], key=len, reverse=True)
 
 
 def mask(text: str) -> str:
@@ -58,6 +70,8 @@ class JsonFormatter(logging.Formatter):
         out.update(getattr(record, "fields", None) or {})
         if record.exc_info:
             out["exception"] = self.formatException(record.exc_info)
+        # Mask the values before JSON escapes them (a secret with a quote or backslash would slip past afterwards).
+        out = {k: mask(v) if isinstance(v, str) else v for k, v in out.items()}
         return mask(json.dumps(out, ensure_ascii=False, default=str))
 
 
@@ -67,9 +81,14 @@ class TextFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         fields = getattr(record, "fields", None)
+        if fields:  # format a copy: other handlers (and tests) must see the record as it was logged
+            record = copy.copy(record)
         if fields and record.name == "ors.request":
-            record.msg, record.args = ("%s %s %s %sms %s" % (fields["method"], fields["route"], fields["status"],
-                                                             fields["ms"], fields["client"])), None
+            record.msg, record.args = ("%s %s %s %sms %sB %s id=%s" % (
+                fields["method"], fields["route"], fields["status"], fields["ms"], fields["bytes"], fields["client"],
+                fields["request_id"])), None
+        elif fields and fields.get("request_id"):
+            record.msg, record.args = f"{record.getMessage()} (request id {fields['request_id']})", None
         return mask(super().format(record))
 
 
@@ -85,6 +104,13 @@ def setup_logging() -> None:
         lg.handlers = []
         lg.propagate = True
     logging.getLogger("uvicorn.access").disabled = True  # replaced by the request log below
+    logging.captureWarnings(True)  # Python warnings go through the same handler (and masking)
+
+    def _thread_error(args: threading.ExceptHookArgs) -> None:
+        logging.getLogger("ors").error("Error in background thread %s", getattr(args.thread, "name", "?"),
+                                       exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    threading.excepthook = _thread_error
 
 
 _log = logging.getLogger("ors.request")
@@ -109,11 +135,11 @@ class RequestLog:
         incoming = dict(scope.get("headers") or []).get(b"x-request-id", b"").decode("latin-1")
         rid = incoming if REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex[:16]
         start = time.perf_counter()
-        sent = {"status": 500, "bytes": 0}
+        sent = {"status": 500, "bytes": 0, "started": False}
 
         async def send_logged(message: Message) -> None:
             if message["type"] == "http.response.start":
-                sent["status"] = message["status"]
+                sent["status"], sent["started"] = message["status"], True
                 MutableHeaders(scope=message)["X-Request-ID"] = rid
             elif message["type"] == "http.response.body":
                 sent["bytes"] += len(message.get("body", b""))
@@ -121,10 +147,21 @@ class RequestLog:
 
         try:
             await self.app(scope, receive, send_logged)
+        except Exception:  # anything the app did not handle: logged once, with the id the person is shown
+            logging.getLogger("ors").error("Unhandled error", exc_info=True, extra={"fields": {"request_id": rid}})
+            if not sent["started"]:
+                body = json.dumps({"error": {"message": "Something went wrong on the server.", "hint": (
+                    f"Try again. If it keeps happening, report it with the request id {rid} (the details are in the "
+                    "server's log)."), "request_id": rid}}).encode()
+                await send_logged({"type": "http.response.start", "status": 500, "headers": [
+                    (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+                await send_logged({"type": "http.response.body", "body": body})
         finally:
             status = sent["status"]
-            if not (scope.get("path") in QUIET_PATHS and status < 400):
+            quiet = scope.get("path") in QUIET_PATHS
+            if not (quiet and status < 400):
                 client = (scope.get("client") or ("", 0))[0]
-                _log.log(logging.ERROR if status >= 500 else logging.INFO, "request", extra={"fields": {
+                level = logging.WARNING if quiet else logging.ERROR if status >= 500 else logging.INFO
+                _log.log(level, "request", extra={"fields": {
                     "request_id": rid, "method": scope.get("method"), "route": _route(scope), "status": status,
                     "ms": round((time.perf_counter() - start) * 1000, 1), "bytes": sent["bytes"], "client": client}})

@@ -1,6 +1,7 @@
 """Operating the app: readiness (GET /api/health/ready) and storage use (GET /api/storage, shown in Settings)."""
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import stat
@@ -13,6 +14,8 @@ from .config import settings
 from .db import SessionLocal, engine
 from .models import Project
 
+_log = logging.getLogger("ors.ops")
+
 
 def readiness() -> tuple[bool, dict]:
     """Whether this server can do its work now. Names only what failed; details stay in the server log."""
@@ -23,15 +26,17 @@ def readiness() -> tuple[bool, dict]:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         checks["database"] = "ok" if current_revision() == head_revision() else "schema not up to date"
-    except Exception:  # noqa: BLE001 - any failure means not ready
+    except Exception as exc:  # noqa: BLE001 - any failure means not ready
         checks["database"] = "unavailable"
+        _log.warning("Not ready: the database cannot be used (%s)", exc)
     probe = settings.data_dir / f".ready-{uuid.uuid4().hex[:8]}"
     try:
         probe.write_bytes(b"ok")
         probe.unlink()
         checks["data_folder"] = "ok"
-    except OSError:
+    except OSError as exc:
         checks["data_folder"] = "not writable"
+        _log.warning("Not ready: the data folder is not writable (%s)", exc)
     try:
         free = shutil.disk_usage(settings.data_dir).free
         checks["disk_space"] = "ok" if free >= settings.min_free_mb * 2**20 else "low"
@@ -74,10 +79,17 @@ def storage_use() -> dict:
         title, kind, sample = titles.get(d.name, (None, None, False))
         projects.append({"id": d.name, "title": title, "kind": kind, "is_sample": sample, "files_bytes": files,
                          "runs_bytes": runs + other, "total_bytes": files + runs + other, "orphan": title is None})
-    projects.sort(key=lambda p: p["total_bytes"], reverse=True)
+    on_disk = {p["id"] for p in projects}
+    for pid, (title, kind, sample) in titles.items():  # projects with nothing stored yet
+        if pid not in on_disk:
+            projects.append({"id": pid, "title": title, "kind": kind, "is_sample": sample, "files_bytes": 0,
+                             "runs_bytes": 0, "total_bytes": 0, "orphan": False})
+    projects.sort(key=lambda p: (p["total_bytes"], p["title"] or ""), reverse=True)
     database = sum(p.stat().st_size for p in data.glob("studio.db*") if p.is_file())
     backups_dir = data / "backups"
-    archives = sorted(backups_dir.glob("ors-backup-*.tar.gz")) if backups_dir.is_dir() else []
+    archives = sorted((p for p in backups_dir.glob("*.tar.gz") if p.is_file()), key=lambda p: p.stat().st_mtime) \
+        if backups_dir.is_dir() else []
+    partial = list(backups_dir.glob("*.partial")) if backups_dir.is_dir() else []
     automatic = sorted(backups_dir.glob("studio-*-before-*.db")) if backups_dir.is_dir() else []
     jobs = _tree_size(settings.jobs_dir)
     projects_total = sum(p["total_bytes"] for p in projects)
@@ -101,5 +113,6 @@ def storage_use() -> dict:
             "archives": len(archives), "archives_bytes": sum(p.stat().st_size for p in archives),
             "newest_archive": archives[-1].name if archives else None,
             "automatic": len(automatic), "automatic_bytes": sum(p.stat().st_size for p in automatic),
+            "incomplete": len(partial), "incomplete_bytes": sum(p.stat().st_size for p in partial),
         },
     }

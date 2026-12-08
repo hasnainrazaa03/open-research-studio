@@ -46,11 +46,11 @@ db-revision:      ## Write a schema migration from model changes: make db-revisi
 	  && .venv/bin/alembic revision --autogenerate -m "$(m)"
 
 backup:           ## Back up the data folder (the app may keep running): make backup [out=path.tar.gz]
-	cd backend && .venv/bin/python -m app.backup create $(if $(out),"$(abspath $(out))",)
+	PYTHONPATH=backend backend/.venv/bin/python -m app.backup create $(if $(out),"$(out)",)
 
 restore:          ## Restore a backup into an EMPTY folder: make restore archive=x.tar.gz dir=/path/to/new-data
 	@test -n "$(archive)" -a -n "$(dir)" || { echo 'Usage: make restore archive=<backup.tar.gz> dir=<new empty folder>'; exit 1; }
-	cd backend && .venv/bin/python -m app.backup restore "$(abspath $(archive))" --data-dir "$(abspath $(dir))"
+	PYTHONPATH=backend backend/.venv/bin/python -m app.backup restore "$(archive)" --data-dir "$(dir)"
 
 image:            ## Build the app's container image (web app + API) as open-research-studio:local
 	docker build -t open-research-studio:local .

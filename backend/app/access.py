@@ -141,6 +141,9 @@ def _build() -> AccessConfig:
                     "Set ORS_PASSWORD to choose your own.", settings.host, how)
     if not password:
         return AccessConfig(mode="local", proxies=proxies)
+    from .logs import add_secret
+
+    add_secret(password)  # also when generated or read from a file, it must never reach the log
     secret = (settings.secret_key or _private_file(settings.data_dir / ".secret-key",
                                                    lambda: secrets.token_hex(32))).encode()
     salt = os.urandom(16)

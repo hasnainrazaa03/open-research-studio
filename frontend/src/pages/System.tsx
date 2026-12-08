@@ -169,7 +169,8 @@ function StorageCard() {
       <p className="small muted" style={{ margin: 0 }}>
         {b.archives ? <>{b.archives} backup{b.archives === 1 ? "" : "s"} here ({fmtBytes(b.archives_bytes)}), the newest <span className="mono">{b.newest_archive}</span>. </> : <>No backups yet. </>}
         {b.automatic ? <>{b.automatic} automatic cop{b.automatic === 1 ? "y" : "ies"} of the database made before upgrades ({fmtBytes(b.automatic_bytes)}). </> : null}
-        Make a backup with <code>{backupCmd}</code>, and keep a copy off this {inContainer ? "server" : "computer"}: a backup on the same disk does not survive the disk. README → Backups explains restoring.
+        {b.incomplete ? <>{b.incomplete} incomplete backup file{b.incomplete === 1 ? "" : "s"} ({fmtBytes(b.incomplete_bytes)}, ending in .partial) from a backup that stopped: safe to delete. </> : null}
+        Make a backup with <code>{backupCmd}</code>, and keep a copy off this {inContainer ? "server" : "computer"}: a backup on the same disk does not survive the disk. README → Logs, health and backups explains restoring.
       </p>
     </section>
   );

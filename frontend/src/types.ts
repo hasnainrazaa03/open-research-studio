@@ -252,7 +252,7 @@ export interface StorageUse {
   disk: { total_bytes: number | null; free_bytes: number | null };
   low_disk: boolean;
   projects: { id: string; title: string | null; kind: "paper" | "dataset" | null; is_sample: boolean; files_bytes: number; runs_bytes: number; total_bytes: number; orphan: boolean }[];
-  backups: { bytes: number; archives: number; archives_bytes: number; newest_archive: string | null; automatic: number; automatic_bytes: number };
+  backups: { bytes: number; archives: number; archives_bytes: number; newest_archive: string | null; automatic: number; automatic_bytes: number; incomplete: number; incomplete_bytes: number };
 }
 
 /** How this installation is protected (GET /api/auth/status). */
