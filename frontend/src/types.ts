@@ -220,8 +220,9 @@ export interface SampleFlowRow {
 export interface SampleFlow {
   rows: SampleFlowRow[];
   first_divergence: number | null;
-  explanation: { step: string; difference: number; after: string | null; direction: string;
-    acting: { text: string; evidence?: string; quote?: string | null; step: string | null; removed: number | null; choice?: string; options?: string[] }[] } | null;
+  explanation: { step: string; difference: number; after: string | null; direction: string; load?: boolean;
+    acting: { text: string; evidence?: string; quote?: string | null; step: string | null; removed: number | null; choice?: string; options?: string[] }[];
+    missing_restrictions?: { n: number; quote: string; page: number | null }[] } | null;
   unplaced: { n: number; stage: string; quote: string; page: number | null }[];
   n_stated: number;
 }

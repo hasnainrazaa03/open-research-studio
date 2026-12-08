@@ -898,3 +898,8 @@ main:focus { outline: none; }
 /* Sample-flow ledger: the step where the counts first differ. */
 .table tr.flow-first td { background: var(--bad-bg); }
 .table tr.flow-first .subtle, .callout .tiny.subtle { color: #4a5163; }  /* readable on the tinted background */
+.flow-table th[scope=row] { overflow-wrap: anywhere; white-space: normal; min-width: 12rem; }
+@media (max-width: 600px) { .flow-table th[scope=row] { min-width: 9rem; } .flow-table .tiny { font-size: 11px; } }
+.flow-quote summary { cursor: pointer; }
+.phone-only { display: none; }
+@media (max-width: 600px) { .phone-only { display: block; } }

@@ -150,16 +150,16 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                   <div key={f.id} className="row wrap" style={{ gap: 8 }}>
                     <EvidenceBadge ev={f.evidence} compact />
                     <span>Keep rows where</span>
-                    <select className="select" style={{ width: 170 }} value={f.column} onChange={(e) => change((d) => { d.sample.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>
+                    <select className="select" style={{ width: 170 }} value={f.column} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.column = e.target.value; }); })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>
                     <span>is between</span>
-                    <input className="input" style={{ width: 80 }} type="number" value={f.value[0]} onChange={(e) => change((d) => { d.sample.filters[i].value[0] = Number(e.target.value); })} />
+                    <input className="input" style={{ width: 80 }} type="number" value={f.value[0]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[0] = Number(e.target.value); }); })} />
                     <span>and</span>
-                    <input className="input" style={{ width: 80 }} type="number" value={f.value[1]} onChange={(e) => change((d) => { d.sample.filters[i].value[1] = Number(e.target.value); })} />
+                    <input className="input" style={{ width: 80 }} type="number" value={f.value[1]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[1] = Number(e.target.value); }); })} />
                     <Sources sources={f.sources} max={1} />
-                    <button className="icon-btn" aria-label="Remove filter" onClick={() => change((d) => { d.sample.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
+                    <button className="icon-btn" aria-label={`Remove filter ${i + 1}`} onClick={() => change((d) => { d.sample.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
                   </div>
                 ))}
-                <div><button className="btn xs" onClick={() => change((d) => { d.sample.filters.push({ id: `f${Date.now()}`, column: columns[0], op: "between", value: [0, 100], description: "Filter added by reviewer", evidence: "user", sources: [] }); })}><Icon name="plus" size={12} />Add filter</button></div>
+                <div><button className="btn xs" onClick={() => change((d) => { d.sample.filters.push({ id: `f${Date.now()}`, column: columns[0], op: "between", value: [0, 100], description: `Keep rows with ${columns[0]} between 0 and 100`, evidence: "user", sources: [] }); })}><Icon name="plus" size={12} />Add filter</button></div>
                 <label className="checkbox"><input type="checkbox" checked={sample.dropna?.enabled ?? true} onChange={(e) => change((d) => { d.sample.dropna.enabled = e.target.checked; })} />
                   {sample.dropna?.description} <EvidenceBadge ev={sample.dropna?.evidence ?? "inferred"} compact /><Sources sources={sample.dropna?.sources} max={1} /></label>
                 {(sample.transforms ?? []).map((t: any) => (
@@ -325,6 +325,14 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
       </div>
     </div>
   );
+}
+
+/** A filter edited in the plan: its description follows its values, and it is your decision from then on (the
+ *  sample-flow ledger and the run log show the description). */
+function relabel(f: any, edit: (f: any) => void) {
+  edit(f);
+  f.description = `Keep rows with ${f.column} between ${f.value?.[0]} and ${f.value?.[1]}`;
+  if (f.evidence !== "user") { f.evidence_original = f.evidence_original ?? f.evidence; f.evidence = "user"; }
 }
 
 export default function ReproduceTab({ state, reload, planId, setPlanId }: { state: PaperState; reload: () => Promise<void>; planId: string | null; setPlanId: (id: string | null) => void }) {

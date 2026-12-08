@@ -95,3 +95,59 @@ def test_reproduction_runs_carry_their_ledger(client):
         for p in client.get("/api/workspace").json()["projects"]:
             if p["id"] not in before:
                 client.delete(f"/api/projects/{p['id']}")
+
+
+def _doc(*texts):
+    return {"sentences": [{"text": t, "page": 1} for t in texts]}
+
+
+def test_the_count_nearest_its_keyword_is_taken():
+    cases = {
+        "The final analytic sample includes 1,425 respondents (n = 785 with broadband and n = 640 without).": (1425, "final"),
+        "Our final sample includes 980 participants (n = 512 in treatment, n = 468 in control).": (980, "final"),
+        "The final sample covers 1,172 respondents in 12 counties.": (1172, "final"),
+        "1,251 respondents remained after we excluded 749 respondents outside the age range.": (1251, "after"),
+        "Of the 2,600 respondents, 1,633 remain after restricting to working age.": (1633, "after"),
+        "We restrict the analytic sample to respondents aged 25 to 64, which leaves 1,633 respondents.": (1633, "after"),
+        "The survey has 1 234 respondents in the public extract.": (1234, "initial"),
+        "In total, 120 respondents were excluded because of missing income.": (120, "removed"),
+        "N = 2000 adults took part.": (2000, "mention"),
+    }
+    for text, want in cases.items():
+        got = [(s["n"], s["stage"]) for s in stated_sizes(_doc(text))]
+        assert got == [want], (text, got)
+    assert stated_sizes(_doc("After excluding missing data, 85 percent of respondents remain.")) == []
+
+
+def test_filters_match_sentences_by_whole_words_and_a_lacking_restriction_is_named():
+    doc = _doc("The public extract contains 3,000 respondents.",
+               "We first exclude 125 full-time students, which leaves 2,875 respondents.",
+               "Restricting the sample to respondents aged 25 to 64 leaves 1,763 respondents.")
+    flow = sample_flow(PLAN, _steps(3000, 1850, 1700, 1700), doc)
+    age = flow["rows"][1]
+    assert age["stated"] == 1763 and age["difference"] == 87  # not the students sentence ("25" is not "125")
+    e = flow["explanation"]
+    assert e["step"] == "Keep rows with age between 25 and 64" and e["difference"] == 87
+    assert [m["n"] for m in e["missing_restrictions"]] == [2875]  # the paper's restriction the plan lacks
+
+
+def test_edited_and_added_filters_are_labelled_by_what_they_do_now():
+    plan = {"sample": {**PLAN["sample"], "filters": [
+        {"description": "Keep rows with age between 25 and 64", "column": "age", "op": "between", "value": [18, 64],
+         "evidence": "stated", "sources": [{"quote": "aged 25 to 64"}]},
+        {"description": "Filter added by reviewer", "column": "student", "op": "==", "value": 0, "evidence": "user"},
+        {"description": "Filter added by reviewer", "column": "employed", "op": "==", "value": 1, "evidence": "user"}]},
+        "comparisons": []}
+    steps = {"steps": [{"step": "Loaded data", "rows": 2600}, {"step": "Keep rows with age between 25 and 64", "rows": 2000},
+                       {"step": "Filter added by reviewer", "rows": 1900}, {"step": "Filter added by reviewer", "rows": 1800},
+                       {"step": "Analytic sample", "rows": 1800}]}
+    rows = sample_flow(plan, steps, DOC)["rows"]
+    assert rows[1]["step"] == "Keep rows with age between 18 and 64"
+    assert rows[1]["decision"]["evidence"] == "edited in the plan" and rows[1]["decision"]["quote"] is None
+    assert rows[2]["step"] != rows[3]["step"] and "student" in rows[2]["step"] and "employed" in rows[3]["step"]
+
+
+def test_a_different_data_file_is_explained_as_such():
+    flow = sample_flow(PLAN, _steps(2500, 1600, 1550, 1550), DOC)
+    e = flow["explanation"]
+    assert flow["first_divergence"] == 0 and e.get("load") and "same file" in e["direction"] and e["acting"] == []

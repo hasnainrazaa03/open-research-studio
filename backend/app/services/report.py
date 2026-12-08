@@ -157,7 +157,9 @@ def paper_report(db: Session, project: Project) -> dict:
                       "value": f"{st['n_runs']}" + (f", of which {st['n_variants']} sensitivity variants" if st["n_variants"] else "")
                       + ("; another run is in progress" if st["in_progress"] else "")})
         facts.append({"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"})
-        flow = cmp.get("sample_flow")
+        from .papers.sample_flow import ledger_for
+
+        flow = ledger_for(db, run)
         if flow and flow.get("n_stated"):
             e = flow.get("explanation")
             facts.append({"label": "Sample flow", "value": (

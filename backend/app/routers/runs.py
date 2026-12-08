@@ -189,14 +189,12 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     p = db.get(Project, r.project_id)
     out = {**r.to_dict(full=True), "project": p.to_dict() if p else None,
            "current_data": file_ref(latest_file(db, r.project_id, "data"))}
-    if (r.kind == "reproduction" and r.code_origin != "uploaded" and r.status not in {"queued", "running"}
-            and "sample_flow" not in (r.comparison or {})):
-        # Runs made before the sample-flow ledger existed: computed from what they recorded (not stored).
-        from ..services.papers.sample_flow import sample_flow
+    if r.kind == "reproduction" and r.status not in {"queued", "running"} and "sample_flow" not in (r.comparison or {}):
+        # Runs made before the sample-flow ledger existed: computed from what they recorded (not stored), and only
+        # against the paper they were made with.
+        from ..services.papers.sample_flow import ledger_for
 
-        doc = latest_artifact(db, r.project_id, "paper_document")
-        out["comparison"] = {**(r.comparison or {}),
-                             "sample_flow": sample_flow(r.plan_snapshot or {}, r.outputs, doc.data if doc else None)}
+        out["comparison"] = {**(r.comparison or {}), "sample_flow": ledger_for(db, r)}
     return out
 
 

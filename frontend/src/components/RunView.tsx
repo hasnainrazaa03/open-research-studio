@@ -63,46 +63,59 @@ export function ExportMenu({ run }: { run: Run }) {
 
 const EV_WORD: Record<string, string> = { stated: "stated in the paper", supplement: "from supplementary material", user: "your decision", inferred: "inferred (not confirmed)" };
 
+function Quote({ text, page }: { text: string; page?: number | null }) {
+  const long = text.length > 160;
+  return long
+    ? <details className="tiny subtle flow-quote"><summary>“{text.slice(0, 150)}…”{page ? `, p. ${page}` : ""}</summary>“{text}”</details>
+    : <div className="tiny subtle">“{text}”{page ? `, p. ${page}` : ""}</div>;
+}
+
 /** The paper's stated sample sizes beside this run's row counts after each step, and where they first diverge. */
 function SampleFlowPanel({ flow }: { flow: SampleFlow }) {
   const e = flow.explanation;
   const signed = (d: number) => `${d > 0 ? "+" : "−"}${Math.abs(d).toLocaleString()}`;
   return (
-    <div className="card card-pad stack" aria-labelledby="sample-flow-title">
+    <section className="card card-pad stack" role="region" aria-labelledby="sample-flow-title">
       <div className="row between wrap"><h3 id="sample-flow-title">Sample flow</h3>
         <span className="small subtle">{flow.n_stated ? `${flow.n_stated} step${flow.n_stated === 1 ? "" : "s"} with a count stated in the paper` : "The paper states no count for these steps"}</span></div>
+      <div className="tiny subtle phone-only">The table scrolls sideways: the paper's counts and the differences are on the right.</div>
       <div className="table-wrap" style={{ boxShadow: "none" }}>
-        <table className="table" aria-label="Rows after each step of building the analytic sample, beside the paper's stated counts">
-          <thead><tr><th>Step</th><th className="num">This run</th><th className="num">Paper states</th><th className="num">Difference</th></tr></thead>
+        <table className="table flow-table" aria-label="Rows after each step of building the analytic sample, beside the paper's stated counts">
+          <thead><tr><th scope="col">Step</th><th scope="col" className="num">This run</th><th scope="col" className="num">Paper states</th><th scope="col" className="num">Difference</th></tr></thead>
           <tbody>{flow.rows.map((r, i) => (
-            <tr key={i} className={i === flow.first_divergence ? "flow-first" : undefined} aria-current={i === flow.first_divergence ? "step" : undefined}>
-              <td>{r.step}{i === flow.first_divergence && <span className="badge bad" style={{ marginLeft: 6 }}>first difference</span>}
-                {r.source && <div className="tiny subtle">“{r.source.quote.length > 140 ? r.source.quote.slice(0, 140) + "…" : r.source.quote}”{r.source.page ? `, p. ${r.source.page}` : ""}</div>}</td>
+            <tr key={i} className={i === flow.first_divergence ? "flow-first" : undefined}>
+              <th scope="row" style={{ fontWeight: 400, textAlign: "left" }}>{r.step}{i === flow.first_divergence && <span className="badge bad" style={{ marginLeft: 6 }}>first difference</span>}
+                {r.source && <Quote text={r.source.quote} page={r.source.page} />}</th>
               <td className="num">{r.rows == null ? "—" : r.rows.toLocaleString()}</td>
-              <td className="num">{r.stated == null ? <span className="subtle">—</span> : r.stated.toLocaleString()}</td>
-              <td className="num">{r.status === "match" ? <span className="badge ok"><Icon name="check" size={11} stroke={2.6} />same</span> : r.status === "mismatch" ? <strong style={{ color: "var(--bad)" }}>{signed(r.difference!)}</strong> : ""}</td>
+              <td className="num">{r.stated == null ? <span className="subtle">—<span className="sr-only"> no count stated</span></span> : r.stated.toLocaleString()}</td>
+              <td className="num">{r.status === "match" ? <span className="badge ok"><Icon name="check" size={11} stroke={2.6} />same</span> : r.status === "mismatch" ? <strong style={{ color: "var(--bad)" }}>{signed(r.difference!)}</strong> : <span className="subtle">—<span className="sr-only"> nothing to compare</span></span>}</td>
             </tr>))}</tbody>
         </table>
       </div>
       {e ? (
         <Callout tone="warn" title={`The counts first differ at “${e.step}”: ${signed(e.difference)} rows`}>
-          <div className="small">This run has {e.direction}.{e.after ? ` Up to “${e.after}” the counts agree, so the difference arises in the steps after it:` : " The steps acting before this point:"}</div>
-          <ul className="clean small" style={{ marginTop: 6 }}>
-            {e.acting.map((a, i) => (
-              <li key={i}><strong>{a.text}</strong>{a.removed ? ` (removed ${a.removed.toLocaleString()} rows)` : a.removed === 0 && a.choice ? " (changes no row count here)" : ""}
-                {a.evidence && <span className="muted"> — {EV_WORD[a.evidence] ?? a.evidence}</span>}
-                {a.choice && <span className="muted">; current choice: {a.choice}{a.options?.length ? ` (options: ${a.options.join(" · ")})` : ""}</span>}
-                {a.quote && <div className="tiny subtle">“{a.quote.length > 160 ? a.quote.slice(0, 160) + "…" : a.quote}”</div>}</li>))}
-          </ul>
-          <div className="small muted" style={{ marginTop: 6 }}>Change the decision in the plan (or try the alternatives with “Try the other decisions”) and compare the counts again.</div>
+          {e.load ? <div className="small">This run has {e.direction}. Every later count is affected, so compare the data first.</div> : <>
+            <div className="small">This run has {e.direction}.{e.after ? ` Up to “${e.after}” the counts agree, so the difference arises in the steps after it:` : " The steps up to this point:"}</div>
+            {e.acting.length > 0 && <ul className="clean small" style={{ marginTop: 6 }}>
+              {e.acting.map((a, i) => (
+                <li key={i}><strong>{a.text}</strong>{a.removed ? ` (removed ${a.removed.toLocaleString()} rows)` : a.removed === 0 && a.choice ? " (changes no row count here)" : ""}
+                  {a.evidence && <span className="muted"> — {EV_WORD[a.evidence] ?? a.evidence}</span>}
+                  {a.choice && <span className="muted">; current choice: {a.choice}{a.options?.length ? ` (options: ${a.options.join(" · ")})` : ""}</span>}
+                  {a.quote && <Quote text={a.quote} />}</li>))}
+            </ul>}
+            {!!e.missing_restrictions?.length && <div className="small" style={{ marginTop: 6 }}>The paper also states {e.missing_restrictions.length === 1 ? "a restriction" : "restrictions"} that no step of the plan matched, perhaps missing from the plan:
+              <ul className="clean small">{e.missing_restrictions.map((m, i) => <li key={i}>{m.n.toLocaleString()}: <Quote text={m.quote} page={m.page} /></li>)}</ul></div>}
+            <div className="small muted" style={{ marginTop: 6 }}>Change the decision in the plan (or try the alternatives with “Try the other decisions”) and compare the counts again.</div>
+          </>}
         </Callout>
       ) : flow.n_stated > 0 ? (
         <div className="small" style={{ color: "var(--ok)" }}><Icon name="check" size={13} /> The row counts match every count the paper states.</div>
       ) : null}
       {flow.unplaced.length > 0 && (
-        <div className="small muted">Other counts the paper states, not tied to a step: {flow.unplaced.map((u, i) => <span key={i}>{i ? "; " : ""}{u.n.toLocaleString()} (“{u.quote.length > 100 ? u.quote.slice(0, 100) + "…" : u.quote}”{u.page ? `, p. ${u.page}` : ""})</span>)}.</div>
+        <div className="small muted">Other counts the paper states, not tied to a step:
+          <ul className="clean small">{flow.unplaced.map((u, i) => <li key={i}>{u.n.toLocaleString()} <Quote text={u.quote} page={u.page} /></li>)}</ul></div>
       )}
-    </div>
+    </section>
   );
 }
 

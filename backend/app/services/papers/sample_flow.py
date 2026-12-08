@@ -3,9 +3,14 @@ building the analytic sample, with the first step where they diverge and the dec
 
 Replication guides ask people to trace this by hand ("the public extract contains 2,600 respondents … leaves 1,633
 … the final analytic sample includes 1,500"). Here the run already logs its row count after each step (load, each
-filter, dropping incomplete rows, dropping values a log cannot take, the analytic sample), and the paper's sentences
-that state a count are read from its text. Every stated count is shown with its quote; a count that cannot be tied
-to a step is listed, not dropped.
+filter in order, dropping incomplete rows, dropping values a log cannot take, the analytic sample), and the paper's
+sentences that state a count are read from its text.
+
+Reading counts from prose is error-prone, so it is done conservatively and shown with its evidence: in each sentence
+the count nearest the words that say what it is ("leaves 1,633", "1,251 remained", "the final sample includes
+1,500") is taken, not subgroup counts in parentheses ("n = 785 with …"), percentages or counts of something else
+("in 12 counties" is never the sample). Every stated count is shown with its quote; a count that cannot be tied to a
+step is listed, not dropped, and one that looks like a restriction the plan lacks is named in the explanation.
 """
 from __future__ import annotations
 
@@ -14,85 +19,155 @@ import re
 UNITS = (r"respondents|observations|obs|participants|individuals|households|students|adults|children|people|persons|"
          r"cases|rows|firms|schools|districts|subjects|patients|women|men|workers|employees|records|units|countries|"
          r"counties|villages|youths|families|pupils|teachers|mothers|users")
-N_UNIT = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{2,7})\s+(?:[A-Za-z\-]+\s+){0,3}?(" + UNITS + r")\b", re.I)
-N_EQ = re.compile(r"\b[Nn]\s*=\s*(\d{1,3}(?:,\d{3})+|\d{2,7})\b")
+NUM = r"(\d{1,3}(?:[,   ]\d{3})+|\d{2,7})"
+N_UNIT = re.compile(r"(?<![\d.,])" + NUM + r"\s+((?:[A-Za-z\-]+\s+){0,3}?)(" + UNITS + r")\b", re.I)
+N_EQ = re.compile(r"\b[Nn]\s*=\s*" + NUM + r"\b")
 FINAL = re.compile(r"final (analytic |analysis |estimation )?sample|analytic sample|analysis sample|estimation sample|"
                    r"sample (used|for (the )?analysis)", re.I)
-AFTER = re.compile(r"\b(leaves|leaving|left|remain(s|ing|ed)?|resulting in|reduc(es|ed|ing) (the sample )?to|"
-                   r"after (excluding|dropping|removing|restricting|deleting))\b", re.I)
+FORWARD = re.compile(r"\b(leaves|leaving|left with|resulting in|results in|reduc(es|ed|ing) (the sample )?to|"
+                     r"yield(s|ing|ed)?)\b", re.I)
+BACKWARD = re.compile(r"\b(remain(s|ing|ed)?|were left|was left|are left)\b", re.I)
+FINAL_VERB = re.compile(r"\b(includes|included|comprises|comprised|covers|covered|contains|contained|consists of|"
+                        r"consisted of|of|is|was|has|had|totals?)\b|=", re.I)
 INITIAL = re.compile(r"\b(contains|extract|full (data|sample)|original (data|sample)|initial (data|sample)|"
-                     r"raw data|total of|in total|public[- ]use|downloaded|survey (includes|covers))\b", re.I)
+                     r"raw data|public[- ]use|downloaded|survey (includes|covers)|dataset (has|includes|contains))\b",
+                     re.I)
+BARE_BEFORE = re.compile(r"(?<![\d.,])" + NUM + r"\s+(?:\w+\s+){0,1}?(remain|remained|remaining|were left)\b", re.I)
+BARE_AFTER = re.compile(r"\b(leaves|leaving|left with|resulting in|reduced to)\s+(?:\w+\s+){0,2}?" + NUM + r"(?![\d.,]*\s*%)", re.I)
+REMOVAL = re.compile(r"\b(exclud\w*|drop\w*|remov\w*|delet\w*|omit\w*|discard\w*)\b", re.I)
 MISSING = re.compile(r"\bmissing|incomplete|complete case|listwise", re.I)
+PERCENT = re.compile(r"\b(percent|per cent)\b|%", re.I)
 
 
 def _n(text: str) -> int:
-    return int(text.replace(",", ""))
+    return int(re.sub(r"[,   ]", "", text))
+
+
+def _candidates(text: str) -> list[dict]:
+    """Counts in a sentence with their positions, leaving out percentages and counts inside parentheses when the
+    sentence also has a count outside them (subgroups: "1,425 respondents (n = 785 with …)")."""
+    out = []
+    for m in N_UNIT.finditer(text):
+        if PERCENT.search(m.group(2) or ""):
+            continue
+        out.append({"n": _n(m.group(1)), "start": m.start(), "end": m.end(), "unit": m.group(3).lower()})
+    for m in N_EQ.finditer(text):
+        out.append({"n": _n(m.group(1)), "start": m.start(), "end": m.end(), "unit": "n"})
+    # A bare count right before "remain" or right after "leaves" ("1,633 remain", "leaving 1,500") is a count too.
+    for m in BARE_BEFORE.finditer(text):
+        out.append({"n": _n(m.group(1)), "start": m.start(1), "end": m.end(1), "unit": "implied"})
+    for m in BARE_AFTER.finditer(text):
+        out.append({"n": _n(m.group(2)), "start": m.start(2), "end": m.end(2), "unit": "implied"})
+    seen_at: set[int] = set()
+    out = [c for c in sorted(out, key=lambda c: c["start"]) if not (c["start"] in seen_at or seen_at.add(c["start"]))]
+    depth, inside = 0, []
+    for ch in text:
+        depth += ch == "("
+        inside.append(depth > 0)
+        depth -= ch == ")" and depth > 0
+    outer = [c for c in out if not inside[c["start"]]]
+    return sorted(outer or out, key=lambda c: c["start"])
+
+
+def _nearest(cands: list[dict], pos: int, forward: bool) -> dict | None:
+    pool = [c for c in cands if (c["start"] >= pos if forward else c["end"] <= pos)]
+    if not pool:
+        return None
+    return min(pool, key=lambda c: (c["start"] - pos) if forward else (pos - c["end"]))
 
 
 def stated_sizes(document: dict | None) -> list[dict]:
     """Sentences of the paper that state a sample size, each with its count and what kind of count it is:
-    initial (the data as obtained), after (left after a restriction), final (the analytic sample) or mention."""
+    initial (the data as obtained), after (left after a restriction), final (the analytic sample), removed (a number
+    of rows dropped) or mention."""
     out: list[dict] = []
     seen: set[tuple[int, str]] = set()
     for s in (document or {}).get("sentences", []):
         text = s.get("text") or ""
-        counts = [m.group(1) for m in N_UNIT.finditer(text)] + [m.group(1) for m in N_EQ.finditer(text)]
-        counts = [c for c in counts if not (len(c) == 4 and c.isdigit() and 1800 <= int(c) <= 2100)]  # years
-        if not counts:
+        cands = _candidates(text)
+        if not cands:
             continue
-        # "… restrict the analytic sample to …, which leaves 1,633" is a step on the way, not the final count.
-        stage = ("after" if AFTER.search(text) else "final" if FINAL.search(text)
-                 else "initial" if INITIAL.search(text) else "mention")
-        n = _n(counts[-1] if stage in {"after", "final"} else counts[0])
-        if n < 10 or (n, stage) in seen:
+        pick, stage = None, "mention"
+        mb, mf = BACKWARD.search(text), FORWARD.search(text)
+        if mb or mf:
+            stage = "after"
+            pick = (_nearest(cands, mb.start(), forward=False) if mb else None) or \
+                   (_nearest(cands, mf.end(), forward=True) if mf else None)
+        if pick is None and FINAL.search(text):
+            stage = "final"
+            m = FINAL.search(text)
+            verb = FINAL_VERB.search(text, m.end())
+            pick = _nearest(cands, verb.end() if verb else m.end(), forward=True) or _nearest(cands, m.start(), False)
+        if pick is None and REMOVAL.search(text):
+            stage, pick = "removed", cands[0]
+        if pick is None:
+            stage, pick = ("initial" if INITIAL.search(text) else "mention"), cands[0]
+        if pick["n"] < 10 or (pick["n"], stage) in seen:
             continue
-        seen.add((n, stage))
-        out.append({"n": n, "stage": stage, "quote": text, "page": s.get("page"), "missing": bool(MISSING.search(text))})
+        seen.add((pick["n"], stage))
+        out.append({"n": pick["n"], "stage": stage, "quote": text, "page": s.get("page"),
+                    "missing": bool(MISSING.search(text)), "words": set(re.findall(r"[a-z]+|\d+", text.lower()))})
     return out
 
 
-def _filter_tokens(f: dict) -> set[str]:
-    vals = f.get("value")
-    vals = vals if isinstance(vals, list) else [vals]
-    out = {str(int(v)) if isinstance(v, (int, float)) and float(v).is_integer() else str(v) for v in vals if v is not None}
-    out |= {w for w in re.findall(r"[a-z]{3,}", str(f.get("column", "")).lower())}
-    return out
+def _value_words(v) -> list[str]:
+    vals = v if isinstance(v, list) else [v]
+    return [str(int(x)) if isinstance(x, (int, float)) and float(x).is_integer() else str(x).lower()
+            for x in vals if x is not None]
+
+
+def _filter_words(f: dict) -> set[str]:
+    return set(_value_words(f.get("value"))) | set(re.findall(r"[a-z]{3,}", str(f.get("column", "")).lower()))
+
+
+def _filter_label(f: dict) -> tuple[str, bool]:
+    """The step's label from the filter as it is now, and whether it was edited since it was drafted (its
+    description no longer names its values)."""
+    desc = f.get("description") or ""
+    vals = _value_words(f.get("value"))
+    edited = bool(vals) and not all(re.search(r"(?<![\d.])" + re.escape(v) + r"(?![\d.])", desc.lower()) for v in vals)
+    if desc and not edited:
+        return desc, False
+    v, op = f.get("value"), f.get("op")
+    if op == "between" and isinstance(v, list) and len(v) == 2:
+        return f"Keep rows with {f.get('column')} between {v[0]} and {v[1]}", edited
+    return f"Keep rows with {f.get('column')} {op} {v}", edited
+
+
+def _choice_label(d: dict) -> str | None:
+    return next((o.get("label") for o in d.get("options", []) if o.get("value") == d.get("choice")), d.get("choice"))
 
 
 def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict | None:
-    """The ledger for one reproduction run, or None when the run logged no steps (it did not run, or the authors' code
-    ran and logs its own way)."""
+    """The ledger for one reproduction run, or None when the run logged no steps."""
     steps = list((outputs or {}).get("steps") or [])
     if not steps:
         return None
     sample = plan.get("sample") or {}
     stated = stated_sizes(document)
-    filters = {f.get("description"): f for f in sample.get("filters", [])}
+    filters = list(sample.get("filters", []))
     transforms = sample.get("transforms", [])
     decisions = {d.get("id"): d for d in sample.get("decisions", [])}
     used: set[int] = set()
 
-    def take(pred) -> dict | None:
-        for i, st in enumerate(stated):
-            if i not in used and pred(st):
-                used.add(i)
-                return st
-        return None
+    def take(pred, score=lambda s: 0) -> dict | None:
+        pool = [(i, st) for i, st in enumerate(stated) if i not in used and pred(st)]
+        if not pool:
+            return None
+        i, st = max(pool, key=lambda x: (score(x[1]), -x[0]))
+        used.add(i)
+        return st
 
     rows = []
-    for step in steps:
+    filter_i = 0
+    for k, step in enumerate(steps):
         label = step.get("step") or ""
         row = {"step": label, "rows": step.get("rows"), "stated": None, "source": None, "status": "none",
                "difference": None, "kind": "other", "decision": None}
-        f = filters.get(label)
-        if label == "Loaded data":
+        st = None
+        if k == 0 and label == "Loaded data":
             row["kind"] = "load"
             st = take(lambda s: s["stage"] == "initial")
-        elif f is not None:
-            row["kind"], row["decision"] = "filter", {"text": f.get("description"), "evidence": f.get("evidence"),
-                                                     "quote": ((f.get("sources") or [{}])[0] or {}).get("quote")}
-            toks = _filter_tokens(f)
-            st = take(lambda s: s["stage"] == "after" and any(t.lower() in s["quote"].lower() for t in toks))
         elif label.startswith("Dropped rows with missing values"):
             dn = sample.get("dropna") or {}
             row["kind"], row["decision"] = "dropna", {"text": dn.get("description"), "evidence": dn.get("evidence"),
@@ -101,14 +176,24 @@ def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict
         elif label.startswith("Kept rows with") and "required for log" in label:
             col = label[len("Kept rows with "):].split(" > 0")[0]
             d = decisions.get(f"zero_{col}") or {}
-            row["kind"], row["decision"] = "transform", {"text": d.get("question") or label, "evidence": d.get("evidence"),
-                                                        "choice": d.get("choice"), "quote": None}
-            st = None
+            row["kind"], row["decision"] = "transform", {
+                "text": d.get("question") or label, "evidence": d.get("evidence"), "choice": _choice_label(d),
+                "quote": None, "options": [o.get("label") for o in d.get("options", [])]}
         elif label == "Analytic sample":
             row["kind"] = "final"
             st = take(lambda s: s["stage"] == "final")
-        else:
-            st = None
+        elif filter_i < len(filters):
+            # Filters are logged in plan order, right after loading: matched by position, not by their description
+            # (which an edit may leave stale, and which two added filters can share).
+            f = filters[filter_i]
+            filter_i += 1
+            text, edited = _filter_label(f)
+            row["step"] = text
+            row["kind"], row["decision"] = "filter", {
+                "text": text, "evidence": "edited in the plan" if edited else f.get("evidence"),
+                "quote": None if edited else ((f.get("sources") or [{}])[0] or {}).get("quote")}
+            fw = _filter_words(f)
+            st = take(lambda s: s["stage"] == "after" and bool(fw & s["words"]), score=lambda s: len(fw & s["words"]))
         if st is not None:
             row["stated"], row["source"] = st["n"], {"quote": st["quote"], "page": st["page"]}
         rows.append(row)
@@ -116,10 +201,13 @@ def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict
     final = next((r for r in rows if r["kind"] == "final"), None)
     tables = [c for c in plan.get("comparisons", []) if c.get("kind") == "n" and c.get("reported") is not None]
     if final is not None and final["stated"] is None and tables:
-        # The table's "Observations" row is a statement of the analytic sample too.
-        try:
+        try:  # the table's "Observations" row is a statement of the analytic sample too
+            src = tables[0].get("source") or {}
             final["stated"] = int(float(tables[0]["reported"]))
-            final["source"] = {"quote": f"{tables[0].get('label') or 'Observations'} in the reproduced table", "page": None}
+            col = src.get("col")
+            final["source"] = {"quote": f"{src.get('row') or 'Observations'} row of {src.get('label') or 'the table'}"
+                                        + (f", column {col + 1}" if isinstance(col, int) else ""),
+                               "page": src.get("page"), "table": True}
         except (TypeError, ValueError):
             pass
     for r in rows:
@@ -127,33 +215,57 @@ def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict
             r["difference"] = r["rows"] - r["stated"]
             r["status"] = "match" if r["difference"] == 0 else "mismatch"
 
+    unplaced = [s for i, s in enumerate(stated) if i not in used and not any(r["stated"] == s["n"] for r in rows)]
     first = next((i for i, r in enumerate(rows) if r["status"] == "mismatch"), None)
     explanation = None
     if first is not None:
-        last_ok = max((i for i, r in enumerate(rows[:first]) if r["status"] == "match"), default=None)
-        between = rows[(last_ok + 1 if last_ok is not None else 0):first + 1]
-        acting = [r["decision"] | {"step": r["step"], "removed": (rows[rows.index(r) - 1]["rows"] - r["rows"])
-                                   if rows.index(r) > 0 else None}
-                  for r in between if r["decision"]]
-        # Choices that change no row count of their own but act in the same stretch (e.g. zeros kept with log(1+x)).
-        for t in transforms:
-            d = decisions.get(f"zero_{t.get('column')}")
-            if d and not any(a.get("text") == d.get("question") for a in acting) and rows[first]["kind"] == "final":
-                chosen = next((o.get("label") for o in d.get("options", []) if o.get("value") == d.get("choice")),
-                              d.get("choice"))
-                acting.append({"text": d.get("question"), "evidence": d.get("evidence"), "choice": chosen,
-                               "quote": None, "step": None, "removed": 0,
-                               "options": [o.get("label") for o in d.get("options", [])]})
         diff = rows[first]["difference"]
-        explanation = {
-            "step": rows[first]["step"], "difference": diff,
-            "after": rows[last_ok]["step"] if last_ok is not None else None,
-            "direction": ("more rows than the paper: a restriction may be missing, or too loose" if diff > 0 else
-                          "fewer rows than the paper: a step drops more than the paper's did"),
-            "acting": acting,
-        }
-    unplaced = [{"n": s["n"], "stage": s["stage"], "quote": s["quote"], "page": s["page"]}
-                for i, s in enumerate(stated) if i not in used
-                and not any(r["stated"] == s["n"] for r in rows)]
-    return {"rows": rows, "first_divergence": first, "explanation": explanation, "unplaced": unplaced,
+        if rows[first]["kind"] == "load":
+            explanation = {"step": rows[first]["step"], "difference": diff, "after": None, "acting": [], "load": True,
+                           "direction": "a different number of rows in its data file than the paper's source data "
+                                        "(check that this is the same file, wave or extract the paper used)",
+                           "missing_restrictions": []}
+        else:
+            last_ok = max((i for i, r in enumerate(rows[:first]) if r["status"] == "match"), default=None)
+            acting = []
+            for i in range(last_ok + 1 if last_ok is not None else 0, first + 1):
+                r = rows[i]
+                if r["decision"]:
+                    acting.append(r["decision"] | {"step": r["step"],
+                                                   "removed": rows[i - 1]["rows"] - r["rows"] if i > 0 else None})
+            for t in transforms:  # choices that change no row count of their own in the same stretch
+                d = decisions.get(f"zero_{t.get('column')}")
+                if d and not any(a.get("text") == d.get("question") for a in acting) and rows[first]["kind"] == "final":
+                    acting.append({"text": d.get("question"), "evidence": d.get("evidence"), "choice": _choice_label(d),
+                                   "quote": None, "step": None, "removed": 0,
+                                   "options": [o.get("label") for o in d.get("options", [])]})
+            explanation = {
+                "step": rows[first]["step"], "difference": diff,
+                "after": rows[last_ok]["step"] if last_ok is not None else None,
+                "direction": ("more rows than the paper: a restriction may be missing, or too loose" if diff > 0 else
+                              "fewer rows than the paper: a step drops more than the paper's did"),
+                "acting": acting,
+                # Restrictions the paper states that no step of the plan matched: perhaps missing from the plan.
+                "missing_restrictions": [{"n": s["n"], "quote": s["quote"], "page": s["page"]} for s in unplaced
+                                         if s["stage"] in {"after", "removed"}] if diff > 0 else [],
+            }
+    return {"rows": rows, "first_divergence": first, "explanation": explanation,
+            "unplaced": [{"n": s["n"], "stage": s["stage"], "quote": s["quote"], "page": s["page"]} for s in unplaced],
             "n_stated": sum(1 for r in rows if r["stated"] is not None)}
+
+
+def ledger_for(db, run) -> dict | None:
+    """The stored ledger, or one computed now for a run made before ledgers existed, but only against the paper the
+    run was made with (a different paper uploaded since would compare it with counts it never had)."""
+    from ..common import latest_artifact
+
+    cmp = run.comparison or {}
+    if "sample_flow" in cmp or run.kind != "reproduction" or run.code_origin == "uploaded":
+        return cmp.get("sample_flow")
+    doc = latest_artifact(db, run.project_id, "paper_document")
+    if doc is None:
+        return None
+    paper_in_run = next((i.get("file_id") for i in run.inputs or [] if i.get("role") == "paper"), None)
+    if paper_in_run and doc.data.get("file_id") and paper_in_run != doc.data.get("file_id"):
+        return None
+    return sample_flow(run.plan_snapshot or {}, run.outputs, doc.data)
