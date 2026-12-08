@@ -377,11 +377,14 @@ function NextActions({ run, showLogs }: { run: Run; showLogs: () => void }) {
 function ExtendButton({ run }: { run: Run }) {
   const act = useAsyncAction();
   const nav = useNavigate();
+  const has = !!run.extensions?.length;
+  const go = (again: boolean) => { if (!act.busy) void act.run(async () => { const r = await api.post<{ project_id: string }>(`/api/runs/${run.id}/extend${again ? "?again=true" : ""}`); nav(`/datasets/${r.project_id}`); }); };
   return (
     <>
       <button className="btn" aria-disabled={act.busy} title="A new Explore a Dataset project that starts from this reproduced plan; its results are an extension, not part of the reproduction"
-        onClick={() => { if (!act.busy) void act.run(async () => { const r = await api.post<{ project_id: string }>(`/api/runs/${run.id}/extend`); nav(`/datasets/${r.project_id}`); }); }}>
-        {act.busy && <Spinner />}<Icon name="explore" size={14} />Extend in Explore a Dataset</button>
+        onClick={() => go(false)}>
+        {act.busy && <Spinner />}<Icon name="explore" size={14} />{has ? "Open the extension" : "Extend in Explore a Dataset"}</button>
+      {has && <button className="btn ghost" aria-disabled={act.busy} onClick={() => go(true)}>Start another extension</button>}
       {act.error && <div style={{ flexBasis: "100%" }}><ErrorBox error={act.error} /></div>}
     </>
   );
@@ -504,6 +507,11 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
             { key: "provenance", label: "Provenance", icon: "shield" },
           ]} />
           {tab === "results" && run.kind === "analysis" && <SweepVariantCallout run={run} />}
+          {tab === "results" && run.kind === "analysis" && run.plan_snapshot?.extension_of && (
+            <Callout tone="warn" icon="explore" title={`An extension of the reproduction of ${run.plan_snapshot.extension_of.target_label ?? "a result"} in “${run.plan_snapshot.extension_of.paper_title ?? "the paper"}”`}>
+              <div className="small">It starts from reproduction run <Link to={`/runs/${run.plan_snapshot.extension_of.run_id}`}>{run.plan_snapshot.extension_of.run_id}</Link>. Its results go beyond the paper and are not part of the reproduction.</div>
+            </Callout>
+          )}
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :
             <div className="small muted">No results: the run did not complete.</div>)}
           {tab === "results" && run.kind === "analysis" && run.status === "succeeded" && <SweepPanel run={run} />}

@@ -173,7 +173,7 @@ export default function Workspace() {
           onConfirm={() => del.run(async () => { await api.del(`/api/projects/${toDelete.id}`); setToDelete(null); reload(); })}>
           <p><strong>{toDelete.title}</strong></p>
           <p>This permanently deletes the project, its {toDelete.n_files} uploaded file{toDelete.n_files === 1 ? "" : "s"} ({fmtBytes(toDelete.storage_bytes)}), all plans, notes, runs and run outputs from this machine. This cannot be undone.</p>
-          {toDelete.is_sample && <p className="small">Sample projects can be restored later from the Home page.</p>}
+          {toDelete.is_sample && !(toDelete as { state?: { extension_of?: unknown } }).state?.extension_of && <p className="small">Sample projects can be restored later from the Home page.</p>}
           <ErrorBox error={del.error} />
         </ConfirmDialog>
       )}

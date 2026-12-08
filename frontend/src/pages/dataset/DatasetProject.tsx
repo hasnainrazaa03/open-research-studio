@@ -179,7 +179,7 @@ export default function DatasetProject() {
 
   return (
     <div className="page dataset-ctx">
-      {p.is_sample && <div className="sample-banner"><Icon name="flask" />Sample project — simulated data with deliberate quality problems. Analyses run for real on that sample; they are not findings about real districts.</div>}
+      {p.is_sample && <div className="sample-banner"><Icon name="flask" />{p.state?.extension_of ? "Sample project — an extension of the sample paper study: simulated data and a fictional paper. Analyses run for real; they are not research findings." : "Sample project — simulated data with deliberate quality problems. Analyses run for real on that sample; they are not findings about real districts."}</div>}
       <div className="page-head">
         <div className="grow">
           <div className="eyebrow dataset"><Icon name="database" size={14} />Dataset exploration</div>
@@ -198,7 +198,7 @@ export default function DatasetProject() {
         return (
           <div className="callout warn" style={{ marginBottom: 16 }} role="note"><Icon name="explore" className="ic" /><div className="grow">
             <strong>An extension of the reproduction of {e.target_label} in “{e.paper_title}”</strong>
-            <div className="small">It starts from run <Link to={`/runs/${e.run_id}`}>{e.run_id}</Link> ({e.verdict === "matched" ? "matched" : "partly matched"}{e.n_checked ? `: ${e.n_matched} of ${e.n_checked} printed values` : ""}). Results here go beyond the paper and are not part of the reproduction.
+            <div className="small">It starts from run {s.extension_source_exists === false ? e.run_id : <Link to={`/runs/${e.run_id}`}>{e.run_id}</Link>} ({e.verdict === "matched" ? "matched" : "partly matched"}{e.n_checked ? `: ${e.n_matched} of the ${e.n_checked} printed values that could be compared${e.n_rows && e.n_rows > e.n_checked ? `, out of ${e.n_rows}` : ""}` : ""}){s.extension_source_exists === false ? "; the paper project has since been deleted" : ""}. Results here go beyond the paper and are not part of the reproduction.
               {e.pending_plan ? " Its starting plan is drafted once the data is profiled." : ""}{e.plan_error ? ` The starting plan could not be drafted: ${e.plan_error}` : ""}</div>
           </div></div>
         );

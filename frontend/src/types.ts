@@ -428,7 +428,7 @@ export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_fl
 /** A dataset project that extends a reproduction (services/extensions.py). */
 export interface ExtensionOf {
   project_id: string; run_id: string; paper_title: string; target_label: string | null; verdict: string;
-  n_matched?: number | null; n_checked?: number | null; pending_plan?: unknown; plan_error?: string; differences?: string[];
+  n_matched?: number | null; n_checked?: number | null; n_rows?: number; pending_plan?: unknown; plan_error?: string; differences?: string[];
 }
 
 export interface PaperState {
@@ -570,6 +570,8 @@ export interface RepairItem {
 export interface RepairState { version: number; items: RepairItem[] }
 
 export interface DatasetState {
+  /** Extensions: whether the paper project they extend still exists. */
+  extension_source_exists?: boolean | null;
   project: Project;
   n_notes: number;
   files: FileRec[];

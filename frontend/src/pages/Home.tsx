@@ -126,7 +126,7 @@ export default function Home() {
   const restore = useAsyncAction();
   const now = new Date();
   const samplePaper = projects.find((p) => p.is_sample && p.kind === "paper");
-  const sampleData = projects.find((p) => p.is_sample && p.kind === "dataset");
+  const sampleData = projects.find((p) => p.is_sample && p.kind === "dataset" && !p.state?.extension_of);
   const tmpl = health?.sandbox.template.backend;
 
   return (

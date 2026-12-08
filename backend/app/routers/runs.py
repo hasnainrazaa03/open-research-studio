@@ -179,16 +179,26 @@ def run_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
     return {"run_ids": run_ids}
 
 
-@router.post("/runs/{run_id}/extend")
-def extend_run(run_id: str, db: Session = Depends(get_db)) -> dict:
-    """Replicate, then extend: a new dataset project starting from this reproduction (labelled as an extension)."""
-    from ..services.extensions import ExtendError, extend
+_extend_lock = threading.Lock()
 
-    try:
-        proj = extend(db, _run(db, run_id))
-    except ExtendError as exc:
-        raise HTTPException(409, {"message": str(exc)}) from exc
-    return {"project_id": proj.id, "title": proj.title}
+
+@router.post("/runs/{run_id}/extend")
+def extend_run(run_id: str, again: bool = False, db: Session = Depends(get_db)) -> dict:
+    """Replicate, then extend: a new dataset project starting from this reproduction (labelled as an extension).
+    An existing extension of the run is opened instead, unless ``again`` asks for another one."""
+    from ..services.extensions import ExtendError, extend, extensions_of
+
+    with _extend_lock:  # two clicks or two tabs must not make two identical projects
+        db.expire_all()
+        run = _run(db, run_id)
+        existing = extensions_of(db, run.project_id, run.id)
+        if existing and not again:
+            return {"project_id": existing[-1]["project_id"], "title": existing[-1]["title"], "existing": True}
+        try:
+            proj = extend(db, run)
+        except ExtendError as exc:
+            raise HTTPException(409, {"message": str(exc)}) from exc
+    return {"project_id": proj.id, "title": proj.title, "existing": False}
 
 
 def _sweep_profile(db: Session, plan) -> dict | None:

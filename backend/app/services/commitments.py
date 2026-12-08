@@ -91,6 +91,13 @@ def exposure(db: Session, project: Project, plan: Plan) -> dict:
                                                       or (key and snap.get("method") and analysis_key(snap) == key))),
                         "shared_variables": shared})
     own_q = (plan.data.get("question") or "").strip()
+    ext = (project.state or {}).get("extension_of") or {}
+    src = db.get(Run, ext["run_id"]) if ext.get("run_id") else None
+    if src is not None:
+        # An extension starts from a reproduction on the same data: that run was seen before anything here.
+        earlier.insert(0, {"id": src.id, "title": f"{src.title} (the reproduction this extends)",
+                           "created_at": iso(src.created_at), "status": src.status, "result": _summary(src),
+                           "same_analysis": True, "shared_variables": sorted(mine & _variables(src.plan_snapshot or {}))})
     questions = [a.data.get("question") for a in db.scalars(
         select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == "assessment")
         .order_by(Artifact.version)) if (a.data or {}).get("question") and a.data["question"].strip() != own_q]

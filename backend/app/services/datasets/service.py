@@ -52,8 +52,10 @@ def dataset_state(db: Session, project: Project) -> dict:
     runs = list(db.scalars(select(Run).where(Run.project_id == pid).order_by(Run.created_at.desc())))
     data = latest_file(db, pid, "data")
     profile = effective_profile(prof.data, column_overrides(project)) if prof else None
+    ext = (project.state or {}).get("extension_of") or {}
     return {
         "project": project.to_dict(),
+        "extension_source_exists": (db.get(Project, ext["project_id"]) is not None) if ext.get("project_id") else None,
         "n_notes": db.scalar(select(func.count()).select_from(Note).where(Note.project_id == project.id)) or 0,
         "files": [f.to_dict() for f in files],
         "data_file": file_ref(data),

@@ -90,6 +90,10 @@ def run_summary(run: Run, project: Project) -> str:
          f"- **Plan:** {run.plan_snapshot.get('_plan', {}).get('title', '')} v"
          f"{run.plan_snapshot.get('_plan', {}).get('version', '')} (sha256 {run.plan_hash[:16]}…)",
          f"- **Command:** `{run.command}`", ""]
+    ex = (run.plan_snapshot or {}).get("extension_of")
+    if ex:
+        L += [f"> **An extension** of the reproduction of {ex.get('target_label')} in “{ex.get('paper_title')}” (run "
+              f"{ex.get('run_id')}): it goes beyond the paper and is not part of the reproduction.", ""]
     sc = (run.plan_snapshot or {}).get("sweep_choice")
     if sc:
         L += [f"> **Exploratory variant** of plan {run.plan_snapshot.get('variant_of')}: {sc['label']}: {sc['variant']} "

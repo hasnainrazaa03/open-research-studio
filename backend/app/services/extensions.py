@@ -24,12 +24,29 @@ class ExtendError(ValueError):
 
 def spec_from_run(run: Run) -> tuple[dict, list[str]]:
     """The analysis an extension starts from, and how it differs from the reproduced plan."""
+    from .papers.reproduction import weight_column
+
     snap = run.plan_snapshot or {}
     a, sample = snap.get("analysis") or {}, snap.get("sample") or {}
+    decisions = {d.get("id"): d for d in sample.get("decisions", [])}
     diffs: list[str] = []
-    logged = {t["column"] for t in sample.get("transforms", []) if t.get("op") == "log"}
     filters = [{"column": f["column"], "op": f["op"], "value": f.get("value"), "source": None}
                for f in sample.get("filters", []) if f.get("column") and f.get("op")]
+    logged = []
+    for t in sample.get("transforms", []):
+        if t.get("op") != "log":
+            continue
+        col = t["column"]
+        logged.append(col)
+        if (decisions.get(f"zero_{col}") or {}).get("choice") == "log1p":
+            diffs.append(f"The reproduction used log(1 + {col}); the extension uses {col} as it is (Explore a Dataset "
+                         "has no log transform yet).")
+        else:
+            # The reproduction dropped rows with values ≤ 0 before taking the log: the same rows are kept out here.
+            filters.append({"column": col, "op": ">", "value": 0, "source": None})
+            diffs.append(f"The reproduction used the logarithm of {col}; the extension uses {col} as it is (Explore a "
+                         f"Dataset has no log transform yet), keeping the same rows ({col} above 0).")
+    options: dict = {}
     if a.get("type") == "regression":
         models = a.get("models") or []
         if not models or not a.get("outcome"):
@@ -39,38 +56,30 @@ def spec_from_run(run: Run) -> tuple[dict, list[str]]:
         if len(models) > 1:
             diffs.append(f"The reproduction estimated {len(models)} models; the extension starts from the fullest one "
                          f"(model {full.get('name')}).")
-        for t in terms:
-            if t in logged:
-                diffs.append(f"The reproduction used the logarithm of {t}; the extension uses {t} as it is (Explore a "
-                             "Dataset has no log transform yet).")
-        if a.get("outcome") in logged:
-            diffs.append(f"The reproduction modelled the logarithm of {a['outcome']}; the extension models "
-                         f"{a['outcome']} as it is.")
         if full.get("squared"):
             diffs.append("Squared terms (" + ", ".join(full["squared"]) + ") are left out.")
-        w = (sample.get("weights") or {}).get("column")
-        if w or any(d.get("id") == "weights" and d.get("choice") not in (None, "none")
-                    for d in sample.get("decisions", [])):
-            diffs.append("The reproduction was weighted; the extension is unweighted.")
-        se = (sample.get("standard_errors") or {})
-        se_type = next((d.get("choice") for d in sample.get("decisions", []) if d.get("id") == "se_type"),
-                       se.get("type"))
-        if se_type not in (None, "HC1", "nonrobust") or se.get("cluster"):
-            diffs.append(f"The reproduction used {('standard errors clustered by ' + se['cluster']) if se.get('cluster') else se_type} "
-                         "standard errors; the extension uses robust (HC1) ones.")
+        w = weight_column(sample)
+        if w:
+            diffs.append(f"The reproduction was weighted by {w}; the extension is unweighted.")
+        se = sample.get("standard_errors") or {}
+        se_type = (decisions.get("se_type") or {}).get("choice") or se.get("type")
+        if se.get("type") == "cluster" and se.get("cluster") and not decisions.get("se_type"):
+            options["cluster"] = se["cluster"]  # carried over: Explore a Dataset can cluster too
         elif se_type == "nonrobust":
             diffs.append("The reproduction used classical standard errors; the extension uses robust (HC1) ones.")
+        elif se_type not in (None, "HC1"):
+            diffs.append(f"The reproduction used {se_type} standard errors; the extension uses robust (HC1) ones.")
         variables = {"outcome": a["outcome"], "predictors": [t for t in terms if t != a["outcome"]]}
         method = "regression"
         question = (f"How is {a['outcome']} associated with {', '.join(variables['predictors'][:4])}"
                     f"{' and other variables' if len(variables['predictors']) > 4 else ''}?")
+        model = a.get("model") or "ols"
     elif a.get("type") == "group_summary":
-        vars_ = [r["variable"] for r in a.get("rows") or [] if r.get("variable")]
-        vars_ = list(dict.fromkeys(vars_))
+        vars_ = list(dict.fromkeys(r["variable"] for r in a.get("rows") or [] if r.get("variable")))
         if not vars_:
             raise ExtendError("This reproduction has no variables to start from.")
         variables = {"variables": vars_, "group": a.get("group")}
-        method = "descriptive"
+        method, model = "descriptive", None
         question = (f"How do {', '.join(vars_[:4])} differ by {a['group']}?" if a.get("group")
                     else f"What are the distributions of {', '.join(vars_[:4])}?")
         if any(r.get("level") for r in a.get("rows") or []):
@@ -82,7 +91,16 @@ def spec_from_run(run: Run) -> tuple[dict, list[str]]:
                      "here does.")
     diffs.append("Data repairs proposed for this data are not applied at first, so the first run starts from the "
                  "reproduction's own preparation; review them in the Profile.")
-    return {"method": method, "variables": variables, "filters": filters, "question": question}, diffs
+    return {"method": method, "variables": variables, "filters": filters, "question": question, "options": options,
+            "model": model}, diffs
+
+
+def _footing(run: Run) -> bool:
+    """A reproduction worth extending matched what the paper reports about its main quantities: a coefficient (for a
+    regression) or a group statistic (for a summary), not only the number of observations."""
+    rows = (run.comparison or {}).get("rows") or []
+    main = [r for r in rows if r.get("kind") not in {"n", "r2", "se"}]
+    return any(r.get("status") == "match" for r in main)
 
 
 def extend(db: Session, run: Run) -> Project:
@@ -94,8 +112,9 @@ def extend(db: Session, run: Run) -> Project:
     if run.kind != "reproduction" or run.code_origin != "template" or run.status != "succeeded":
         raise ExtendError("Only a reproduction rebuilt from the paper that ran to the end can be extended.")
     verdict = (run.comparison or {}).get("verdict")
-    if verdict not in VERDICT_WORD:
-        raise ExtendError("Only a reproduction that matched, or partly matched, the paper can be extended: an "
+    if verdict not in VERDICT_WORD or not _footing(run):
+        raise ExtendError("Only a reproduction that matched, or partly matched, the paper on its main estimates (a "
+                          "coefficient or a group statistic, not only the number of observations) can be extended: an "
                           "extension of an analysis that did not reproduce would have no footing.")
     spec, diffs = spec_from_run(run)
     paper = db.get(Project, run.project_id)
@@ -106,7 +125,8 @@ def extend(db: Session, run: Run) -> Project:
     sf = db.get(StoredFile, data_in["file_id"]) if data_in else None
     if sf is None or not file_path(sf).exists():
         raise ExtendError("The data file this reproduction ran on is no longer stored.")
-    provenance = {"project_id": run.project_id, "run_id": run.id, "paper_title": paper_title,
+    rows = (run.comparison or {}).get("rows") or []
+    provenance = {"project_id": run.project_id, "run_id": run.id, "paper_title": paper_title, "n_rows": len(rows),
                   "target_label": target.get("label"), "target_title": target.get("title"), "verdict": verdict,
                   "n_matched": (run.comparison or {}).get("n_matched"), "n_checked": (run.comparison or {}).get("n_checked"),
                   "created_at": iso(utcnow()), "is_sample": bool(paper and paper.is_sample)}
@@ -148,8 +168,21 @@ def create_pending_plan(project_id: str) -> None:
         missing = [c for c in ([v.get("outcome"), v.get("group")] + (v.get("predictors") or [])
                                + (v.get("variables") or [])) if c and c not in names]
         if missing:
-            ext.update(pending_plan=None, plan_error=f"Columns not found in the copied data: {', '.join(missing)}.")
+            # Kept pending: drafted as soon as a data version with these columns is profiled.
+            ext.update(plan_error=f"Columns not found in the current data: {', '.join(missing)}. The starting plan is "
+                                  "drafted once a data version with them is profiled.")
         else:
+            ext.pop("plan_error", None)
+            out_col = (profile and next((c for c in profile.get("columns", []) if c["name"] == v.get("outcome")), None))
+            if spec.get("model") == "ols" and out_col and out_col.get("kind") == "binary":
+                # The reproduction fitted a linear probability model (OLS); a 0/1 outcome would be fitted as a logit
+                # here, so it is analysed as a number to keep the same estimator.
+                overrides = {**column_overrides(proj), v["outcome"]: "numeric"}
+                set_state(project_id, column_overrides=overrides)
+                profile = effective_profile(prof.data, overrides)
+                ext["differences"] = (ext.get("differences") or []) + [
+                    f"{v['outcome']} is 0/1; it is analysed as a number so that the model stays a linear "
+                    "probability model (OLS), as in the reproduction (its type is set in the Profile)."]
             assessment = {"question": spec["question"], "reframed_question": None, "result_type": "associational",
                           "causal_language": False, "unused_columns": [], "method": spec["method"], "variables": v,
                           "assumptions": ["Starts from the reproduced plan: the same outcome, variables and sample "
@@ -162,6 +195,7 @@ def create_pending_plan(project_id: str) -> None:
             pre.update({"drop_duplicates": False, "sentinels": {}, "placeholders": [], "normalize_categories": [],
                         "out_of_range": {}, "filters": spec["filters"]})
             pre.pop("repairs", None)  # not drafted from the dataset's repair decisions: see the differences
+            plan_data["options"] = {**plan_data.get("options", {}), **(spec.get("options") or {})}
             plan_data["decisions"] = []
             plan_data["extension_of"] = {k: ext.get(k) for k in ("project_id", "run_id", "paper_title",
                                                                   "target_label", "verdict")}

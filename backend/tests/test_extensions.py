@@ -34,7 +34,9 @@ def test_a_matched_reproduction_extends_into_a_labelled_dataset_project(client):
                    or (s["project"]["state"].get("extension_of") or {}).get("plan_error"))
         ext = st["project"]["state"]["extension_of"]
         assert ext["run_id"] == main["id"] and ext["verdict"] == "matched" and ext["plan_id"], ext
-        assert any("logarithm" in d for d in ext["differences"])             # what could not carry over is said
+        assert any("logarithm" in d and "same rows" in d for d in ext["differences"])   # said, with the rows kept
+        assert any("linear probability model" in d for d in ext["differences"])        # OLS on a 0/1 outcome stays OLS
+        assert client.post(f"/api/runs/{main['id']}/extend").json()["project_id"] == ext_id   # opened, not copied
         plan = client.get(f"/api/plans/{ext['plan_id']}").json()
         snap = client.get(f"/api/runs/{main['id']}").json()["plan_snapshot"]
         assert plan["data"]["variables"]["outcome"] == snap["analysis"]["outcome"]
@@ -45,6 +47,10 @@ def test_a_matched_reproduction_extends_into_a_labelled_dataset_project(client):
         run = client.post(f"/api/plans/{ext['plan_id']}/run").json()
         run = _wait(client, f"/api/runs/{run['id']}", lambda r: r["status"] not in {"queued", "running"})
         assert run["status"] == "succeeded", run.get("error")
+        # The same estimator on the same rows as the reproduction.
+        assert run["outputs"]["values"]["model"] == "ols"
+        repro_n = client.get(f"/api/runs/{main['id']}").json()["outputs"]["values"]["n:sample"]
+        assert run["outputs"]["values"]["n_used"] == repro_n
 
         # The paper project is unchanged and lists the extension apart; the extension's report says what it is.
         assert client.get(f"/api/papers/{paper_id}").json()["results"] == coverage_before
