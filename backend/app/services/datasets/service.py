@@ -34,6 +34,9 @@ def process_dataset(project_id: str) -> None:
     profile = {**res["result"], "file_id": data.id, "file_name": data.original_name, "sandbox": res["sandbox"]}
     with session_scope() as db:
         save_artifact(db, project_id, "data_profile", profile)
+    from ..extensions import create_pending_plan
+
+    create_pending_plan(project_id)  # an extension of a reproduction: its plan, now that the data is profiled
     set_processing(project_id, "done", "complete", detail="Profile ready")
 
 

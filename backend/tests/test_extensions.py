@@ -1,0 +1,59 @@
+"""Replicate, then extend: a matched reproduction starts a new dataset project, labelled as an extension and never
+counted in the paper's verdicts; what could not carry over is listed."""
+import time
+
+
+def _wait(client, path, done, timeout=150):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        r = client.get(path).json()
+        if done(r):
+            return r
+        time.sleep(0.5)
+    raise AssertionError(f"timed out waiting for {path}")
+
+
+def test_a_matched_reproduction_extends_into_a_labelled_dataset_project(client):
+    from app.samples.seed import seed_samples
+
+    before = {p["id"] for p in client.get("/api/workspace").json()["projects"]}
+    seed_samples(only_missing=True)
+    ws = _wait(client, "/api/workspace", lambda w: w["runs"] and not any(r["status"] in {"queued", "running"}
+                                                                         for r in w["runs"]))
+    try:
+        main = next(r for r in ws["runs"] if r["title"] == "Reproduce Table 2" and r["status"] == "succeeded")
+        paper_id = client.get(f"/api/runs/{main['id']}").json()["project"]["id"]
+        coverage_before = client.get(f"/api/papers/{paper_id}").json()["results"]
+        authors = next((r for r in ws["runs"] if r.get("code_origin") == "uploaded"), None)
+        if authors:
+            assert client.post(f"/api/runs/{authors['id']}/extend").status_code == 409   # nothing compared
+
+        out = client.post(f"/api/runs/{main['id']}/extend").json()
+        ext_id = out["project_id"]
+        st = _wait(client, f"/api/datasets/{ext_id}", lambda s: (s["project"]["state"].get("extension_of") or {}).get("plan_id")
+                   or (s["project"]["state"].get("extension_of") or {}).get("plan_error"))
+        ext = st["project"]["state"]["extension_of"]
+        assert ext["run_id"] == main["id"] and ext["verdict"] == "matched" and ext["plan_id"], ext
+        assert any("logarithm" in d for d in ext["differences"])             # what could not carry over is said
+        plan = client.get(f"/api/plans/{ext['plan_id']}").json()
+        snap = client.get(f"/api/runs/{main['id']}").json()["plan_snapshot"]
+        assert plan["data"]["variables"]["outcome"] == snap["analysis"]["outcome"]
+        assert plan["data"]["extension_of"]["run_id"] == main["id"] and not plan["data"]["preprocessing"]["sentinels"]
+        inputs = client.get(f"/api/runs/{main['id']}").json()["inputs"]
+        assert st["data_file"]["sha256"] == next(i["sha256"] for i in inputs if i["role"] == "data")   # its own copy
+        client.post(f"/api/plans/{ext['plan_id']}/approve")
+        run = client.post(f"/api/plans/{ext['plan_id']}/run").json()
+        run = _wait(client, f"/api/runs/{run['id']}", lambda r: r["status"] not in {"queued", "running"})
+        assert run["status"] == "succeeded", run.get("error")
+
+        # The paper project is unchanged and lists the extension apart; the extension's report says what it is.
+        assert client.get(f"/api/papers/{paper_id}").json()["results"] == coverage_before
+        assert client.get(f"/api/runs/{main['id']}").json()["extensions"][0]["project_id"] == ext_id
+        rep = str(client.get(f"/api/projects/{paper_id}/report").json())
+        assert "Extensions (not part of the reproduction)" in rep
+        drep = client.get(f"/api/projects/{ext_id}/report").json()
+        assert "not part of the reproduction" in str(drep["sections"][0])
+    finally:
+        for p in client.get("/api/workspace").json()["projects"]:
+            if p["id"] not in before:
+                client.delete(f"/api/projects/{p['id']}")

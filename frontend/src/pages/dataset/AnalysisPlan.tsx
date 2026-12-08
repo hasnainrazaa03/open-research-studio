@@ -265,6 +265,13 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
         </div>
       </div>
 
+      {(data.extension_differences ?? []).length > 0 && (
+        <div className="plan-section">
+          <h3>How this starting plan differs from the reproduced one</h3>
+          <p className="small muted">This plan extends the reproduction of {data.extension_of?.target_label} in “{data.extension_of?.paper_title}”. Its results are not part of the reproduction.</p>
+          <ul className="clean small">{data.extension_differences.map((d: string) => <li key={d}>{d}</li>)}</ul>
+        </div>
+      )}
       <div className="plan-section">
         <div className="grid-2">
           <div><h3>Assumptions</h3><ul className="clean small">{(data.assumptions ?? []).map((x: string) => <li key={x}>{x}</li>)}</ul></div>

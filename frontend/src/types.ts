@@ -18,7 +18,7 @@ export interface Project {
   title: string;
   description: string;
   is_sample: boolean;
-  state: { processing?: Processing; [k: string]: unknown };
+  state: { processing?: Processing; extension_of?: ExtensionOf; [k: string]: unknown };
   created_at: string;
   updated_at: string;
   n_files?: number;
@@ -169,6 +169,8 @@ export interface ComparisonRow {
 }
 
 export interface Run extends RunLite {
+  /** Reproductions: dataset projects that extend this run (not part of the reproduction). */
+  extensions?: { project_id: string; title: string; run_id: string; target_label: string | null; created_at: string }[];
   /** How the run stands against the project's pre-commitments, if it has any. */
   commitment?: CommitmentStanding | null;
   /** Reproductions: the paper file the run was compared with, and whether the project still uses it. */
@@ -422,6 +424,12 @@ export interface ResultStatus {
 /** Arithmetic on a table's printed numbers, before anything runs (services/papers/consistency.py). */
 export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row_index: number; col_index: number; row: string; column: string; raw: string; text: string; arithmetic: string }
 export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; n_notes: number; checks: string[]; skipped: string[] }
+
+/** A dataset project that extends a reproduction (services/extensions.py). */
+export interface ExtensionOf {
+  project_id: string; run_id: string; paper_title: string; target_label: string | null; verdict: string;
+  n_matched?: number | null; n_checked?: number | null; pending_plan?: unknown; plan_error?: string; differences?: string[];
+}
 
 export interface PaperState {
   project: Project;

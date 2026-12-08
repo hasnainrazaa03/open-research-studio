@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import { useAsyncAction } from "../hooks";
 import type { Run, RunLite, SampleFlow, Verdict } from "../types";
 import { Chart } from "./charts/Charts";
 import { CodeView } from "./CodeView";
@@ -7,7 +9,7 @@ import { DataTable } from "./DataTable";
 import { EvidenceBadge, Sources } from "./Evidence";
 import { Icon } from "./Icon";
 import { SweepPanel } from "./Sweep";
-import { Callout, fmtDate, fmtNum, Spinner, Tabs } from "./ui";
+import { Callout, ErrorBox, fmtDate, fmtNum, Spinner, Tabs } from "./ui";
 
 export const VERDICT: Record<Verdict, { label: string; cls: string; icon: string; help: string }> = {
   matched: { label: "Matched", cls: "ok", icon: "check", help: "Every compared value matches the paper within the stated tolerance." },
@@ -364,8 +366,24 @@ function NextActions({ run, showLogs }: { run: Run; showLogs: () => void }) {
           return a.to === "#logs" ? <button key={a.label} className={cls} onClick={showLogs}><Icon name={a.icon} size={14} />{a.label}</button>
             : <Link key={a.to + a.label} to={a.to} className={cls}><Icon name={a.icon} size={14} />{a.label}</Link>;
         })}
+        {run.kind === "reproduction" && run.code_origin === "template" && (run.verdict === "matched" || run.verdict === "partial") && <ExtendButton run={run} />}
       </div>
+      {!!run.extensions?.length && <div className="small muted" style={{ flexBasis: "100%" }}>Extended in: {run.extensions.map((e, i) => <span key={e.project_id}>{i ? ", " : ""}<Link to={`/datasets/${e.project_id}`}>{e.title}</Link></span>)} (not part of the reproduction).</div>}
     </div>
+  );
+}
+
+/** Replicate, then extend: a new dataset project starting from this reproduction (services/extensions.py). */
+function ExtendButton({ run }: { run: Run }) {
+  const act = useAsyncAction();
+  const nav = useNavigate();
+  return (
+    <>
+      <button className="btn" aria-disabled={act.busy} title="A new Explore a Dataset project that starts from this reproduced plan; its results are an extension, not part of the reproduction"
+        onClick={() => { if (!act.busy) void act.run(async () => { const r = await api.post<{ project_id: string }>(`/api/runs/${run.id}/extend`); nav(`/datasets/${r.project_id}`); }); }}>
+        {act.busy && <Spinner />}<Icon name="explore" size={14} />Extend in Explore a Dataset</button>
+      {act.error && <div style={{ flexBasis: "100%" }}><ErrorBox error={act.error} /></div>}
+    </>
   );
 }
 

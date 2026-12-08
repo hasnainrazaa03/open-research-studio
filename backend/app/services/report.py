@@ -350,6 +350,16 @@ def paper_report(db: Session, project: Project) -> dict:
     commit_sec = _commitments_section(db, project)
     if commit_sec:
         sections.append(commit_sec)
+    from .extensions import extensions_of
+
+    exts = extensions_of(db, project.id)
+    if exts:
+        sections.append({"id": "extensions", "title": "Extensions (not part of the reproduction)", "blocks": [
+            {"type": "paragraph", "text": "Analyses that start from a reproduced result and go beyond the paper, in "
+                                          "their own dataset projects. They do not count toward the verdicts above."},
+            {"type": "list", "items": [{"text": f"{e['title']} (from run {e['run_id']} of {e['target_label']})",
+                                        "meta": f"created {str(e['created_at'])[:16].replace('T', ' ')} UTC"}
+                                       for e in exts]}]})
     notes = _notes_section(db, project)
     if notes:
         sections.append(notes)
@@ -408,7 +418,19 @@ def dataset_report(db: Session, project: Project) -> dict:
                     f"({', '.join(used)}), {len(shown) - len(older)} of the current one, {file_name} "
                     f"({o['n_rows']:,} rows, {o['n_columns']} columns).")
     note = _processing_note(project, "dataset")
-    sections: list[dict] = [{"id": "summary", "title": "Summary", "blocks": [
+    ext = (project.state or {}).get("extension_of") or {}
+    ext_blocks: list[dict] = []
+    if ext:
+        verdict = {"matched": "matched", "partial": "partly matched"}.get(ext.get("verdict"), ext.get("verdict"))
+        ext_blocks = [{"type": "callout", "tone": "warn", "text": (
+            f"An extension of the reproduction of {ext.get('target_label')} in “{ext.get('paper_title')}” (run "
+            f"{ext.get('run_id')}, {verdict}"
+            + (f": {ext.get('n_matched')} of {ext.get('n_checked')} printed values" if ext.get("n_checked") else "")
+            + "). Its results go beyond the paper and are not part of the reproduction.")}]
+        if ext.get("differences"):
+            ext_blocks.append({"type": "list", "title": "How the extension's starting plan differs from the reproduced one",
+                               "items": [{"text": d} for d in ext["differences"]]})
+    sections: list[dict] = [{"id": "summary", "title": "Summary", "blocks": ext_blocks + [
         {"type": "paragraph", "text": headline}] + ([{"type": "callout", "tone": "warn", "text": note}] if note else []) + [
         {"type": "callout", "tone": "neutral", "text": "Results describe associations in this dataset. None of them "
                                                        "establishes cause and effect."}]}]

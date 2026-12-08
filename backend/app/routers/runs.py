@@ -173,6 +173,18 @@ def run_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
     return {"run_ids": run_ids}
 
 
+@router.post("/runs/{run_id}/extend")
+def extend_run(run_id: str, db: Session = Depends(get_db)) -> dict:
+    """Replicate, then extend: a new dataset project starting from this reproduction (labelled as an extension)."""
+    from ..services.extensions import ExtendError, extend
+
+    try:
+        proj = extend(db, _run(db, run_id))
+    except ExtendError as exc:
+        raise HTTPException(409, {"message": str(exc)}) from exc
+    return {"project_id": proj.id, "title": proj.title}
+
+
 @router.get("/plans/{plan_id}/sweep")
 def get_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
     """A dataset analysis's robustness sweep: its result beside each variant of a settled choice (exploratory)."""
@@ -245,7 +257,10 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     from ..services.commitments import run_status as commitment_status
     from ..services.papers.sample_flow import paper_of
 
+    from ..services.extensions import extensions_of
+
     out = {**r.to_dict(full=True), "project": p.to_dict() if p else None, "commitment": commitment_status(db, r),
+           "extensions": extensions_of(db, r.project_id, r.id) if r.kind == "reproduction" else [],
            "current_data": file_ref(latest_file(db, r.project_id, "data")), "paper_compared": paper_of(db, r)}
     if r.kind == "reproduction" and r.status not in {"queued", "running"} and "sample_flow" not in (r.comparison or {}):
         # Runs made before the sample-flow ledger existed: computed from what they recorded (not stored), and only

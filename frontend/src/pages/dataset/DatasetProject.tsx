@@ -185,6 +185,16 @@ export default function DatasetProject() {
         </div>
       </div>
 
+      {p.state?.extension_of && (() => {
+        const e = p.state.extension_of;
+        return (
+          <div className="callout warn" style={{ marginBottom: 16 }} role="note"><Icon name="explore" className="ic" /><div className="grow">
+            <strong>An extension of the reproduction of {e.target_label} in “{e.paper_title}”</strong>
+            <div className="small">It starts from run <Link to={`/runs/${e.run_id}`}>{e.run_id}</Link> ({e.verdict === "matched" ? "matched" : "partly matched"}{e.n_checked ? `: ${e.n_matched} of ${e.n_checked} printed values` : ""}). Results here go beyond the paper and are not part of the reproduction.
+              {e.pending_plan ? " Its starting plan is drafted once the data is profiled." : ""}{e.plan_error ? ` The starting plan could not be drafted: ${e.plan_error}` : ""}</div>
+          </div></div>
+        );
+      })()}
       {proc?.status === "error" && (
         <div className="callout bad" style={{ marginBottom: 16 }} role="alert"><Icon name="alert" className="ic" /><div className="grow">
           <strong>{proc.error?.message}</strong><div className="small">{proc.error?.hint}</div>
