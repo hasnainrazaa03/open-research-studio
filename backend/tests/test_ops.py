@@ -252,6 +252,9 @@ def test_an_unreadable_file_fails_the_backup_and_leaves_nothing(tmp_path, projec
     d = _copy_data(tmp_path)
     victim = next((d / "projects" / project["id"] / "files").rglob("*.csv"))
     victim.chmod(0o000)
+    if os.access(victim, os.R_OK):
+        victim.chmod(0o444)
+        pytest.skip("this user or filesystem ignores file permissions (e.g. root, or a shared folder)")
     try:
         with pytest.raises(BackupError, match="cannot be read") as err:
             backup.create(tmp_path / "out" / "b.tar.gz", data_dir=d)
@@ -336,6 +339,9 @@ def test_an_unreadable_archive_says_so_not_that_it_is_damaged(tmp_path, project)
     arch = tmp_path / "b.tar.gz"
     backup.create(arch)
     arch.chmod(0o000)
+    if os.access(arch, os.R_OK):
+        arch.chmod(0o600)
+        pytest.skip("this user or filesystem ignores file permissions (e.g. root, or a shared folder)")
     try:
         with pytest.raises(BackupError, match="cannot be read by this user") as err:
             backup.restore(arch, tmp_path / "r")
