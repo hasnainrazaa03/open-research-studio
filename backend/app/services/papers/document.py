@@ -30,7 +30,9 @@ TABLE_NOTE = re.compile(
     r"^(robust |clustered |heteroskedasticity[- ]robust |bootstrap(ped)? )?(standard errors?|t[- ]statistics?|"
     r"z[- ]statistics?)\b.{0,40}\b(in|reported in) (parenthes|brackets)", re.I)
 DOI_LINE = re.compile(r"^https?://(dx\.)?doi\.org/\S+$")
-SENT_SPLIT = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z(\"'])")
+# A sentence ends at . ! or ? before a capital letter, or before a number when the stop ends a word ("… 2,000
+# respondents. 1,251 remained …"; not "p. 12", "Table 2. 1,500", decimals or abbreviations, see ABBREV).
+SENT_SPLIT = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z(\"'])|(?<=[a-z]{3}[.!?])\s+(?=\d)")
 ABBREV = re.compile(r"\b(e\.g|i\.e|et al|etc|vs|Fig|Eq|No|cf|approx|resp)\.$", re.I)
 
 
