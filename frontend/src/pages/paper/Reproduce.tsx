@@ -187,10 +187,10 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                     <span>and</span>
                     <input className="input" aria-label={`Filter ${i + 1}: highest value kept`} style={{ width: 80 }} type="number" value={f.value[1]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[1] = Number(e.target.value); }); })} />
                     <Sources sources={f.sources} max={1} />
-                    <button className="icon-btn" aria-label={`Remove filter ${i + 1}`} onClick={() => change((d) => { d.sample.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
+                    <button className="icon-btn" aria-label={`Remove filter ${i + 1}`} onClick={() => { change((d) => { d.sample.filters.splice(i, 1); }); requestAnimationFrame(() => document.getElementById("repro-add-filter")?.focus()); }}><Icon name="x" size={14} /></button>
                   </div>
                 ))}
-                <div><button className="btn xs" onClick={() => change((d) => { d.sample.filters.push({ id: `f${Date.now()}`, column: columns[0], op: "between", value: [0, 100], description: `Keep rows with ${columns[0]} between 0 and 100`, evidence: "user", sources: [] }); })}><Icon name="plus" size={12} />Add filter</button></div>
+                <div><button id="repro-add-filter" className="btn xs" onClick={() => change((d) => { d.sample.filters.push({ id: `f${Date.now()}`, column: columns[0], op: "between", value: [0, 100], description: `Keep rows with ${columns[0]} between 0 and 100`, evidence: "user", sources: [] }); })}><Icon name="plus" size={12} />Add filter</button></div>
                 <label className="checkbox"><input type="checkbox" checked={sample.dropna?.enabled ?? true} onChange={(e) => change((d) => { d.sample.dropna.enabled = e.target.checked; })} />
                   {sample.dropna?.description} <EvidenceBadge ev={sample.dropna?.evidence ?? "inferred"} compact /><Sources sources={sample.dropna?.sources} max={1} /></label>
                 {(sample.transforms ?? []).map((t: any) => (

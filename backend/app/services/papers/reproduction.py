@@ -624,12 +624,17 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
 
     def number(x) -> bool:
         try:
-            float(x)
-            return not isinstance(x, bool)
+            return not isinstance(x, bool) and math.isfinite(float(x))
         except (TypeError, ValueError):
             return False
 
-    for f in plan.get("sample", {}).get("filters", []):
+    filters = (plan.get("sample") or {}).get("filters", [])
+    if not isinstance(filters, list) or not all(isinstance(f, dict) for f in filters):
+        return errors + ["The plan's filters must be a list of filters, each with a column, an operator and a value."]
+    for f in filters:
+        if not isinstance(f.get("column"), str) or not isinstance(f.get("op"), str):
+            errors.append("Each filter needs a column name and an operator.")
+            continue
         need(f.get("column"), "Filter column")
         op, v = f.get("op"), f.get("value")
         if op not in {"between", ">=", "<=", ">", "<", "==", "!="}:

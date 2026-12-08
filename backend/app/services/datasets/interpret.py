@@ -163,7 +163,7 @@ def interpret(plan: dict, result: dict | None) -> dict:
     if pending or set_aside:
         caveats.insert(0, "Your question names a subset that this analysis did not apply ("
                        + "; ".join(subset_words(f) for f in pending + set_aside) + "): the result uses every row"
-                       + (", as you chose." if set_aside and not pending else
+                       + (", as you chose (the suggestion was set aside, or its filter removed)." if set_aside and not pending else
                           ". To answer the question as asked, add the suggested filter in the plan and run it again."))
     pre = plan.get("preprocessing") or {}
     record = (pre.get("repairs") or {}).get("items") or []

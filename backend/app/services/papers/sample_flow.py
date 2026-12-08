@@ -239,8 +239,12 @@ def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict
             # The text's count disagrees with the table's Observations row, which the same sentence also states (or
             # the text's count is larger than a count stated for an earlier step, which cannot be): use the table's.
             src = tables[0].get("source") or {}
+            said = final["stated"]
             final["stated"] = table_n
-            final["source"] = {"quote": f"{src.get('row') or 'Observations'} row of {src.get('label') or 'the table'}",
+            final["source"] = {"quote": f"{src.get('row') or 'Observations'} row of {src.get('label') or 'the table'} "
+                                        f"(the text's {said:,} " + ("is larger than an earlier stated count"
+                                                                    if impossible else "disagrees with the table")
+                                        + ", so the table's count is used)",
                                "page": src.get("page"), "table": True}
         elif impossible:
             final["stated"], final["source"] = None, None  # it cannot be the analytic sample: not compared

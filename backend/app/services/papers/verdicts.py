@@ -18,62 +18,86 @@ import re
 
 CONVENTIONAL = [{"stars": 1, "p": 0.10}, {"stars": 2, "p": 0.05}, {"stars": 3, "p": 0.01}]
 DAGGER = 0.5  # a dagger (†) marks a level below one star
-_SYM = r"(\*{1,4}|†)"
+_SYM = r"(\*{1,4}|†|\+)"  # "+" marks a level below one star in esttab output, like a dagger
 _NUM = r"(\d+(?:\.\d+)?)"
-# "* p < 0.10", "** p<.05", "***: p < 0.01", "* denotes p < 0.05", "† p < 0.10", "p-values: * < 0.10"
+# "* p < 0.10", "** p<.05", "***: p < 0.01", "* denotes p < 0.05", "† p < 0.10", "p-values: * < 0.10",
+# "* p-value < 0.05"
 PAIR = re.compile(_SYM + r"\s*(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:significan\w*\s+at\s+)?(?:the\s+)?"
-                         r"\(?\s*(?:p\s*)?[<≤]\s*(0?\.\d+)", re.I)
-# "* significant at 10%", "** significant at the 5 percent level", "***: statistically significant at 1%"
-PAIR_PCT = re.compile(_SYM + r"\s*(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:statistically\s+)?significan\w*\s+at\s+"
-                             r"(?:the\s+)?" + _NUM + r"\s*(%|percent|per\s+cent)", re.I)
+                         r"\(?\s*(?:p(?:[- ]?values?)?\s*)?[<≤]\s*(0?\.\d+)", re.I)
+# "* significant at 10%", "** significant at the 5 percent level", "***: statistically significant at 1%",
+# "* = 10%"
+PAIR_PCT = re.compile(_SYM + r"\s*(?:(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:statistically\s+)?significan\w*\s+at\s+"
+                             r"(?:the\s+)?|=\s*)" + _NUM + r"\s*(%|percent|per\s+cent)", re.I)
 # "Statistical significance: ***1%, **5%, *10%"
 PAIR_TIGHT = re.compile(_SYM + r"\s*" + _NUM + r"\s*(%|percent)", re.I)
+# "significant at the 5% (*), 1% (**) and 0.1% (***) levels"
+PAIR_AFTER = re.compile(_NUM + r"\s*(%|percent)?\s*\(\s*(\*{1,4}|†|\+)\s*\)", re.I)
 # "***, ** and * denote significance at the 1%, 5% and 10% levels"; "***, **, * Significant at the 1, 5, and 10
 # percent levels"; "… at the 0.01, 0.05 and 0.10 levels"
-LISTED = re.compile(r"((?:(?:\*{1,4}|†)\s*,?\s*(?:and|&)?\s*){2,})(?:(?:indicate|denote|represent|mark|show)\w*\s+"
+LISTED = re.compile(r"((?:(?:\*{1,4}|†|\+)\s*,?\s*(?:and|&)?\s*){2,})(?:(?:indicate|denote|represent|mark|show)\w*\s+"
                     r"(?:statistical\s+)?significance|(?:are\s+|is\s+)?(?:statistically\s+)?significant)\s+at\s+"
                     r"(?:the\s+)?((?:\d+(?:\.\d+)?\s*(?:%|percent)?\s*,?\s*(?:and|&)?\s*){2,})", re.I)
+# "Significance at the 5%, 1% and 0.1% levels is denoted by *, ** and ***, respectively."
+LISTED_REV = re.compile(r"significan\w*\s+at\s+(?:the\s+)?((?:\d+(?:\.\d+)?\s*(?:%|percent)?\s*,?\s*(?:and|&)?\s*){2,})"
+                        r"(?:levels?\s+)?(?:is|are)?\s*(?:denoted|indicated|marked|shown)\s+(?:by|with)\s+"
+                        r"((?:(?:\*{1,4}|†|\+)\s*,?\s*(?:and|&)?\s*){2,})", re.I)
 
 
 def _level(sym: str) -> float:
-    return DAGGER if sym == "†" else sym.count("*")
+    return DAGGER if sym in {"†", "+"} else sym.count("*")
 
 
 def _as_p(x: float, pct: bool) -> float:
     return x / 100 if pct or x >= 1 else x
 
 
-def _pairs(text: str) -> list[tuple[str, float]]:
-    pairs = [(m.group(1), float(m.group(2))) for m in PAIR.finditer(text)]
-    if pairs:
-        return pairs
-    m = LISTED.search(text)
-    if m:
-        syms = re.findall(r"\*{1,4}|†", m.group(1))
-        nums = re.findall(r"\d+(?:\.\d+)?", m.group(2))
-        pct = bool(re.search(r"%|percent", m.group(2) + text[m.end():m.end() + 20], re.I))
-        if len(syms) == len(nums):
-            return [(s, _as_p(float(n), pct)) for s, n in zip(syms, nums)]
-    pairs = [(m.group(1), float(m.group(2)) / 100) for m in PAIR_PCT.finditer(text)]
-    if pairs:
-        return pairs
+def _pct_after(text: str, nums: str, end: int) -> bool:
+    """The listed numbers are percentages: a % among them, or "percent" right after them (not a later "95%")."""
+    return "%" in nums or "percent" in nums.lower() or bool(re.match(r"\s*(percent|per cent)\b", text[end:], re.I))
+
+
+def _pairs(text: str) -> tuple[list[tuple[str, float]], tuple[int, int] | None]:
+    """The (symbol, p) pairs a legend states, and where in ``text`` it is."""
+    ms = list(PAIR.finditer(text))
+    if ms:
+        return [(m.group(1), float(m.group(2))) for m in ms], (ms[0].start(), ms[-1].end())
+    for rx, sym_g, num_g in ((LISTED, 1, 2), (LISTED_REV, 2, 1)):
+        m = rx.search(text)
+        if m:
+            syms = re.findall(r"\*{1,4}|†|\+", m.group(sym_g))
+            nums = re.findall(r"\d+(?:\.\d+)?", m.group(num_g))
+            pct = _pct_after(text, m.group(num_g), m.end(num_g))
+            if len(syms) == len(nums):
+                return [(sy, _as_p(float(n), pct)) for sy, n in zip(syms, nums)], (m.start(), m.end())
+    ms = list(PAIR_PCT.finditer(text))
+    if ms:
+        return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
+    ms = list(PAIR_AFTER.finditer(text))
+    if len(ms) >= 2 and re.search(r"significan", text, re.I):
+        return [(m.group(3), _as_p(float(m.group(1)), bool(m.group(2)))) for m in ms], (ms[0].start(), ms[-1].end())
     if re.search(r"significan|p-?values?", text, re.I):
-        return [(m.group(1), float(m.group(2)) / 100) for m in PAIR_TIGHT.finditer(text)]
-    return []
+        ms = list(PAIR_TIGHT.finditer(text))
+        if ms:
+            return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
+    return [], None
 
 
 def legend_from(texts: list[str]) -> dict | None:
-    """The star legend in the first of ``texts`` that states one, or None. ``source`` quotes it."""
+    """The star legend in the first of ``texts`` that states one, or None. ``source`` quotes the legend itself."""
     for text in texts:
         if not text:
             continue
         levels: dict[float, float] = {}
-        for sym, p in _pairs(text):
+        pairs, span = _pairs(text)
+        for sym, p in pairs:
             if 0 < p < 1:
                 levels[_level(sym)] = p
         if any(k >= 1 for k in levels):
-            return {"levels": [{"stars": k, "p": levels[k]} for k in sorted(levels)], "source": text[:300],
-                    "assumed": False}
+            lo, hi = span or (0, len(text))
+            quote = text[max(0, lo - 60):hi + 20].strip()
+            return {"levels": [{"stars": k, "p": levels[k]} for k in sorted(levels)],
+                    "source": ("…" if lo > 60 else "") + quote + ("…" if hi + 20 < len(text) else ""),
+                    "assumed": False, "unsupported": "‡" in text}
     return None
 
 
@@ -107,7 +131,7 @@ def stars_for(p: float | None, levels: list[dict]) -> float | None:
 
 def reported_stars(row: dict) -> float | None:
     raw = str(row.get("reported_raw") or "")
-    if "†" in raw:
+    if "†" in raw or re.search(r"[\d)]\+$", raw):
         return DAGGER
     return row.get("stars")
 
@@ -137,9 +161,10 @@ def value_checks(row: dict, values: dict, legend: dict, table_has_stars: bool = 
     sign = "n/a" if rs in (0, None) or cs in (0, None) else ("same" if rs == cs else "opposite")
     pkey = "p:" + row["key"].split(":", 1)[1]
     p = values.get(pkey)
-    computed_stars = stars_for(p, legend["levels"]) if table_has_stars else None
-    paper_stars = reported_stars(row) if table_has_stars else None
-    if not table_has_stars:
+    usable = table_has_stars and not legend.get("unsupported")
+    computed_stars = stars_for(p, legend["levels"]) if usable else None
+    paper_stars = reported_stars(row) if usable else None
+    if not usable:
         band = "n/a"
     elif computed_stars is None or paper_stars is None:
         band = "n/a"
@@ -152,17 +177,25 @@ def value_checks(row: dict, values: dict, legend: dict, table_has_stars: bool = 
         notes.append("the sign is reversed, but neither estimate is significant")
     elif sign == "opposite":
         reasons.append("the sign is reversed")
-    if band == "different":
+    if band == "different" and legend.get("assumed"):
+        # Judged only with the conventional levels, because the paper's legend was not found: not enough to call the
+        # conclusion different.
+        unclear.append(f"{star_text(paper_stars)} in the paper, {star_text(computed_stars)} in this run with the "
+                       "conventional levels, but the paper's own legend was not found")
+    elif band == "different":
         reasons.append(f"{star_text(paper_stars)} in the paper, {star_text(computed_stars)} in this run")
     if sign == "n/a":
         unclear.append("the paper prints 0" if rs == 0 else "the estimate is 0" if cs == 0 else "no sign to compare")
     if band == "n/a":
         unclear.append("the table prints no significance stars" if not table_has_stars else
+                       "the legend uses a symbol (‡) that is not read" if legend.get("unsupported") else
                        "no p-value from the run" if computed_stars is None else "no stars read from the paper")
     if ratio is not None and ratio > 0 and not (0.5 <= ratio <= 2):
         notes.append(f"the estimate is {ratio:.2f}× the paper's")
     if reasons:
         conclusion = "different"
+    elif unclear and band == "different":
+        conclusion = "unclear"
     elif sign == "same" and band == "same" or neither_significant and sign != "n/a":
         conclusion = "same"
     else:
@@ -174,7 +207,7 @@ def value_checks(row: dict, values: dict, legend: dict, table_has_stars: bool = 
 
 
 def table_has_stars(comparisons: list[dict]) -> bool:
-    return any((c.get("stars") or 0) > 0 or "†" in str(c.get("reported_raw") or "")
+    return any((c.get("stars") or 0) > 0 or reported_stars(c) == DAGGER
                for c in comparisons if c.get("kind") == "coef")
 
 
@@ -204,6 +237,12 @@ def conclusion_summary(rows: list[dict]) -> dict | None:
         text = (f"Same conclusion for all {n} coefficient{plural}: the sign and the significance band agree with the "
                 "paper" + (f", although {numeric_miss} differ{'s' if numeric_miss == 1 else ''} numerically"
                            if numeric_miss else "") + ".")
+    elif all(r["checks"]["band"] == "n/a" for r in checked) and \
+            all("no significance stars" in " ".join(r["checks"].get("unclear") or []) for r in unclear):
+        verdict = "unclear"
+        text = (f"The table prints no significance stars, so significance cannot be compared; the sign agrees with the "
+                f"paper for {signs} of {n} coefficient{plural}.")
+        unclear = []
     else:
         verdict = "unclear"
         text = (f"Same conclusion for {len(same)} of {n} coefficient{plural}; the rest could not be judged.")
@@ -253,9 +292,10 @@ def robustness(db, run) -> dict | None:
             c = value_checks(row, values, legend, stars)  # every run judged with the same legend
             if not c:
                 continue
-            k = by_key.setdefault(row["key"], {"label": row.get("label"), "n": 0, "same_sign": 0, "same_band": 0,
-                                               "same_conclusion": 0, "values": []})
+            k = by_key.setdefault(row["key"], {"label": row.get("label"), "n": 0, "n_judged": 0, "same_sign": 0,
+                                               "same_band": 0, "same_conclusion": 0, "values": []})
             k["n"] += 1
+            k["n_judged"] += c["conclusion"] != "unclear"
             k["same_sign"] += c["sign"] == "same"
             k["same_band"] += c["band"] == "same"
             k["same_conclusion"] += c["conclusion"] == "same"
@@ -280,14 +320,25 @@ def legend_sentence(legend: dict | None) -> str:
 
 
 def robustness_sentence(rob: dict | None) -> str:
+    """Counts only the runs where a coefficient's conclusion could be judged; with none, the sign alone is reported."""
     if not rob or not rob.get("rows"):
         return ""
     rows = list(rob["rows"].values())
-    held = [r for r in rows if r["same_conclusion"] == r["n"]]
-    not_held = [f"{r['label']} ({r['same_conclusion']} of {r['n']})" for r in rows if r["same_conclusion"] < r["n"]]
+    judged = [r for r in rows if r.get("n_judged", r["n"])]
+    if not judged:
+        return (f"Across {rob['n_runs']} runs with different choices for the open decisions, the conclusion could not be "
+                "judged (" + "; ".join(f"{r['label']}: the sign agrees with the paper in {r['same_sign']} of {r['n']}"
+                                     for r in rows) + ").")
+    held = [r for r in judged if r["same_conclusion"] == r.get("n_judged", r["n"])]
+    not_held = [f"{r['label']} ({r['same_conclusion']} of {r.get('n_judged', r['n'])})" for r in judged
+                if r["same_conclusion"] < r.get("n_judged", r["n"])]
+    partial = [r for r in judged if r.get("n_judged", r["n"]) < r["n"]]
     return (f"Across {rob['n_runs']} runs with different choices for the open decisions (the base plan and its "
-            f"variants), the conclusion holds in every run for {len(held)} of {len(rows)} coefficient"
-            f"{'s' if len(rows) != 1 else ''}" + (f"; not for {', '.join(not_held)}" if not_held else "") + "."
+            f"variants), the conclusion holds in every run where it could be judged for {len(held)} of {len(judged)} "
+            f"coefficient{'s' if len(judged) != 1 else ''}" + (f"; not for {', '.join(not_held)}" if not_held else "")
+            + "." + (f" {len(partial)} could not be judged in every run." if partial else "")
+            + (f" Not judged in any run: {', '.join(r['label'] for r in rows if r not in judged)}."
+               if len(judged) < len(rows) else "")
             + (f" {rob['n_running']} more still running." if rob.get("n_running") else "")
             + (f" {rob['n_failed']} failed and {'is' if rob['n_failed'] == 1 else 'are'} not counted."
                if rob.get("n_failed") else ""))

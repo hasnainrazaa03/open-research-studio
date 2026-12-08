@@ -206,4 +206,4 @@ def download_reproducibility(project_id: str, name: str, db: Session = Depends(g
                                   "hint": "Use one of: bundle.zip, " + ", ".join(certificate.FILES) + "."})
     path, mime = certificate.FILES[name]
     return Response(certificate.render(certificate.build(db, p), name), media_type=f"{mime}; charset=utf-8",
-                    headers={"Content-Disposition": attachment(path.replace("/", "_"))})
+                    headers={"Content-Disposition": attachment(path.rsplit("/", 1)[-1])})

@@ -221,7 +221,9 @@ def plan_view(db: Session, plan: Plan) -> dict:
         try:
             code = generate_code(db, plan)
         except Exception as exc:  # surface generation problems as a plan error, not a 500
-            code_error = f"Could not generate code for this plan: {exc}"
+            code_error = ("Could not generate code for this plan: "
+                          + (f"'{exc.args[0]}' is missing, or is not a column in the data." if isinstance(exc, KeyError)
+                             else str(exc)))
     out = {**plan.to_dict(), "errors": errors + ([code_error] if code_error else []), "warnings": warnings,
            "code_preview": code, "etag": plan_etag(plan)}
     if plan.status == "superseded":

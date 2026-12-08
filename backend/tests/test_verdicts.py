@@ -121,3 +121,35 @@ def test_runs_carry_both_verdicts_and_robustness_across_variants(client):
         for p in client.get("/api/workspace").json()["projects"]:
             if p["id"] not in before:
                 client.delete(f"/api/projects/{p['id']}")
+
+
+def test_legends_in_reverse_and_parenthesised_forms_and_assumed_levels_never_say_different():
+    five = [{"stars": 1, "p": 0.05}, {"stars": 2, "p": 0.01}, {"stars": 3, "p": 0.001}]
+    for text in ["Significance at the 5%, 1% and 0.1% levels is denoted by *, ** and ***, respectively.",
+                 "Coefficients significant at the 5% (*), 1% (**) and 0.1% (***) levels.",
+                 "* p-value < 0.05, ** p-value < 0.01, *** p-value < 0.001"]:
+        assert legend_from([text])["levels"] == five, text
+    assert legend_from(["Significance levels: * = 10%, ** = 5%, *** = 1%"])["levels"] == CONV
+    # Decimal levels stay decimals when a "95%" follows later in the note.
+    got = legend_from(["***, ** and * indicate significance at the 0.01, 0.05 and 0.10 levels (95% intervals)."])
+    assert got["levels"] == CONV
+    # The quote is the legend itself, even at the end of a long note.
+    long = legend_from(["Notes. " + "Controls include many things. " * 20 + "* p<0.05, ** p<0.01."])
+    assert "* p<0.05, ** p<0.01" in long["source"]
+    # Only the conventional levels, because no legend was found: a band difference is unclear, not different.
+    assumed = {"levels": CONV, "assumed": True}
+    ck = value_checks(_row(0.060, 0.060, 2, status="match"), {"p:(1):broadband": 0.07}, assumed)
+    assert ck["conclusion"] == "unclear" and not ck["reasons"] and "legend was not found" in ck["unclear"][0]
+
+
+def test_tables_without_stars_report_the_sign_and_robustness_counts_judged_runs_only():
+    from app.services.papers.verdicts import robustness_sentence
+
+    a = _row(0.30, 0.31, 0) | {"label": "Tutoring, column (1)"}
+    rows = [a | {"checks": value_checks(a, {"p:(1):broadband": 0.001}, {"levels": CONV}, table_has_stars=False)}]
+    s = conclusion_summary(rows)
+    assert s["verdict"] == "unclear" and "sign agrees with the paper for 1 of 1" in s["text"]
+    rob = {"n_runs": 4, "rows": {"coef:(1):t": {"label": "Tutoring", "n": 4, "n_judged": 0, "same_sign": 4,
+                                                 "same_band": 0, "same_conclusion": 0, "min": 1.0, "max": 1.0}}}
+    text = robustness_sentence(rob)
+    assert "could not be judged" in text and "sign agrees with the paper in 4 of 4" in text and "not for" not in text

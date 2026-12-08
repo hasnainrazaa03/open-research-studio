@@ -250,8 +250,8 @@ def paper_report(db: Session, project: Project) -> dict:
         paper = paper_of(db, run)
         if paper and not paper["current"]:
             facts.append({"label": "Compared with", "value": f"{paper['name'] or 'an earlier paper file'}: an earlier paper "
-                          f"file than the project's current one ({paper['current_name']}). The values and counts above "
-                          "are that file's, not the current paper's."})
+                          f"file than the project's current one ({paper['current_name']}). The values and counts for this "
+                          "result are that file's, not the current paper's."})
         concl = cmp.get("conclusion")
         if concl:
             from .papers.verdicts import legend_sentence, robustness, robustness_sentence

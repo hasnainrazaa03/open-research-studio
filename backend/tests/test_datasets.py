@@ -395,3 +395,36 @@ def test_in_filters_must_be_lists(profile):
     plan["preprocessing"]["filters"] = [{"column": "region", "op": "in", "value": "South, West"}]
     errors, _ = validate(plan, profile)
     assert any("needs one or more values" in e for e in errors)
+
+
+def test_controls_never_push_out_the_predictor_and_trend_questions_keep_their_roles():
+    from app.services.datasets.questions import assess
+
+    prof = _profile_csv("ctl", "year,state,income,score,age\n" + "".join(
+        f"{2000 + i % 21},{['Texas', 'Ohio'][i % 2]},{30 + i % 17},{50 + (i * 7) % 23},{20 + i % 40}\n"
+        for i in range(400)))
+    out, _ = assess("Does income predict score, controlling for age?", prof, {"name": "ctl.csv"})
+    assert out["assessment"]["variables"].get("features") == ["income", "age"] or \
+        set(out["assessment"]["variables"].get("predictors") or out["assessment"]["variables"].get("features")) == {"income", "age"}
+    out, _ = assess("Did score increase over the years?", prof, {"name": "ctl.csv"})
+    a = out["assessment"]
+    assert a["method"] == "time_trend" and a["variables"]["value"] == "score" and not a["causal_language"]
+    out, _ = assess("Is income, not age, associated with score?", prof, {"name": "ctl.csv"})
+    assert "age" not in str(out["assessment"]["variables"])
+    out, _ = assess("Is income associated with score in 2019, 2020, and 2021?", prof, {"name": "ctl.csv"})
+    sug = out["assessment"]["coverage"]["suggested_filters"]
+    assert len(sug) == 1 and sug[0]["op"] == "in" and sug[0]["value"] == [2019, 2020, 2021]
+
+
+def test_a_hand_added_filter_covers_the_suggestion_and_a_removed_one_is_said():
+    from app.services.datasets.questions import unapplied_suggestions
+
+    sug = [{"column": "state", "op": "==", "value": "Texas", "source": "in Texas"}]
+    hand = {"suggested_filters": sug, "preprocessing": {"filters": [{"column": "state", "op": "in",
+                                                                      "value": ["Texas", "Ohio"]}]}}
+    assert unapplied_suggestions(hand) == ([], [])
+    pending, set_aside = unapplied_suggestions({"suggested_filters": [{**sug[0], "added": True}],
+                                                "preprocessing": {"filters": []}})
+    assert not pending and set_aside            # added, then its filter removed: said in the caveat
+    pending, set_aside = unapplied_suggestions({"suggested_filters": sug, "preprocessing": {"filters": []}})
+    assert pending and not set_aside

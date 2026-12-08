@@ -105,7 +105,7 @@ function SampleFlowPanel({ flow }: { flow: SampleFlow }) {
             </ul>}
             {!!e.missing_restrictions?.length && <div className="small" style={{ marginTop: 6 }}>The paper also states {e.missing_restrictions.length === 1 ? "a restriction" : "restrictions"} that no step of the plan matched, perhaps missing from the plan:
               <ul className="clean small">{e.missing_restrictions.map((m, i) => <li key={i}><Quote text={m.quote} page={m.page} /> <span className="muted">(the paper's count: {m.n.toLocaleString()})</span></li>)}</ul></div>}
-            <div className="small muted" style={{ marginTop: 6 }}>Change the step in the plan (add the restriction, or edit the filter) and compare the counts again.
+            <div className="small muted" style={{ marginTop: 6 }}>{e.difference > 0 ? "Change the step in the plan (add the restriction, or tighten the filter) and compare the counts again." : "Change the step in the plan (loosen or edit the filter, or the choice that drops rows) and compare the counts again."}
               {e.acting.some((a) => a.options?.length) ? " “Try the other decisions” also runs the alternatives of the choices listed above." : ""}</div>
           </>}
         </Callout>
@@ -133,22 +133,28 @@ function LegendText({ l }: { l?: Legend }) {
 }
 
 function robustText(r: NonNullable<Run["comparison"]["robustness"]>) {
+  // Only the runs where a coefficient's conclusion could be judged count (services/papers/verdicts.py).
   const rows = Object.values(r.rows);
   if (!rows.length) return "";
-  const held = rows.filter((x) => x.same_conclusion === x.n);
-  const fewer = rows.some((x) => x.n < r.n_runs);
-  const not = rows.filter((x) => x.same_conclusion < x.n).map((x) => `${x.label} (${x.same_conclusion} of ${x.n})`);
+  const nj = (x: (typeof rows)[number]) => x.n_judged ?? x.n;
+  const judged = rows.filter((x) => nj(x) > 0);
+  const tail = (r.n_running ? ` ${r.n_running} more still running.` : "") + (r.n_failed ? ` ${r.n_failed} failed and ${r.n_failed === 1 ? "is" : "are"} not counted.` : "");
+  if (!judged.length) {
+    return `Across ${r.n_runs} runs with different choices for the open decisions, the conclusion could not be judged (${rows.map((x) => `${x.label}: the sign agrees with the paper in ${x.same_sign} of ${x.n}`).join("; ")}).` + tail;
+  }
+  const held = judged.filter((x) => x.same_conclusion === nj(x));
+  const not = judged.filter((x) => x.same_conclusion < nj(x)).map((x) => `${x.label} (${x.same_conclusion} of ${nj(x)})`);
+  const partial = judged.filter((x) => nj(x) < x.n).length;
   return `Across ${r.n_runs} runs of this result with different choices for the open decisions (the base plan and its variants), `
-    + `the conclusion holds in every run for ${held.length} of ${rows.length} coefficient${rows.length === 1 ? "" : "s"}`
+    + `the conclusion holds in every run where it could be judged for ${held.length} of ${judged.length} coefficient${judged.length === 1 ? "" : "s"}`
     + (not.length ? `; not for ${not.join(", ")}` : "") + "."
-    + (fewer ? " Some coefficients could not be judged in every run." : "")
-    + (r.n_running ? ` ${r.n_running} more still running.` : "")
-    + (r.n_failed ? ` ${r.n_failed} failed and ${r.n_failed === 1 ? "is" : "are"} not counted.` : "");
+    + (partial ? ` ${partial} could not be judged in every run.` : "")
+    + (judged.length < rows.length ? ` Not judged in any run: ${rows.filter((x) => !judged.includes(x)).map((x) => x.label).join(", ")}.` : "") + tail;
 }
 
 /** The second verdict for one coefficient: sign, significance band, relative size, and how often it holds across
  *  the runs of the open decisions' variants. */
-function ConclusionCell({ ck, rob }: { ck: NonNullable<import("../types").ComparisonRow["checks"]>; rob?: { n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null } }) {
+function ConclusionCell({ ck, rob }: { ck: NonNullable<import("../types").ComparisonRow["checks"]>; rob?: { n: number; n_judged?: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null } }) {
   const range = rob && rob.min != null && rob.max != null ? (fmtNum(rob.min, 3) === fmtNum(rob.max, 3) ? `estimate ${fmtNum(rob.min, 3)} in every run` : `estimates ${fmtNum(rob.min, 3)} to ${fmtNum(rob.max, 3)}`) : "";
   return (
     <div className="stack tight concl-cell" style={{ gap: 2 }}>
@@ -159,7 +165,7 @@ function ConclusionCell({ ck, rob }: { ck: NonNullable<import("../types").Compar
       {ck.ratio != null && <span className="tiny subtle">{(ck.ratio).toFixed(2)}× the paper's estimate</span>}
       {(ck.unclear ?? []).length > 0 && <span className="tiny subtle">Not judged: {ck.unclear!.join("; ")}</span>}
       {(ck.notes ?? []).filter((n) => !n.includes("× the paper's")).map((n, i) => <span key={i} className="tiny subtle">{n.charAt(0).toUpperCase() + n.slice(1)}</span>)}
-      {rob && rob.n > 1 && <span className="tiny subtle">holds in {rob.same_conclusion} of {rob.n} runs{range ? `; ${range}` : ""}</span>}
+      {rob && rob.n > 1 && <span className="tiny subtle">{(rob.n_judged ?? rob.n) > 0 ? `holds in ${rob.same_conclusion} of ${rob.n_judged ?? rob.n} runs where it could be judged` : `not judged in any of ${rob.n} runs; sign same in ${rob.same_sign}`}{range ? `; ${range}` : ""}</span>}
     </div>
   );
 }

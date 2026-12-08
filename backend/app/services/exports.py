@@ -95,7 +95,7 @@ def run_summary(run: Run, project: Project) -> str:
     env = run.environment or {}
     if env:
         L += ["## Environment", "", f"- Python {env.get('python')} on {env.get('platform')}"] + [
-            f"- {k} {v}" for k, v in (env.get("packages") or {}).items()] + [""]
+            f"- {'scikit-learn' if k == 'sklearn' else k} {v}" for k, v in (env.get("packages") or {}).items()] + [""]
     if run.params:
         L += ["## Parameters", "", "```json", json.dumps(run.params, indent=2, default=str), "```", ""]
     if run.provider:
@@ -127,7 +127,8 @@ def run_summary(run: Run, project: Project) -> str:
                   legend_sentence(cmp.get("legend")), ""]
             crow = [[r["label"], r.get("reported_raw", r.get("reported")),
                      None if r.get("computed") is None else round(r["computed"], 6), r["checks"]["sign"],
-                     star_text(r["checks"]["reported_stars"]), star_text(r["checks"]["computed_stars"]),
+                     star_text(r["checks"]["reported_stars"]) if r["checks"]["reported_stars"] is not None else "n/a",
+                     star_text(r["checks"]["computed_stars"]) if r["checks"]["computed_stars"] is not None else "n/a",
                      None if r["checks"].get("p") is None else f"{r['checks']['p']:.3g}", r["checks"]["conclusion"]]
                     for r in cmp.get("rows", []) if r.get("checks")]
             L += [_md_table(["Coefficient", "Paper", "Reproduced", "Sign", "Stars in the paper", "Stars in this run",

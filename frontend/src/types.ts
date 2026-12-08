@@ -209,7 +209,7 @@ export interface Run extends RunLite {
     legend?: { levels: { stars: number; p: number }[]; source: string | null; assumed: boolean;
       where?: "table_note" | "page" | "paper" | "assumed"; where_text?: string; table_has_stars?: boolean };
     /** Across the variants of the open decisions, per compared coefficient. */
-    robustness?: { n_runs: number; n_running?: number; n_failed?: number; rows: Record<string, { label: string; n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null }> } | null;
+    robustness?: { n_runs: number; n_running?: number; n_failed?: number; rows: Record<string, { label: string; n: number; n_judged?: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null }> } | null;
     rows?: ComparisonRow[];
     n_checked?: number;
     n_matched?: number;

@@ -160,8 +160,11 @@ def test_the_bundle_never_carries_the_input_data(tmp_path):
     (out / "copy.bin").write_bytes(data)                  # the input, renamed
     (out / "cleaned.csv").write_text("id,x\n1,3\n")      # rows the authors' code wrote
     (out / "figure.png").write_bytes(b"\x89PNG fake")
+    (out / "subset.dat").write_text("id,x\n1,3\n")         # rows, in a format nobody listed
+    (out / "table2.tex").write_text("\\begin{tabular}")
     keep, left = _outputs(run)
-    assert [k for k, _ in keep] == ["runs/certrun/outputs/figure.png"]
-    assert sorted(left) == ["runs/certrun/outputs/cleaned.csv", "runs/certrun/outputs/copy.bin"]
+    assert sorted(k for k, _ in keep) == ["runs/certrun/outputs/figure.png", "runs/certrun/outputs/table2.tex"]
+    assert sorted(left) == ["runs/certrun/outputs/cleaned.csv", "runs/certrun/outputs/copy.bin",
+                            "runs/certrun/outputs/subset.dat"]
     run.code_origin = "template"                            # a rebuilt program's tables are aggregates: kept
     assert "runs/certrun/outputs/cleaned.csv" in [k for k, _ in _outputs(run)[0]]

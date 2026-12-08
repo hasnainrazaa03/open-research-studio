@@ -39,6 +39,7 @@ function state(i: Item): [string, string] {
   if (i.run?.status === "failed" && i.verdict === "could_not_check") return ["Run failed", "bad"];
   if (i.verdict) return VERDICT[i.verdict] ?? [i.verdict, ""];
   if (i.in_progress) return ["In progress", ""];
+  if (i.authors_run?.status === "failed") return ["Authors' code failed", "bad"];
   if (i.authors_run) return ["Authors' code run, not compared", ""];
   return ["Not attempted", ""];
 }
@@ -71,7 +72,8 @@ function Checked({ checked, notChecked }: { checked: string[]; notChecked: strin
 export default function Reproducibility() {
   const { id = "" } = useParams();
   // While the paper is still being processed, check again until it is done.
-  const res = useResource<ReproRecord>(`/api/papers/${id}/reproducibility`, (d) => !d.ready && !!d.processing, 3000);
+  const res = useResource<ReproRecord>(`/api/papers/${id}/reproducibility`,
+    (d) => (!d.ready && !!d.processing) || !!d.items?.some((i) => i.in_progress), 3000);
   const r = res.data;
   useDocumentTitle(r ? `Reproducibility exports · ${r.title}` : "Reproducibility exports", useAppName());
   useCrumbs([{ label: "Paper studies", to: "/papers" }, ...(r ? [{ label: r.title, to: `/papers/${id}` }] : []),
@@ -176,11 +178,11 @@ export default function Reproducibility() {
             </div></div>
             {r.codecheck_manifest.length > 0 ? (
               <div className="table-wrap"><table className="table compact repro-table">
-                <caption className="sr-only">Manifest: the outputs that were reproduced</caption>
+                <caption className="sr-only">Manifest: the output files of the runs that compared values with the paper</caption>
                 <thead><tr><th scope="col">Manifest file</th><th scope="col">Comment</th></tr></thead>
                 <tbody>{r.codecheck_manifest.map((m) => <tr key={m.file}><td className="mono path"><Path p={m.file} /></td><td className="small">{m.comment}</td></tr>)}</tbody>
               </table></div>
-            ) : <p className="small muted">The manifest is empty: no display item was reproduced by a run that finished.</p>}
+            ) : <p className="small muted">The manifest is empty: no run that finished compared values with the paper.</p>}
             <Downloads id={id} files={[["codecheck.md", "Check record (.md)"], ["codecheck.yml", "codecheck.yml"]]} />
           </section>
         </>)}

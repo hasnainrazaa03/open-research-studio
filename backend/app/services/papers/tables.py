@@ -22,7 +22,8 @@ import re
 import statistics
 
 _CORE = r"[-−–]?\$?(?:\d[\d,]*\.?\d*|\.\d+)%?"
-NUM = re.compile(rf"^(?:{_CORE}|\({_CORE}\)|\[{_CORE}\])[*†‡§]*$")
+# A printed number with its significance marks: stars, daggers, or a trailing "+" (esttab's 10% level).
+NUM = re.compile(rf"^(?:{_CORE}|\({_CORE}\)|\[{_CORE}\])(?:[*†‡§]*|\+)$")
 PBOUND = re.compile(r"^[<>≤≥]\s?[-−]?(?:\d+\.?\d*|\.\d+)\**$")
 MEANSD = re.compile(r"^(\S+?)\s*±\s*(\S+)$")
 # A confidence interval joined from two tokens ("9.13, 18.80"): the space tells it from a thousands separator.
@@ -69,7 +70,7 @@ REGRESSION_WORDS = re.compile(r"\b(coef(ficient)?s?|regressions?|odds ratios?|OL
 def parse_number(raw: str) -> tuple[float | None, int, int]:
     """Return (value, decimals, stars) of a printed number such as "-0.259***", "(0.047)", "1,500"."""
     stars = raw.count("*")
-    s = re.sub(r"[*†‡§]+$", "", raw).strip("()[]").replace("−", "-").replace("–", "-").replace("$", "").replace("%", "")
+    s = re.sub(r"[*†‡§]+$|(?<=[\d)\]])\+$", "", raw).strip("()[]").replace("−", "-").replace("–", "-").replace("$", "").replace("%", "")
     s = s.replace(",", "")
     try:
         val = float(s)

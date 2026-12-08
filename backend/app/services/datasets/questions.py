@@ -7,18 +7,22 @@ columns and then goes through the same rules.
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 
 from ..llm import ProviderError, get_provider, provider_stamp
 from .methods import METHODS
 
+# Causal words that stay causal in a question about change over time ("did it increase" there only describes).
+STRONG_CAUSAL = re.compile(r"\b(effect|effects|impact|impacts|cause[sd]?|causing|lead(s)? to|led to|result(s|ed)? in|"
+                           r"due to|because of|affect(s|ed)?|influence[sd]?|drive[sd]?)\b", re.I)
 CAUSAL = re.compile(r"\b(effect|effects|impact|impacts|cause[sd]?|causing|lead(s)? to|led to|result(s|ed)? in|"
                     r"due to|because of|affect(s|ed)?|influence[sd]?|improve[sd]?|boost[sd]?|reduce[sd]?|"
                     r"increase[sd]?|decrease[sd]?|drive[sd]?|make[s]? .* (more|less))\b", re.I)
 PREDICT = re.compile(r"\b(predict|predicting|prediction|forecast|classif|estimate whether|which .* will|"
                      r"identify .* at risk|can we tell)\w*", re.I)
-TIME = re.compile(r"\b(over time|trend|trends|changed|change over|since \d{4}|"
+TIME = re.compile(r"\b(over time|trend|trends|changed|change over|change (?:from|between) \d{4}|"
                   r"(rise|rose|risen|fall|fell|fallen|grow|grew|grown|decline[sd]?|improved?|worsened?) (between|from|since|over)|"
                   r"by year|per year|each year|"
                   r"over the years|month(ly)?|year-over-year|annual|grown|growth|declin)\w*", re.I)
@@ -300,8 +304,14 @@ def _role_from_patterns(question: str, mentioned: list[dict]) -> dict:
         out["y_span"], out["g_span"] = (0, m3.end(1)), (m3.start(3), m3.end(3))
     # "…, controlling for literacy and population": the columns named after it are controls (predictors), and the
     # outcome's span ends where it starts.
-    mc = re.search(r"\b(?:controlling|adjusting|accounting|correcting) for (.+)|\bholding (.+?) constant|"
-                   r"\b(?:with|including) controls? for (.+)", q)
+    mc = re.search(r"\b(?:controlling|adjusting|accounting|correcting) for ([^,;?.]+)|\bholding ([^,;?.]+?) constant|"
+                   r"\b(?:with|including) controls? for ([^,;?.]+)", q)
+    if mc and "x_span" not in out and "y_span" not in out:
+        # With controls named, "is GDP associated with life expectancy" is a model of life expectancy on GDP.
+        m5 = re.search(r"\b(?:is|are|was|were)\s+(.+?)\s+(?:associated|correlated|related|linked)\s+(?:with|to)\s+"
+                       r"([^,;?.]+)", q)
+        if m5:
+            out["x_span"], out["y_span"] = (m5.start(1), m5.end(1)), (m5.start(2), m5.end(2))
     if mc:
         g = next(i for i in (1, 2, 3) if mc.group(i))
         cut = mc.start()
@@ -309,11 +319,11 @@ def _role_from_patterns(question: str, mentioned: list[dict]) -> dict:
             if k in out and out[k][0] < cut < out[k][1]:
                 out[k] = (out[k][0], cut)
         out["c_span"] = (mc.start(g), mc.end(g))
-    res = {"y": None, "x": [], "g": None}
+    res = {"y": None, "x": [], "g": None, "c": []}
     for c in mentioned:
         p = pos(c)
-        if "c_span" in out and out["c_span"][0] <= p < out["c_span"][1] and out.get("x_span"):
-            res["x"].append(c)
+        if "c_span" in out and out["c_span"][0] <= p < out["c_span"][1]:
+            res["c"].append(c)
         elif "y_span" in out and out["y_span"][0] <= p < out["y_span"][1] and res["y"] is None:
             res["y"] = c
         elif "g_span" in out and out["g_span"][0] <= p < out["g_span"][1] and res["g"] is None:
@@ -328,6 +338,10 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
     question = question.strip()[:500]
     cols = {c["name"]: c for c in _cols(profile)}
     mentioned = [c for _, c in map_columns(question, profile)]
+    # "Is income, not age, associated with …": a column set off by commas after "not" is named to be left out.
+    for phrase in re.findall(r"(?:^|[,;(])\s*not\s+([^,;()?.]{1,40}?)\s*(?=[,;)?.]|$)", question.lower()):
+        toks = _tokens(phrase)
+        mentioned = [c for c in mentioned if not any(_token_match(a, toks) >= 0 for a in _aliases(c))]
     llm, fallback = _llm_map(question, profile)
     used_model = llm is not None
 
@@ -353,6 +367,13 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
         intent = "describe"
 
     roles = _role_from_patterns(question, mentioned)
+    if intent == "trend" and roles.get("y") is not None and "time" in roles["y"].get("roles", []):
+        # "Did score increase over the years?": the years are the time axis, not the outcome.
+        roles["x"] = [c for c in roles.get("x", []) if c is not roles["y"]]
+        roles["y"] = next((c for c in roles["x"] + mentioned if c is not roles["y"] and _numeric(c)
+                           and "time" not in c.get("roles", [])), None)
+    if intent == "trend" and not STRONG_CAUSAL.search(question):
+        causal = False  # "did it increase over time" describes a change
     y = roles.get("y")
     g = roles.get("g")
     xs = roles.get("x", [])
@@ -381,6 +402,8 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
     rest = [c for c in mentioned if c not in ([y, g, time_col] + xs) and c]
     if y is None:
         cand = [c for c in mentioned if _numeric(c) and c is not g and c is not time_col]
+        # A control ("Controlling for literacy, is GDP …") is never the outcome when another column could be.
+        cand = [c for c in cand if c not in roles.get("c", [])] or cand
         y = next((c for c in cand if "possible_target" in c["roles"]), cand[0] if cand else None)
         rest = [c for c in rest if c is not y]
     if g is None and intent in {"compare", "describe"}:
@@ -397,6 +420,13 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
                                      "predictor or to compare as groups (at most 25)." for c in too_many)
                             + " It is left out of the analysis.")
             xs = [c for c in xs if c not in late]
+    if not llm:
+        # Controls named after "controlling for" join the explanatory variables, judged on their own (a control named
+        # outright must not push out a predictor named by a distinctive word, "spending per pupil"), and only after
+        # the other columns have found their roles.
+        xs = xs + [c for c in roles.get("c", []) if c["kind"] != "identifier" and c not in too_many
+                   and c is not y and c is not g and c not in xs]
+    xs = [c for c in dict.fromkeys(map(id, xs)) for c in [next(x for x in xs if id(x) == c)] if c is not y]
 
     reasons: list[dict] = []
     warnings: list[str] = [too_many_msg] if too_many_msg else []
@@ -755,7 +785,8 @@ def filter_issue(f: dict, c: dict) -> tuple[str, str] | None:
 
     def num(x):
         try:
-            return float(x)
+            v = float(x)
+            return v if math.isfinite(v) and not isinstance(x, bool) else None
         except (TypeError, ValueError):
             return None
     vals = f["value"] if isinstance(f.get("value"), list) else [f.get("value")]
@@ -797,11 +828,13 @@ def filter_issue(f: dict, c: dict) -> tuple[str, str] | None:
 
 
 def unapplied_suggestions(plan: dict) -> tuple[list[dict], list[dict]]:
-    """Subsets read from the question that the plan does not apply: (pending: neither added nor set aside, set aside:
-    the person chose to use every row). A suggestion counts as applied once added, even if the filter was then
-    edited or removed, since that was a choice about it."""
-    sug = [f for f in plan.get("suggested_filters") or [] if not f.get("added")]
-    return [f for f in sug if not f.get("dismissed")], [f for f in sug if f.get("dismissed")]
+    """Subsets read from the question that the plan does not apply: (pending: no filter on that column, neither added
+    nor set aside; set aside: the person chose to use every row, or added the suggestion and then removed it). Any
+    filter on the suggestion's column, added by hand or from the suggestion and edited since, counts as applying it."""
+    filtered = {f.get("column") for f in (plan.get("preprocessing") or {}).get("filters") or []}
+    sug = [f for f in plan.get("suggested_filters") or [] if f.get("column") not in filtered]
+    return ([f for f in sug if not f.get("dismissed") and not f.get("added")],
+            [f for f in sug if f.get("dismissed") or f.get("added")])
 
 
 def subset_words(f: dict) -> str:
@@ -913,7 +946,14 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
         seed = (plan.get("options") or {}).get("seed", 42)
         if isinstance(seed, bool) or not isinstance(seed, (int, float)) or seed != int(seed) or not 0 <= seed <= 4294967295:
             errors.append("The random seed must be a whole number from 0 to 4294967295.")
-    for f in (plan.get("preprocessing") or {}).get("filters", []):
+    filters = (plan.get("preprocessing") or {}).get("filters", [])
+    if not isinstance(filters, list) or not all(isinstance(f, dict) for f in filters):
+        return errors + ["The plan's filters must be a list of filters, each with a column, an operator and a value."], \
+            warnings
+    for f in filters:
+        if not isinstance(f.get("column"), str) or not isinstance(f.get("op"), str):
+            errors.append("Each filter needs a column name and an operator.")
+            continue
         if f.get("column") not in cols:
             errors.append(f"Filter column '{f.get('column')}' is not in the data.")
         if f.get("op") not in {"==", "!=", ">=", "<=", ">", "<", "between", "in"}:
@@ -1169,13 +1209,18 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
         # A list of years: "in 2019 and 2020", "in 2019, 2020 or 2021".
         listed, k = [i], i + 1
         while k < len(words):
-            if re.fullmatch(r"(1[89]|20)\d\d", words[k]) and question[toks[listed[-1]][1]:toks[k][0]].strip() == ",":
+            gap = question[toks[listed[-1]][1]:toks[k][0]].strip()
+            if re.fullmatch(r"(1[89]|20)\d\d", words[k]) and gap in {",", "&", ", &", "/"}:
                 listed.append(k)
                 k += 1
-            elif (words[k] in {"and", "or", "nor"} and k + 1 < len(words) and re.fullmatch(r"(1[89]|20)\d\d", words[k + 1])
-                  and not gap_has_break(listed[-1], k + 1)):
-                listed.append(k + 1)
+            elif (words[k] in {"and", "or", "nor"} and gap in {"", ","} and k + 1 < len(words)
+                  and re.fullmatch(r"(1[89]|20)\d\d", words[k + 1]) and not gap_has_break(k, k + 1)):
+                listed.append(k + 1)  # "2019 and 2020", "2019, 2020, and 2021"
                 k += 2
+            elif (words[k] in {"and", "or"} and gap == "" and k + 2 < len(words) and words[k + 1] in {"in", "during"}
+                  and re.fullmatch(r"(1[89]|20)\d\d", words[k + 2]) and not gap_has_break(k, k + 2)):
+                listed.append(k + 2)  # "in 2019 and in 2020"
+                k += 3
             else:
                 break
         before = words[i - 1] if i > 0 else ""
@@ -1354,6 +1399,13 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
         else:
             merged[key] = f
     suggested = list(merged.values())
+
+    def covers_all(f: dict) -> bool:
+        c = cols.get(f["column"]) or {}
+        tops = [str(t["value"]).strip().lower() for t in (c.get("categories") or {}).get("top_values", [])]
+        return (f["op"] == "in" and isinstance(f["value"], list) and c.get("n_unique") == len(tops) > 0
+                and {str(v).strip().lower() for v in f["value"]} >= set(tops))
+    suggested = [f for f in suggested if not covers_all(f)]  # "for women and men": every row anyway
     for f in suggested:
         for vp in f["parts"]:
             vp["suggestion"] = f
