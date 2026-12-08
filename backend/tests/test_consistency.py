@@ -6,6 +6,8 @@ from app.services.papers.consistency import grim_possible, table_checks
 
 
 def _cell(raw: str) -> dict:
+    if not raw:
+        return {"raw": "", "value": None, "decimals": 0, "stars": 0}
     stars = raw.count("*")
     num = raw.replace("*", "").replace("(", "").replace(")", "").replace(",", "")
     dec = len(num.split(".")[1]) if "." in num else 0
@@ -78,3 +80,64 @@ def test_stars_against_coefficient_and_standard_error():
     assert table_checks(t_note, None, None, None)["skipped"]
     plain = {**target, "table": {**target["table"], "rows": [_row("Treatment", "0.097", se=["(0.026)"])]}}
     assert "no significance stars" in table_checks(plain, None, None, None)["skipped"][0]
+
+
+def test_no_false_flags_on_ordinary_tables():
+    """The tester's false flags: rates, changes, percentiles and differences are not shares; odds ratios, p-values in
+    parentheses, constants and clustered errors are not star errors; each row takes its own group's N."""
+    rates = {"label": "Table 2", "page": 2, "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["Control", "Treated", "Difference", "p-value"],
+        "rows": [_row("Schools (N)", "20", "12", "", ""),
+                 _row("Attendance rate (%)", "93.7", "91.4", "-2.3", "0.21"),
+                 _row("Teacher turnover (%)", "12.3", "18.9", "6.6", "0.04"),
+                 _row("Change in enrolment since 2015 (%)", "-4.1", "112.5", "116.6", "0.01"),
+                 _row("Test score percentile (mean)", "55.3", "61.8", "6.5", "0.30"),
+                 _row("Gap (percentage points)", "-3.4", "2.0", "5.4", "0.5"),
+                 _row("Female (%)", "45.0", "50.0", "5.0", "0.7")]}}
+    res = table_checks(rates, None, {}, None)
+    assert res["flags"] == [], res["flags"]
+    grouped = {"label": "Table 1", "page": 2, "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["No tutoring", "Tutoring"],
+        "rows": [_row("Students (N)", "20", "15") | {"group": "Boys"}, _row("Passed (%)", "45.0", "60.0") | {"group": "Boys"},
+                 _row("Students (N)", "30", "7") | {"group": "Girls"}, _row("Passed (%)", "43.3", "57.1") | {"group": "Girls"}]}}
+    assert table_checks(grouped, None, {}, None)["flags"] == []          # 13/30 and 4/7, each against its own N
+    spaces = {"label": "Table 5", "page": 2, "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["Men (N = 1 234)", "Women (N = 2 001)"],
+        "rows": [_row("Respondents with a degree (%)", "45.0", "52.0"), _row("Employed (%)", "61.3", "57.8")]}}
+    assert table_checks(spaces, None, {}, None)["flags"] == []           # N = 1,234 and 2,001; no N from the % row
+    npct = {"label": "Table 1", "page": 2, "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["All (N = 180)"],
+        "rows": [{"label": "Female, n (%)", "kind": "value", "values": [{"raw": "140 (77.8)", "value": 140.0, "decimals": 0}]},
+                 {"label": "Smoker, n (%)", "kind": "value", "values": [{"raw": "30 (20.0)", "value": 30.0, "decimals": 0}]}]}}
+    res = table_checks(npct, None, {}, None)
+    assert [f["row"] for f in res["flags"]] == ["Smoker, n (%)"]          # 30/180 is 16.7 %, not 20.0
+    assert "16.67" in res["flags"][0]["text"] and "the column header" in res["flags"][0]["text"]
+
+    note = "Odds ratios reported. Robust standard errors in parentheses. * p<0.10, ** p<0.05, *** p<0.01."
+    reg = {"label": "Table 3", "page": 2, "title": "Logit estimates (odds ratios)", "note": note, "table": {
+        "classification": "regression", "layout": "columns", "columns": ["(1)"],
+        "rows": [_row("Treatment", "1.523**", se=["(0.287)"])]}}
+    assert table_checks(reg, None, None, None)["flags"] == [] and "ratios" in table_checks(reg, None, None, None)["skipped"][0]
+    pv = {**reg, "title": "OLS", "note": "p-values are reported in parentheses. * p<0.10, ** p<0.05, *** p<0.01."}
+    assert table_checks(pv, None, None, None)["flags"] == []
+    cl = {"label": "Table 2", "page": 2, "title": "OLS", "note": "Standard errors clustered at the school level in "
+          "parentheses. * p<0.10, ** p<0.05, *** p<0.01.", "table": {
+        "classification": "regression", "layout": "columns", "columns": ["(1)"],
+        "rows": [_row("Treatment", "0.200*", se=["(0.080)"]), _row("Constant", "45.123", se=["(2.001)"]),
+                 _row("Mean of dep. var.", "45.2", se=["(12.1)"]), _row("Observations", "686")]}}
+    res = table_checks(cl, None, None, None)
+    assert res["n_flags"] == 0 and all(f["severity"] == "note" for f in res["flags"])   # z = 2.5 with clustering
+
+
+def test_flags_point_at_their_own_cell_and_ranges_do_not_cascade():
+    grouped = {"label": "Table 1", "page": 2, "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["A", "B"],
+        "rows": [_row("Students (N)", "20", "12") | {"group": "Boys"}, _row("Passed (%)", "45.0", "50.0") | {"group": "Boys"},
+                 _row("Students (N)", "12", "12") | {"group": "Girls"}, _row("Passed (%)", "33.4", "50.0") | {"group": "Girls"}]}}
+    f = table_checks(grouped, None, {}, None)["flags"]
+    assert [(x["row_index"], x["col_index"]) for x in f] == [(3, 0)]
+    summ = {"label": "Table 3", "page": 3, "table": {
+        "classification": "descriptive", "layout": "statistics_in_columns", "columns": ["Mean", "SD", "Min", "Max"],
+        "column_stats": ["mean", "sd", "min", "max"], "rows": [_row("Age", "16.5", "1.0", "18", "15")]}}
+    f = table_checks(summ, None, {}, None)["flags"]
+    assert len(f) == 1 and "above the maximum" in f[0]["text"]

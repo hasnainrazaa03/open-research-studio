@@ -20,6 +20,9 @@ const CHECK_WORD: Record<string, string> = { percent: "Percentage", grim: "GRIM"
 /** Consistency flags on a table's printed numbers: arithmetic, shown before anything runs; never a verdict. */
 function ConsistencyPanel({ c, label }: { c: Consistency; label: string }) {
   const notes = c.flags.length - c.n_flags;
+  if (!c.n_checked) {
+    return <div className="small muted">Consistency checks: nothing could be checked in this table.{c.skipped.length ? ` ${c.skipped.join(" ")}` : ""}</div>;
+  }
   if (!c.flags.length) {
     return (
       <div className="small cons-ok"><Icon name="check" size={13} /> Consistency checks: no flags on {c.n_checked} printed value{c.n_checked === 1 ? "" : "s"} ({c.checks.join("; ")}).
@@ -35,7 +38,7 @@ function ConsistencyPanel({ c, label }: { c: Consistency; label: string }) {
           <li key={i}>
             <span className={`badge ${f.severity === "flag" ? "warn" : ""}`}>{CHECK_WORD[f.kind] ?? f.kind}{f.severity === "note" ? " · note" : ""}</span>{" "}
             <strong>{f.row}, {f.column}</strong> ({f.raw}): {f.text}
-            {f.arithmetic && <details className="flow-quote"><summary>Show the arithmetic</summary><span className="mono tiny">{f.arithmetic}</span></details>}
+            {f.arithmetic && <details className="flow-quote"><summary aria-label={`Show the arithmetic for ${f.row}, ${f.column}`}>Show the arithmetic</summary><span className="mono tiny">{f.arithmetic}</span></details>}
           </li>))}
       </ul>
       <div className="tiny muted">Checked: {c.checks.join("; ")}.{c.skipped.length > 0 ? ` Not checked: ${c.skipped.join(" ")}` : ""}</div>
@@ -49,9 +52,11 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
   // Same rule as the report: your best own attempt; sensitivity variants never count as the reproduction.
   const best = status?.run_id ? runs.find((r) => r.id === status.run_id) : undefined;
   const hasPy = state.materials.code.some((c) => c?.name?.toLowerCase().endsWith(".py"));
-  const rows = t.table?.rows.slice(0, 6) ?? [];
   const cons = state.consistency?.[t.id];
-  const flagAt = (row: string, col: string) => cons?.flags.find((f) => f.row === row && f.column === col);
+  // The first rows, plus any row with a consistency flag (in table order), with their positions in the table.
+  const flaggedRows = new Set(cons?.flags.map((f) => f.row_index) ?? []);
+  const rows = (t.table?.rows ?? []).map((r, i) => ({ ...r, _i: i })).filter((r) => r._i < 6 || flaggedRows.has(r._i));
+  const flagAt = (ri: number, ci: number) => cons?.flags.find((f) => f.row_index === ri && f.col_index === ci);
   return (
     <div className="card">
       <div className="card-head">
@@ -74,11 +79,11 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
             <tbody>{rows.map((r, i) => {
               const under = r.se ?? r.sd ?? r.stat;
               const beside = (col: string) => Object.entries(r.printed_alongside ?? {}).filter(([k]) => k.endsWith(`:${col}`)).map(([, v]) => v).join("  ");
-              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => { const fl = flagAt(r.label, c); return <td key={j} className={`num${fl ? " cell-flag" : ""}`}>{r.values[j]?.raw ?? ""}{fl && <span className="cell-flag-mark" title={fl.text}><Icon name="alert" size={11} /><span className="sr-only">consistency {fl.severity}: {fl.text}</span></span>}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>; })}</tr>;
+              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => { const fl = flagAt(r._i, j); return <td key={j} className={`num${fl ? (fl.severity === "flag" ? " cell-flag" : " cell-note") : ""}`}>{r.values[j]?.raw ?? ""}{fl && <span className={fl.severity === "flag" ? "cell-flag-mark" : "cell-note-mark"} title={fl.text}><Icon name={fl.severity === "flag" ? "alert" : "info"} size={11} /><span className="sr-only">consistency {fl.severity}: {fl.text}</span></span>}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>; })}</tr>;
             })}</tbody>
           </table></div>
         )}
-        {(t.table?.rows.length ?? 0) > rows.length && <div className="tiny subtle">Showing {rows.length} of {t.table!.rows.length} rows; the plan includes all of them.</div>}
+        {(t.table?.rows.length ?? 0) > rows.length && <div className="tiny subtle">Showing {rows.length} of {t.table!.rows.length} rows{rows.some((r) => r._i >= 6) ? " (the first six and any with a consistency flag)" : ""}; the plan includes all of them.</div>}
         {(t.table?.notes ?? []).map((n, i) => <div key={i} className="small table-note"><Icon name="alert" size={13} />{n}</div>)}
         {cons && <ConsistencyPanel c={cons} label={t.label} />}
         <div className="small muted">{t.support_note}</div>
@@ -405,6 +410,12 @@ export default function ReproduceTab({ state, reload, planId, setPlanId }: { sta
         <ErrorBox error={create.error} />
       </div>
       {state.targets.length === 0 && <Callout tone="warn">No tables or figures were detected in the PDF text. Automatic reproduction needs a table with printed values; the replication guide still lists the steps to follow manually.</Callout>}
+      {(() => {
+        const flagged = state.targets.filter((t) => state.consistency?.[t.id]?.n_flags);
+        return flagged.length > 0 && (
+          <div className="small cons-summary" role="note"><Icon name="alert" size={13} /> Consistency checks found flags in {flagged.map((t) => t.label).join(", ")}: see each table below. They are arithmetic on the printed numbers, not errors in the paper.</div>
+        );
+      })()}
       <div className="stack">
         {state.targets.map((t) => (
           <TargetCard key={t.id} t={t} state={state} busy={create.busy}

@@ -189,19 +189,24 @@ def paper_report(db: Session, project: Project) -> dict:
         blocks.append({"type": "heading", "text": f"{t['label']}: {t.get('title', '')}".strip()})
         cons = table_checks(t, doc.data, wt.data if wt else None, prof.data if prof else None)
         if cons is not None:
-            flags = cons["flags"]
-            blocks.append({"type": "facts", "items": [{"label": "Consistency checks", "value": (
-                (f"{cons['n_flags']} flag{'s' if cons['n_flags'] != 1 else ''}" if cons["n_flags"] else "No flags")
-                + (f" and {len(flags) - cons['n_flags']} note{'s' if len(flags) - cons['n_flags'] != 1 else ''}"
-                   if len(flags) > cons["n_flags"] else "")
-                + f" on the printed numbers ({cons['n_checked']} value{'s' if cons['n_checked'] != 1 else ''} checked: "
-                + "; ".join(cons["checks"]) + ")."
-                + (" Not checked: " + " ".join(cons["skipped"]) if cons["skipped"] else ""))}]})
-            if flags:
-                blocks.append({"type": "list", "title": "Consistency flags (arithmetic on the printed numbers; not a "
-                                                        "verdict on the paper)",
-                               "items": [{"text": f"{f['row']}, {f['column']} ({f['raw']}): {f['text']}",
-                                          "meta": f["arithmetic"]} for f in flags]})
+            flags = [f for f in cons["flags"] if f["severity"] == "flag"]
+            cnotes = [f for f in cons["flags"] if f["severity"] == "note"]
+            if not cons["n_checked"]:
+                value = "Nothing could be checked in this table." + (" " + " ".join(cons["skipped"]) if cons["skipped"] else "")
+            else:
+                value = ((f"{len(flags)} flag{'s' if len(flags) != 1 else ''}" if flags else "No flags")
+                         + (f" and {len(cnotes)} note{'s' if len(cnotes) != 1 else ''}" if cnotes else "")
+                         + f" on the printed numbers ({cons['n_checked']} value{'s' if cons['n_checked'] != 1 else ''} "
+                         "checked: " + "; ".join(cons["checks"]) + ")."
+                         + (" Not checked: " + " ".join(cons["skipped"]) if cons["skipped"] else ""))
+            blocks.append({"type": "facts", "items": [{"label": "Consistency checks", "value": value}]})
+            for title, items in (("Consistency flags (arithmetic on the printed numbers; not a verdict on the paper)",
+                                  flags),
+                                 ("Consistency notes (possible, but worth a look)", cnotes)):
+                if items:
+                    blocks.append({"type": "list", "title": title,
+                                   "items": [{"text": f"{f['row']}, {f['column']} ({f['raw']}): {f['text']}",
+                                              "meta": f["arithmetic"]} for f in items]})
         authors_note = ""
         authors_ran = st.get("authors_run_id") and st.get("authors_run_status") != "not_executed"
         if st.get("authors_run_id"):

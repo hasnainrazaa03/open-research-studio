@@ -420,8 +420,8 @@ export interface ResultStatus {
 }
 
 /** Arithmetic on a table's printed numbers, before anything runs (services/papers/consistency.py). */
-export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row: string; column: string; raw: string; text: string; arithmetic: string }
-export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; checks: string[]; skipped: string[] }
+export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row_index: number; col_index: number; row: string; column: string; raw: string; text: string; arithmetic: string }
+export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; n_notes: number; checks: string[]; skipped: string[] }
 
 export interface PaperState {
   project: Project;

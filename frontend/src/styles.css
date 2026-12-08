@@ -937,3 +937,7 @@ main:focus { outline: none; }
 .commit-done { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: #f6f5ff; }
 .commit-done .mono { font-size: 12px; }
 .exposure-list { display: grid; gap: 3px; padding-left: 2px; }
+.cell-note { background: #f3f6fc; }
+.cell-flag .subtle, .cell-note .subtle { color: #555d6e; }
+.cell-note-mark { color: #3a64a8; margin-left: 3px; display: inline-flex; vertical-align: -1px; }
+.cons-summary { color: #8a5a10; display: flex; gap: 6px; align-items: baseline; }
