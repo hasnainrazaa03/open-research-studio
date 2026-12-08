@@ -6,6 +6,7 @@ columns and then goes through the same rules.
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 
@@ -155,12 +156,21 @@ def strong_mentions(question: str, profile: dict) -> set[str]:
     map_columns this ignores single distinctive words ("students" for student_teacher_ratio), so it can be used
     to tell the user that part of their question was left out without inventing parts they never asked about."""
     tokens = _tokens(question)
-    return {c["name"] for c in _cols(profile) if any(_token_match(a, tokens) >= 0 for a in _aliases(c))}
+    short = _short_words(profile)
+    return {c["name"] for c in _cols(profile) if any(_token_match(a, tokens) >= 0 for a in _aliases(c))
+            or any(w in tokens for w in _acronyms(c, short))}
+
+
+def _acronyms(c: dict, short: dict[str, list[str]]) -> list[str]:
+    """Acronyms only this column's name has ("gdp" for "GDP per capita", "bmi" for "BMI"): naming one names it."""
+    return [w for w in short.get(c["name"], [])
+            if (m := re.search(rf"(?<![A-Za-z]){re.escape(w)}(?![A-Za-z])", c["name"], re.I)) and m.group().isupper()]
 
 
 def map_columns(question: str, profile: dict) -> list[tuple[int, dict]]:
     tokens = _tokens(question)
     distinct = _distinctive_words(profile)
+    short = _short_words(profile)
     hits: dict[str, tuple[int, dict]] = {}
     for c in _cols(profile):
         aliases = _aliases(c) + distinct.get(c["name"], [])
@@ -177,6 +187,12 @@ def map_columns(question: str, profile: dict) -> list[tuple[int, dict]]:
                 if found:
                     hits[c["name"]] = (found[0][0], c)
                     break
+            else:
+                # An acronym only this column's name has ("GDP" in "GDP per capita", "BMI"), named on its own.
+                for w in _acronyms(c, short):
+                    if w in tokens:
+                        hits[c["name"]] = (tokens.index(w), c)
+                        break
     return sorted(hits.values(), key=lambda x: x[0])
 
 
@@ -189,8 +205,13 @@ COMMON_VALUE_WORDS = {"other", "others", "yes", "no", "none", "all", "any", "tot
                       "first", "second", "last", "next", "other(s)", "n/a", "na", "null", "refused", "dont", "know"}
 
 
+# Everyday words for a category value: "women" for Female, "boys" for Male.
+VALUE_SYNONYMS = {"female": {"women", "woman", "girls", "girl"}, "male": {"men", "man", "boys", "boy"}}
+
+
 def _plural_eq(t: str, v: str) -> bool:
-    return t == v or t == v + "s" or t == v + "es" or (v.endswith("y") and len(v) > 2 and t == v[:-1] + "ies")
+    return (t == v or t == v + "s" or t == v + "es" or (v.endswith("y") and len(v) > 2 and t == v[:-1] + "ies")
+            or t in VALUE_SYNONYMS.get(v, ()))
 
 
 def value_hits(value: str, tokens: list[str]) -> list[tuple[int, int]]:
@@ -252,7 +273,8 @@ def _role_from_patterns(question: str, mentioned: list[dict]) -> dict:
 
     def pos(c):
         best = -1
-        for a in _aliases(c) + [w for w in re.split(r"[_\s]+", c["name"].lower()) if len(w) >= 5]:
+        acronyms = [m.group().lower() for m in re.finditer(r"(?<![A-Za-z])[A-Z][A-Z0-9]{1,4}(?![A-Za-z])", c["name"])]
+        for a in _aliases(c) + [w for w in re.split(r"[_\s]+", c["name"].lower()) if len(w) >= 5] + acronyms:
             i = _token_match(a, tokens)
             if i >= 0 and (best < 0 or starts[i] < best):
                 best = starts[i]
@@ -276,10 +298,23 @@ def _role_from_patterns(question: str, mentioned: list[dict]) -> dict:
     m3 = re.search(r"(.+?) (by|across|between|among) (.+)", q)
     if m3 and not out:
         out["y_span"], out["g_span"] = (0, m3.end(1)), (m3.start(3), m3.end(3))
+    # "…, controlling for literacy and population": the columns named after it are controls (predictors), and the
+    # outcome's span ends where it starts.
+    mc = re.search(r"\b(?:controlling|adjusting|accounting|correcting) for (.+)|\bholding (.+?) constant|"
+                   r"\b(?:with|including) controls? for (.+)", q)
+    if mc:
+        g = next(i for i in (1, 2, 3) if mc.group(i))
+        cut = mc.start()
+        for k in ("x_span", "y_span", "g_span"):
+            if k in out and out[k][0] < cut < out[k][1]:
+                out[k] = (out[k][0], cut)
+        out["c_span"] = (mc.start(g), mc.end(g))
     res = {"y": None, "x": [], "g": None}
     for c in mentioned:
         p = pos(c)
-        if "y_span" in out and out["y_span"][0] <= p < out["y_span"][1] and res["y"] is None:
+        if "c_span" in out and out["c_span"][0] <= p < out["c_span"][1] and out.get("x_span"):
+            res["x"].append(c)
+        elif "y_span" in out and out["y_span"][0] <= p < out["y_span"][1] and res["y"] is None:
             res["y"] = c
         elif "g_span" in out and out["g_span"][0] <= p < out["g_span"][1] and res["g"] is None:
             res["g"] = c
@@ -702,6 +737,77 @@ def _decisions(pre: dict, profile: dict) -> list[dict]:
     return out
 
 
+def describe(f: dict) -> str:
+    """A filter in words: "state is Texas or Ohio", "year is from 2015 to 2018"."""
+    v = f["value"]
+    if f["op"] == "in":
+        return f"{f['column']} is {' or '.join(map(str, v))}"
+    if f["op"] == "between":
+        return f"{f['column']} is from {v[0]} to {v[1]}"
+    word = {"==": "is", "!=": "is not", ">=": "is at least", ">": "is after", "<": "is before", "<=": "is at most"}
+    return f"{f['column']} {word.get(f['op'], f['op'])} {v}"
+
+
+def filter_issue(f: dict, c: dict) -> tuple[str, str] | None:
+    """("error" | "warning", message) when a row filter cannot work or would keep no rows (or remove none)."""
+    numeric = c.get("kind") in {"numeric", "year"}
+    st = c.get("stats") or {}
+
+    def num(x):
+        try:
+            return float(x)
+        except (TypeError, ValueError):
+            return None
+    vals = f["value"] if isinstance(f.get("value"), list) else [f.get("value")]
+    col, op = f.get("column"), f.get("op")
+    lo_d, hi_d = st.get("min"), st.get("max")
+    rng = f"{lo_d:g}–{hi_d:g}" if numeric and lo_d is not None and hi_d is not None else ""
+    if op == "between":
+        lo, hi = num(vals[0]), num(vals[1])
+        if not numeric or lo is None or hi is None:
+            return "error", f"The filter on '{col}' (between) needs a number column and two numbers."
+        if lo > hi:
+            return "error", f"The filter on '{col}' runs from {vals[0]} to {vals[1]}: put the smaller value first."
+        if rng and (hi < lo_d or lo > hi_d):
+            return "warning", f"The filter on '{col}' ({lo:g}–{hi:g}) is outside the data ({rng}), so it would keep no rows."
+        return None
+    if op in {">", ">=", "<", "<="} and numeric and rng:
+        v = num(vals[0])
+        if v is not None and ((op == ">" and v >= hi_d) or (op == ">=" and v > hi_d)
+                              or (op == "<" and v <= lo_d) or (op == "<=" and v < lo_d)):
+            return "warning", (f"The filter on '{col}' ({op} {v:g}) is outside the data ({rng}), so it would keep no "
+                               "rows.")
+        return None
+    if op in {"==", "in", "!="} and numeric and rng:
+        out = [v for v in vals if num(v) is not None and not lo_d <= num(v) <= hi_d]
+        if out and len(out) == len(vals):
+            return "warning", (f"The filter on '{col}' {'excludes' if op == '!=' else 'asks for'} "
+                               f"{', '.join(map(str, out))}, outside the data ({rng}), so it would "
+                               + ("remove no rows." if op == "!=" else "keep no rows."))
+        return None
+    if op in {"==", "in", "!="} and c.get("categories") and c.get("n_unique", 99) <= 25:
+        seen = {re.sub(r"\s+", " ", str(t["value"]).strip()).lower() for t in c["categories"]["top_values"]}
+        missing = [v for v in vals if re.sub(r"\s+", " ", str(v).strip()).lower() not in seen]
+        if missing:
+            effect = ("remove no rows." if op == "!=" else
+                      "keep no rows." if len(missing) == len(vals) else "keep fewer rows.")
+            return "warning", (f"'{col}' has no value {', '.join(repr(str(m)) for m in missing)}, so the filter would "
+                               + effect)
+    return None
+
+
+def unapplied_suggestions(plan: dict) -> tuple[list[dict], list[dict]]:
+    """Subsets read from the question that the plan does not apply: (pending: neither added nor set aside, set aside:
+    the person chose to use every row). A suggestion counts as applied once added, even if the filter was then
+    edited or removed, since that was a choice about it."""
+    sug = [f for f in plan.get("suggested_filters") or [] if not f.get("added")]
+    return [f for f in sug if not f.get("dismissed")], [f for f in sug if f.get("dismissed")]
+
+
+def subset_words(f: dict) -> str:
+    return f"the rows where {f.get('describe') or describe(f)}" + (f" (from “{f['source']}”)" if f.get("source") else "")
+
+
 def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for a (possibly user-edited) analysis plan."""
     errors, warnings = [], []
@@ -817,37 +923,19 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
         elif f.get("op") == "between" and not (isinstance(f.get("value"), list) and len(f["value"]) == 2):
             errors.append(f"The filter on '{f.get('column')}' (between) needs two values.")
         else:
-            c = cols.get(f.get("column")) or {}
-            numeric = c.get("kind") in {"numeric", "year"}
-            st = c.get("stats") or {}
-
-            def num(x):
-                try:
-                    return float(x)
-                except (TypeError, ValueError):
-                    return None
-            vals = f["value"] if isinstance(f.get("value"), list) else [f.get("value")]
-            if f["op"] == "between":
-                lo, hi = num(vals[0]), num(vals[1])
-                if not numeric or lo is None or hi is None:
-                    errors.append(f"The filter on '{f['column']}' (between) needs a number column and two numbers.")
-                elif lo > hi:
-                    errors.append(f"The filter on '{f['column']}' runs from {vals[0]} to {vals[1]}: put the smaller "
-                                  "value first.")
-                elif st.get("max") is not None and (hi < st["min"] or lo > st["max"]):
-                    warnings.append(f"The filter on '{f['column']}' ({lo:g}–{hi:g}) is outside the data "
-                                    f"({st['min']:g}–{st['max']:g}), so it would keep no rows.")
-            elif f["op"] in {"==", "in"} and numeric and st.get("max") is not None:
-                out = [v for v in vals if num(v) is not None and not st["min"] <= num(v) <= st["max"]]
-                if out and len(out) == len(vals):
-                    warnings.append(f"The filter on '{f['column']}' asks for {', '.join(map(str, out))}, outside the "
-                                    f"data ({st['min']:g}–{st['max']:g}), so it would keep no rows.")
-            elif f["op"] in {"==", "in"} and c.get("categories") and c.get("n_unique", 99) <= 25:
-                seen = {re.sub(r"\s+", " ", str(t["value"]).strip()).lower() for t in c["categories"]["top_values"]}
-                missing = [v for v in vals if re.sub(r"\s+", " ", str(v).strip()).lower() not in seen]
-                if missing:
-                    warnings.append(f"'{f['column']}' has no value {', '.join(repr(str(m)) for m in missing)}, so the "
-                                    "filter would keep " + ("no rows." if len(missing) == len(vals) else "fewer rows."))
+            issue = filter_issue(f, cols.get(f.get("column")) or {})
+            if issue:
+                (errors if issue[0] == "error" else warnings).append(issue[1])
+    pending, _set_aside = unapplied_suggestions(plan)
+    for f in pending:
+        issue = filter_issue(f, cols.get(f.get("column")) or {})
+        if issue:
+            warnings.append("Suggested from your question: " + issue[1][0].lower() + issue[1][1:])
+    if pending:
+        warnings.append("Your question names a subset that this plan does not apply: "
+                        + "; ".join(subset_words(f) for f in pending)
+                        + ". As it stands the analysis uses every row. Add the suggested filter, or choose “Use every "
+                          "row” to keep it out; the result will say which.")
     if plan.get("causal_language") and plan.get("result_type") != "predictive":
         warnings.append("Results will be reported as associations, not causal effects.")
     return errors, warnings
@@ -877,6 +965,7 @@ same other another rather really very well number numbers count counts level lev
 value values high low big small large tend relative relatively terms particular practice fact addition regard
 respect order controlling control controls adjusting adjusted account accounting holding constant factors factor
 non except excluding exclude outside besides apart aside isn aren wasn weren don doesn didn t s
+leaving leave out including counting omitting ignoring minus rise rises rising rose fall falls falling fell grow grows growing grew
 example examples instance reality comparison contrast short sum particular detail details overview whole
 """.split())
 # Nouns that describe the data or its rows rather than a variable.
@@ -886,8 +975,10 @@ DATA_WORDS = {"data", "dataset", "datasets", "row", "rows", "record", "records",
 # "per" (spending per pupil) and "between" (between 2000 and 2020, between urban and rural) do not ask for groups.
 GROUP_CUES = {"by", "across", "among", "each", "every"}
 RESTRICT_CUES = {"in", "among", "for", "within", "from", "at", "during", "of"}
-NEGATIONS = {"not", "non", "excluding", "exclude", "excludes", "except", "outside", "without", "besides"}
-NEGATION_PAIRS = {("other", "than"), ("apart", "from"), ("aside", "from"), ("rather", "than")}
+NEGATIONS = {"not", "non", "excluding", "exclude", "excludes", "except", "outside", "without", "besides", "omitting",
+             "ignoring", "minus"}
+NEGATION_PAIRS = {("other", "than"), ("apart", "from"), ("aside", "from"), ("rather", "than"), ("leaving", "out"),
+                  ("leave", "out"), ("left", "out"), ("not", "including"), ("not", "counting"), ("not", "for")}
 ROLE_LABELS = {
     "regression": {"outcome": "outcome", "predictors": "explanatory variable"},
     "correlation": {"variables": "variable"},
@@ -1042,26 +1133,56 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
         if i in used_years:
             continue
         m_dec = re.fullmatch(r"((1[89]|20)\d)0s", w)
-        if m_dec:  # "the 2010s"
+        if m_dec:  # "the 2010s"; "since the 2000s" is from 2000 on
             y = int(m_dec.group(1)) * 10
-            spans.append({"lo": i, "hi": i + 1, "column": tcol["name"] if tcol else None, "how": "years",
-                          "strength": 2, "value": [y, y + 9], "op": "between"})
+            k = i - 1 if i > 0 and words[i - 1] not in ARTICLES else i - 2
+            lead = words[k] if k >= 0 else ""
+            bound = {"since": (">=", y), "from": (">=", y), "after": (">", y + 9), "before": ("<", y),
+                     "until": ("<=", y + 9), "through": ("<=", y + 9)}.get(lead)
+            if bound:
+                spans.append({"lo": i, "hi": i + 1, "column": tcol["name"] if tcol else None, "how": "year",
+                              "strength": 2, "value": bound[1], "op": bound[0]})
+            else:
+                spans.append({"lo": i, "hi": i + 1, "column": tcol["name"] if tcol else None, "how": "years",
+                              "strength": 2, "value": [y, y + 9], "op": "between"})
             continue
         if not re.fullmatch(r"(1[89]|20)\d\d", w):
             continue
         y = int(w)
         nxt = words[i + 2] if i + 2 < len(words) else ""
-        if (i + 2 < len(words) and words[i + 1] in {"and", "to", "through", "until", "till"} and re.fullmatch(r"(1[89]|20)\d\d", nxt)
-                and i > 0 and words[i - 1] in {"between", "from"}):
+        if (i + 2 < len(words) and re.fullmatch(r"(1[89]|20)\d\d", nxt) and not gap_has_break(i, i + 2)
+                and (words[i + 1] in {"to", "through", "till"}
+                     or words[i + 1] in {"and", "until"} and i > 0 and words[i - 1] in {"between", "from"})):
+            # "between 2016 and 2020", "from 2015 until 2018", "in years 2015 to 2018"
             spans.append({"lo": i, "hi": i + 3, "column": tcol["name"] if tcol else None, "how": "years",
                           "strength": 2, "value": [y, int(nxt)], "op": "between"})
             used_years |= {i, i + 2}
             continue
-        if i + 1 < len(words) and re.fullmatch(r"\d\d", words[i + 1]) and not gap_has_break(i, i + 1) \
-                and question[toks[i][1]:toks[i + 1][0]].strip() in {"-", "–", "/"}:  # "2019-20"
-            spans.append({"lo": i, "hi": i + 2, "column": tcol["name"] if tcol else None, "how": "years",
-                          "strength": 2, "value": [y, y // 100 * 100 + int(words[i + 1])], "op": "between"})
-            used_years |= {i, i + 1}
+        if i + 1 < len(words) and re.fullmatch(r"\d\d|(1[89]|20)\d\d", words[i + 1]) \
+                and question[toks[i][1]:toks[i + 1][0]].strip() in {"-", "–", "—", "/"}:  # "2019-20", "2015-2018"
+            end = int(words[i + 1]) if len(words[i + 1]) == 4 else y // 100 * 100 + int(words[i + 1])
+            if end > y:
+                spans.append({"lo": i, "hi": i + 2, "column": tcol["name"] if tcol else None, "how": "years",
+                              "strength": 2, "value": [y, end], "op": "between"})
+                used_years |= {i, i + 1}
+                continue
+        # A list of years: "in 2019 and 2020", "in 2019, 2020 or 2021".
+        listed, k = [i], i + 1
+        while k < len(words):
+            if re.fullmatch(r"(1[89]|20)\d\d", words[k]) and question[toks[listed[-1]][1]:toks[k][0]].strip() == ",":
+                listed.append(k)
+                k += 1
+            elif (words[k] in {"and", "or", "nor"} and k + 1 < len(words) and re.fullmatch(r"(1[89]|20)\d\d", words[k + 1])
+                  and not gap_has_break(listed[-1], k + 1)):
+                listed.append(k + 1)
+                k += 2
+            else:
+                break
+        before = words[i - 1] if i > 0 else ""
+        if len(listed) > 1 and before not in {"since", "after", "before", "until", "through", "from", "between"}:
+            spans.append({"lo": i, "hi": listed[-1] + 1, "column": tcol["name"] if tcol else None, "how": "years",
+                          "strength": 2, "value": [int(words[x]) for x in listed], "op": "in"})
+            used_years |= set(listed)
             continue
         before = words[i - 1] if i > 0 else ""
         op = {"since": ">=", "after": ">", "before": "<", "until": "<=", "through": "<="}.get(before, "==")
@@ -1098,9 +1219,10 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
         merged_inside: list[dict] = []
         for sp in inside:
             prev = merged_inside[-1] if merged_inside else None
-            if prev and prev["column"] == sp["column"] and {prev["how"], sp["how"]} & {"value"} \
+            if prev and prev["column"] == sp["column"] and {prev["how"], sp["how"]} & {"value", "year", "years"} \
                     and {prev["how"], sp["how"]} & {"name", "word"} and sp["lo"] == prev["hi"]:
-                keep = prev if prev["how"] == "value" else sp
+                # ("years 2015 to 2018" too: the name is part of the filter)
+                keep = prev if prev["how"] in {"value", "year", "years"} else sp
                 merged_inside[-1] = {**keep, "lo": prev["lo"], "hi": sp["hi"]}
                 continue
             merged_inside.append(sp)
@@ -1185,17 +1307,25 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
         for vp in g:
             vp["cue_at"], vp["cue"], vp["neg"] = j, cue, neg
         quote_lo = j if j >= 0 and (neg or cue in RESTRICT_CUES) else first["plo"]
-        if neg and j > 0 and (words[j - 1] in {"not", "non", "except", "excluding"} or cue == "t"):
+        if neg and j > 0 and (words[j - 1] in {"not", "non", "except", "excluding"} or cue == "t"
+                              or (words[j - 1], cue) in NEGATION_PAIRS):
             quote_lo = j - 1
-        if first["how"] in {"year", "years"} and first["lo"] > 0 and (first.get("op") != "==" or first["how"] == "years") \
-                and words[first["lo"] - 1] in {"since", "after", "before", "until", "through", "from", "between"}:
-            quote_lo = min(quote_lo, first["lo"] - 1)
+        if first["how"] in {"year", "years"} and first["lo"] > 0 and (first.get("op") != "==" or first["how"] == "years"):
+            b = first["lo"] - 1
+            if b > 0 and words[b] in ARTICLES:  # "since the 2000s"
+                b -= 1
+            if words[b] in {"since", "after", "before", "until", "through", "from", "between"}:
+                quote_lo = min(quote_lo, b)
         source = question[toks[max(quote_lo, 0)][0]:toks[g[-1]["phi"] - 1][1]]
         if first["how"] in {"year", "years"}:
             if not name:
                 continue
             restricted = cue in RESTRICT_CUES or first.get("op") != "==" or first["how"] == "years" or neg
             if not restricted:
+                continue
+            if neg and first.get("op") == "in":  # "excluding 2019 and 2020"
+                for y in first["value"]:
+                    suggested.append({"column": name, "op": "!=", "value": y, "source": source, "parts": g})
                 continue
             op = "!=" if neg and first.get("op") == "==" else first.get("op", "==")
             suggested.append({"column": name, "op": op, "value": first["value"], "source": source, "parts": g})
@@ -1212,18 +1342,21 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
             else:
                 suggested.append({"column": name, "op": "in", "value": [vp["value"] for vp in g], "source": source,
                                   "parts": g})
+    # One suggestion per filter: a list split by a comma ("in 2019, 2020 or 2021") names it in several parts.
+    merged: dict[str, dict] = {}
+    for f in suggested:
+        key = json.dumps([f["column"], f["op"], f["value"]], default=str)
+        if key in merged:
+            m = merged[key]
+            m["parts"] = m["parts"] + [vp for vp in f["parts"] if vp not in m["parts"]]
+            if len(f["source"]) > len(m["source"]):
+                m["source"] = f["source"]
+        else:
+            merged[key] = f
+    suggested = list(merged.values())
     for f in suggested:
         for vp in f["parts"]:
             vp["suggestion"] = f
-
-    def describe(f: dict) -> str:
-        v = f["value"]
-        if f["op"] == "in":
-            return f"{f['column']} is {' or '.join(map(str, v))}"
-        if f["op"] == "between":
-            return f"{f['column']} is from {v[0]} to {v[1]}"
-        word = {"==": "is", "!=": "is not", ">=": "is at least", ">": "is after", "<": "is before", "<=": "is at most"}
-        return f"{f['column']} {word.get(f['op'], f['op'])} {v}"
 
     # 4. Describe every part.
     out_parts, missing_groups, missing_restrictions, unused_named = [], [], [], []
@@ -1255,7 +1388,8 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
                 missing_groups.append(text)
                 res["note"] = (f"Asked as a grouping (“{cue} {text}”), but no column matches “{text}”."
                                f"{hint or ' Check the column names in the profile; if the data has it under another name, name that column.'}")
-            elif cue in RESTRICT_CUES - {"of", "for", "at"} or neg:
+            elif cue in RESTRICT_CUES - {"of", "for", "at"} or neg and cue not in {"not", "t"}:
+                # (a plain "not" before a word that matches nothing is no subset: "not surprisingly", "not age")
                 missing_restrictions.append(text)
                 res["note"] = (f"The question asks about a subset (“{question[toks[j][0] if j >= 0 else res['start']:res['end']]}”), "
                                f"but no column or value matches “{text}”, so the analysis uses every row.{hint}")
@@ -1266,8 +1400,12 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
             f = part.get("suggestion")
             if f is not None:
                 res["role"] = "group" if f.get("compare") else "filter"
+                issue = filter_issue(f, cols.get(f["column"]) or {})
                 res["note"] = (f"Suggested filter: keep only the rows where {describe(f)} (from “{f['source']}”). "
-                               "Not applied yet: add it in the plan if that is what you meant.")
+                               + (f"But {issue[1][0].lower() + issue[1][1:]} " if issue else "")
+                               + "Not applied yet: add it in the plan if that is what you meant.")
+                if issue:
+                    res["check"] = True
             elif name in roles:
                 res["note"] = f"A value of {name}, which the analysis uses as its {roles[name]}."
             else:
@@ -1281,6 +1419,18 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
             res["note"] = unusable.get(name) or (
                 f"The proposed {method_words} does not include {name}. Ask about it separately, or choose a method in "
                 "the plan that includes it." if method else "No analysis was proposed.")
+        if part["how"] == "name" and name and part["extra"] and (cols.get(name) or {}).get("categories"):
+            # A capitalised word right next to a category column's name ("the Northeast region") that is none of its
+            # values: the question names a subset the data does not have.
+            proper = [question[toks[k][0]:toks[k][1]] for k in range(part["plo"], part["phi"])
+                      if words[k] in part["extra"] and k > 0 and question[toks[k][0]].isupper()]
+            if proper:
+                shown = [str(t["value"]) for t in cols[name]["categories"]["top_values"][:8]]
+                missing_restrictions.append(" ".join(proper))
+                res["check"] = True
+                res["note"] = (f"“{' '.join(proper)}” is not one of the values of {name} ({', '.join(shown)}"
+                               f"{', …' if cols[name].get('n_unique', 0) > 8 else ''}), so no rows are kept or "
+                               "dropped for it. " + (res["note"] or ""))
         if part["how"] == "word" and part["extra"]:
             res["check"] = True
             res["note"] = (f"Matched only by the word “{part['word']}” in {name}; “{' '.join(part['extra'])}” matched "

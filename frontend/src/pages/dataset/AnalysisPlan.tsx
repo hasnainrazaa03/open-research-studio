@@ -93,7 +93,11 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
     ...Object.keys(pre.out_of_range ?? {}).map((c) => `out_of_range:${c}`)]);
   const notApplied = record.filter((i) => !appliedIds.has(i.id));
   // Subsets read from the question wording: suggested only, until added (and not shown again once added).
-  const pendingSuggestions = (data.suggested_filters ?? []).map((sf: any, k: number) => ({ ...sf, k })).filter((sf: any) => !sf.added);
+  const allSuggestions = (data.suggested_filters ?? []).map((sf: any, k: number) => ({ ...sf, k }));
+  const pendingSuggestions = allSuggestions.filter((sf: any) => !sf.added && !sf.dismissed);
+  const dismissedSuggestions = allSuggestions.filter((sf: any) => sf.dismissed && !sf.added);
+  // After a suggestion is added or set aside its row disappears: keep the keyboard focus nearby.
+  const refocus = (id: string) => requestAnimationFrame(() => (document.getElementById(id) ?? document.getElementById("add-row-filter"))?.focus());
   const editFilter = (i: number, fn: (f: any) => void) => change((d) => { const fl = d.preprocessing.filters[i]; fn(fl); delete fl.source; });
   const method = state.methods.find((m) => m.key === data.method);
   const setVar = (k: string, val: unknown) => change((d) => { d.variables = { ...d.variables, [k]: val }; });
@@ -185,7 +189,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
       </div>
 
       <div className="plan-section stack">
-        <h3>Data preparation</h3>
+        <h3 id="plan-data-prep" tabIndex={-1}>Data preparation</h3>
         <p className="small muted">Applied to a copy in memory during the run; the uploaded file is never changed.{" "}
           {pre.repairs ? <>Uses <Link to={`/datasets/${plan.project_id}?step=profile#data-repairs`}>repair set {pre.repairs.version}</Link> of this dataset's data repairs (decided once in the Profile). Unticking one here changes only this plan.</> : "These defaults were inferred from the profile."}</p>
         {repairsChange && (
@@ -195,7 +199,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
               <strong>The data repairs for this plan's data and columns have changed</strong>
               <div className="small">{repairsChange.from !== repairsChange.to ? `Repair set ${repairsChange.from} → ${repairsChange.to}: t` : "T"}his plan differs in {repairsChange.differs_in.join(", ")}.{plan.status === "approved" ? " Its runs keep the repairs it names, so its results stay reproducible." : ""}{repairsChange.own_edits?.length ? ` Using the current repairs also undoes your own change to ${repairsChange.own_edits.join(", ")}.` : ""}</div>
               <div className="row" style={{ marginTop: 8 }}>
-                <button className="btn sm" aria-disabled={repairAct.busy} onClick={() => { if (!repairAct.busy) void repairAct.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-current-repairs`))); }}>
+                <button className="btn sm" aria-disabled={repairAct.busy} onClick={() => { if (!repairAct.busy) void repairAct.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-current-repairs`)); refocus("plan-data-prep"); }); }}>
                   {repairAct.busy && <Spinner />}Use the current repairs{plan.status === "approved" ? " (new draft)" : ""}</button>
               </div>
               <ErrorBox error={repairAct.error} />
@@ -228,7 +232,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           {(pre.filters ?? []).map((f: any, i: number) => (
             <div key={i} className="row wrap" style={{ gap: 8 }}>
               <span className="small">Keep rows where</span>
-              <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => editFilter(i, (fl) => { fl.column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
+              <select id={`filter-${i}-column`} className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => editFilter(i, (fl) => { fl.column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
               <select className="select" aria-label={`Filter ${i + 1} comparison`} style={{ width: 120 }} value={f.op}
                 onChange={(e) => editFilter(i, (fl) => { const was = fl.op; fl.op = e.target.value;
                   const list = (x: string) => x === "in" || x === "between";
@@ -246,11 +250,18 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
             <div key={`s${k}`} className="row wrap" style={{ gap: 8 }}>
               <span className="badge info">Suggested from your question</span>
               <span className="small">Keep only the rows where {f.describe} <span className="subtle">(from “{f.source}”)</span></span>
-              <button className="btn xs" onClick={() => change((d) => { const { describe: _d, k: _k, added: _a, ...flt } = f; d.preprocessing.filters = [...(d.preprocessing.filters ?? []), flt]; d.suggested_filters[f.k].added = true; })}
+              <button className="btn xs" onClick={() => { const n = (pre.filters ?? []).length; change((d) => { const { describe: _d, k: _k, added: _a, dismissed: _x, ...flt } = f; d.preprocessing.filters = [...(d.preprocessing.filters ?? []), flt]; d.suggested_filters[f.k].added = true; }); refocus(`filter-${n}-column`); }}
                 aria-label={`Add the suggested filter: keep only the rows where ${f.describe}`}><Icon name="plus" size={12} />Add</button>
+              <button className="btn xs ghost" onClick={() => { change((d) => { d.suggested_filters[f.k].dismissed = true; }); refocus(`suggestion-undo-${f.k}`); }}
+                aria-label={`Use every row instead of keeping only the rows where ${f.describe}`}>Use every row</button>
             </div>
           ))}
-          <div><button className="btn xs" onClick={() => change((d) => { d.preprocessing.filters = [...(d.preprocessing.filters ?? []), { column: columns[0].name, op: "==", value: "" }]; })}><Icon name="plus" size={12} />Add a row filter</button></div>
+          {dismissedSuggestions.map((f: any) => (
+            <div key={`d${f.k}`} className="small muted">Not applied, as you chose: keep only the rows where {f.describe} (from “{f.source}”). The result will use every row and say so.{" "}
+              <button id={`suggestion-undo-${f.k}`} className="btn xs ghost" onClick={() => { change((d) => { delete d.suggested_filters[f.k].dismissed; }); refocus("add-row-filter"); }}
+                aria-label={`Undo: suggest again keeping only the rows where ${f.describe}`}>Undo</button></div>
+          ))}
+          <div><button id="add-row-filter" className="btn xs" onClick={() => change((d) => { d.preprocessing.filters = [...(d.preprocessing.filters ?? []), { column: columns[0].name, op: "==", value: "" }]; })}><Icon name="plus" size={12} />Add a row filter</button></div>
         </div>
       </div>
 

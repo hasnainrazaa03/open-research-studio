@@ -102,7 +102,10 @@ def repairs_change(db: Session, plan: Plan) -> dict | None:
             return None
         diff, own = differences(pre, current), []
     else:
-        diff, own = differences(basis, current), differences(pre, basis)
+        # Own edits that "Use the current repairs" would undo: where the plan differs from its basis and also from
+        # what the dataset gives now (an edit that the dataset's decisions have since caught up with is not undone).
+        diff = differences(basis, current)
+        own = [f for f in differences(pre, basis) if f in differences(pre, current)]
     if not diff:
         return None
     return {"from": pinned.get("version"), "to": state["version"], "differs_in": diff, "own_edits": own}
@@ -418,8 +421,10 @@ def _post_reproduction(db: Session, run: Run) -> None:
     targets = latest_artifact(db, run.project_id, "paper_targets")
     tid = (snap.get("target") or {}).get("id")
     target = next((t for t in (targets.data.get("targets", []) if targets else []) if t.get("id") == tid), {})
-    legend = significance_legend(doc.data if doc else None, (target.get("table") or {}).get("notes"),
-                                 (snap.get("target") or {}).get("page"))
+    # The note printed under the table (the caption's note), then the parser's notes about it.
+    notes = [target.get("note") or (snap.get("target") or {}).get("note") or ""] + list((target.get("table") or {}).get("notes") or [])
+    legend = significance_legend(doc.data if doc else None, notes, (snap.get("target") or {}).get("page"),
+                                 (snap.get("target") or {}).get("label"))
     cmp = reproduction.compare(snap, run.outputs, run.status, legend)
     if run.code_origin == "uploaded" and run.status == "succeeded":
         cmp["summary"] = ("The authors' code ran, but its printed output is not parsed automatically. Compare the "

@@ -6,6 +6,10 @@ how often that conclusion holds (a robustness summary).
 A value can miss numerically yet support the same conclusion (0.091 against a printed 0.097***, both clearly
 positive and significant), or match to the printed digits yet sit in another significance band. Both verdicts are
 shown, never merged into one.
+
+The legend is looked for in the note printed under the table, then in a sentence on the table's page, then anywhere
+in the paper; without one, the conventional * p<0.10, ** p<0.05, *** p<0.01 is used and marked as assumed. A table
+that prints no stars at all has no significance band to compare: only the sign and the size are judged.
 """
 from __future__ import annotations
 
@@ -13,50 +17,107 @@ import math
 import re
 
 CONVENTIONAL = [{"stars": 1, "p": 0.10}, {"stars": 2, "p": 0.05}, {"stars": 3, "p": 0.01}]
-# "* p < 0.10", "** p<.05", "***: p < 0.01", "* denotes p < 0.05", "† p < 0.10"
-PAIR = re.compile(r"(\*{1,4}|†)\s*(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:significan\w*\s+at\s+)?(?:the\s+)?"
-                  r"\(?\s*p\s*[<≤]\s*(0?\.\d+)", re.I)
-# "***, ** and * denote significance at the 1%, 5% and 10% levels"
-LISTED = re.compile(r"((?:\*{1,4}\s*,?\s*(?:and|&)?\s*){2,})(?:indicate|denote|represent|mark)\w*\s+(?:statistical\s+)?"
-                    r"significance\s+at\s+(?:the\s+)?((?:\d+(?:\.\d+)?\s*%?\s*,?\s*(?:and|&)?\s*){2,})", re.I)
+DAGGER = 0.5  # a dagger (†) marks a level below one star
+_SYM = r"(\*{1,4}|†)"
+_NUM = r"(\d+(?:\.\d+)?)"
+# "* p < 0.10", "** p<.05", "***: p < 0.01", "* denotes p < 0.05", "† p < 0.10", "p-values: * < 0.10"
+PAIR = re.compile(_SYM + r"\s*(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:significan\w*\s+at\s+)?(?:the\s+)?"
+                         r"\(?\s*(?:p\s*)?[<≤]\s*(0?\.\d+)", re.I)
+# "* significant at 10%", "** significant at the 5 percent level", "***: statistically significant at 1%"
+PAIR_PCT = re.compile(_SYM + r"\s*(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:statistically\s+)?significan\w*\s+at\s+"
+                             r"(?:the\s+)?" + _NUM + r"\s*(%|percent|per\s+cent)", re.I)
+# "Statistical significance: ***1%, **5%, *10%"
+PAIR_TIGHT = re.compile(_SYM + r"\s*" + _NUM + r"\s*(%|percent)", re.I)
+# "***, ** and * denote significance at the 1%, 5% and 10% levels"; "***, **, * Significant at the 1, 5, and 10
+# percent levels"; "… at the 0.01, 0.05 and 0.10 levels"
+LISTED = re.compile(r"((?:(?:\*{1,4}|†)\s*,?\s*(?:and|&)?\s*){2,})(?:(?:indicate|denote|represent|mark|show)\w*\s+"
+                    r"(?:statistical\s+)?significance|(?:are\s+|is\s+)?(?:statistically\s+)?significant)\s+at\s+"
+                    r"(?:the\s+)?((?:\d+(?:\.\d+)?\s*(?:%|percent)?\s*,?\s*(?:and|&)?\s*){2,})", re.I)
+
+
+def _level(sym: str) -> float:
+    return DAGGER if sym == "†" else sym.count("*")
+
+
+def _as_p(x: float, pct: bool) -> float:
+    return x / 100 if pct or x >= 1 else x
+
+
+def _pairs(text: str) -> list[tuple[str, float]]:
+    pairs = [(m.group(1), float(m.group(2))) for m in PAIR.finditer(text)]
+    if pairs:
+        return pairs
+    m = LISTED.search(text)
+    if m:
+        syms = re.findall(r"\*{1,4}|†", m.group(1))
+        nums = re.findall(r"\d+(?:\.\d+)?", m.group(2))
+        pct = bool(re.search(r"%|percent", m.group(2) + text[m.end():m.end() + 20], re.I))
+        if len(syms) == len(nums):
+            return [(s, _as_p(float(n), pct)) for s, n in zip(syms, nums)]
+    pairs = [(m.group(1), float(m.group(2)) / 100) for m in PAIR_PCT.finditer(text)]
+    if pairs:
+        return pairs
+    if re.search(r"significan|p-?values?", text, re.I):
+        return [(m.group(1), float(m.group(2)) / 100) for m in PAIR_TIGHT.finditer(text)]
+    return []
 
 
 def legend_from(texts: list[str]) -> dict | None:
-    """The star legend in the first of ``texts`` that states one, or None."""
+    """The star legend in the first of ``texts`` that states one, or None. ``source`` quotes it."""
     for text in texts:
-        pairs = [(m.group(1), float(m.group(2))) for m in PAIR.finditer(text)]
-        if not pairs:
-            m = LISTED.search(text)
-            if m:
-                stars = re.findall(r"\*{1,4}", m.group(1))
-                pcts = [float(x) / 100 for x in re.findall(r"\d+(?:\.\d+)?", m.group(2))]
-                if len(stars) == len(pcts):
-                    pairs = list(zip(stars, pcts))
-        levels = {}
-        for sym, p in pairs:
-            n = sym.count("*") if "*" in sym else 0  # a dagger is a level below one star
+        if not text:
+            continue
+        levels: dict[float, float] = {}
+        for sym, p in _pairs(text):
             if 0 < p < 1:
-                levels[n] = p
+                levels[_level(sym)] = p
         if any(k >= 1 for k in levels):
             return {"levels": [{"stars": k, "p": levels[k]} for k in sorted(levels)], "source": text[:300],
                     "assumed": False}
     return None
 
 
-def significance_legend(document: dict | None, table_notes: list[str] | None, page: int | None = None) -> dict:
-    """The table's legend: from its notes, else a sentence on its page, else anywhere in the paper; otherwise the
-    conventional * p<0.10, ** p<0.05, *** p<0.01, marked as assumed."""
+def significance_legend(document: dict | None, table_notes: list[str] | None, page: int | None = None,
+                        label: str | None = None) -> dict:
+    """The table's legend: from the note printed under it, else a sentence on its page, else anywhere in the paper;
+    otherwise the conventional * p<0.10, ** p<0.05, *** p<0.01, marked as assumed. ``where`` says which."""
     sentences = (document or {}).get("sentences", [])
-    on_page = [s["text"] for s in sentences if page is not None and str(s.get("page")) == str(page)]
-    found = (legend_from(list(table_notes or [])) or legend_from(on_page)
-             or legend_from([s["text"] for s in sentences]))
-    return found or {"levels": CONVENTIONAL, "source": None, "assumed": True}
+    on_page = [s for s in sentences if page is not None and str(s.get("page")) == str(page)]
+    found = legend_from(list(table_notes or []))
+    if found:
+        return {**found, "where": "table_note", "where_text": f"the note under {label or 'the table'}"}
+    first = {id(s) for s in on_page}
+    for s in on_page + [s for s in sentences if id(s) not in first]:
+        hit = legend_from([s["text"]])
+        if hit:
+            same = page is not None and str(s.get("page")) == str(page)
+            return {**hit, "where": "page" if same else "paper", "page": s.get("page"),
+                    "where_text": f"a sentence on p. {s.get('page')}" + ("" if same or page is None else
+                                                                          f" (the table is on p. {page})")}
+    return {"levels": CONVENTIONAL, "source": None, "assumed": True, "where": "assumed",
+            "where_text": "the conventional levels (no legend found in the paper)"}
 
 
-def stars_for(p: float | None, levels: list[dict]) -> int | None:
+def stars_for(p: float | None, levels: list[dict]) -> float | None:
+    """The highest level whose threshold ``p`` passes (0 when none does)."""
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return None
-    return sum(1 for lv in levels if lv["stars"] >= 1 and p < lv["p"])
+    return max((lv["stars"] for lv in levels if p < lv["p"]), default=0)
+
+
+def reported_stars(row: dict) -> float | None:
+    raw = str(row.get("reported_raw") or "")
+    if "†" in raw:
+        return DAGGER
+    return row.get("stars")
+
+
+def star_text(n: float | None) -> str:
+    if n is None:
+        return "?"
+    if n == DAGGER:
+        return "†"
+    return "*" * int(n) if n else "no stars"
 
 
 def _sign(x: float | None) -> int | None:
@@ -65,63 +126,102 @@ def _sign(x: float | None) -> int | None:
     return 0 if x == 0 else (1 if x > 0 else -1)
 
 
-def value_checks(row: dict, values: dict, legend: dict) -> dict | None:
+def value_checks(row: dict, values: dict, legend: dict, table_has_stars: bool = True) -> dict | None:
     """The conclusion checks for one compared coefficient, or None for other kinds of value."""
     if row.get("kind") != "coef" or row.get("computed") is None or row.get("reported") is None:
         return None
     reported, computed = float(row["reported"]), float(row["computed"])
+    if math.isnan(computed):
+        return None
     rs, cs = _sign(reported), _sign(computed)
     sign = "n/a" if rs in (0, None) or cs in (0, None) else ("same" if rs == cs else "opposite")
     pkey = "p:" + row["key"].split(":", 1)[1]
     p = values.get(pkey)
-    computed_stars = stars_for(p, legend["levels"])
-    reported_stars = row.get("stars")
-    if computed_stars is None or reported_stars is None:
+    computed_stars = stars_for(p, legend["levels"]) if table_has_stars else None
+    paper_stars = reported_stars(row) if table_has_stars else None
+    if not table_has_stars:
+        band = "n/a"
+    elif computed_stars is None or paper_stars is None:
         band = "n/a"
     else:
-        band = "same" if computed_stars == reported_stars else "different"
+        band = "same" if computed_stars == paper_stars else "different"
     ratio = computed / reported if reported else None
-    reasons = []
-    if sign == "opposite":
+    reasons, unclear, notes = [], [], []
+    neither_significant = band == "same" and computed_stars == 0
+    if sign == "opposite" and neither_significant:
+        notes.append("the sign is reversed, but neither estimate is significant")
+    elif sign == "opposite":
         reasons.append("the sign is reversed")
     if band == "different":
-        reasons.append(f"{'★' * computed_stars or 'no stars'} here against {'★' * reported_stars or 'no stars'} "
-                       "in the paper")
-    conclusion = ("different" if reasons else "same" if sign == "same" and band == "same" else "unclear")
-    return {"sign": sign, "band": band, "p": p, "computed_stars": computed_stars, "reported_stars": reported_stars,
+        reasons.append(f"{star_text(paper_stars)} in the paper, {star_text(computed_stars)} in this run")
+    if sign == "n/a":
+        unclear.append("the paper prints 0" if rs == 0 else "the estimate is 0" if cs == 0 else "no sign to compare")
+    if band == "n/a":
+        unclear.append("the table prints no significance stars" if not table_has_stars else
+                       "no p-value from the run" if computed_stars is None else "no stars read from the paper")
+    if ratio is not None and ratio > 0 and not (0.5 <= ratio <= 2):
+        notes.append(f"the estimate is {ratio:.2f}× the paper's")
+    if reasons:
+        conclusion = "different"
+    elif sign == "same" and band == "same" or neither_significant and sign != "n/a":
+        conclusion = "same"
+    else:
+        conclusion = "unclear"
+    return {"sign": sign, "band": band, "p": p, "computed_stars": computed_stars, "reported_stars": paper_stars,
             "ratio": ratio, "relative_difference": abs(computed - reported) / abs(reported) if reported else None,
-            "conclusion": conclusion, "reasons": reasons}
+            "conclusion": conclusion, "reasons": reasons, "unclear": unclear if conclusion == "unclear" else [],
+            "notes": notes}
+
+
+def table_has_stars(comparisons: list[dict]) -> bool:
+    return any((c.get("stars") or 0) > 0 or "†" in str(c.get("reported_raw") or "")
+               for c in comparisons if c.get("kind") == "coef")
 
 
 def conclusion_summary(rows: list[dict]) -> dict | None:
-    """The second verdict over the compared coefficients."""
-    checked = [r["checks"] for r in rows if r.get("checks")]
+    """The second verdict over the compared coefficients, naming each coefficient that differs."""
+    checked = [r for r in rows if r.get("checks")]
     if not checked:
         return None
     n = len(checked)
-    same = sum(1 for c in checked if c["conclusion"] == "same")
-    diff = [c for c in checked if c["conclusion"] == "different"]
-    signs = sum(1 for c in checked if c["sign"] == "same")
-    bands = sum(1 for c in checked if c["band"] == "same")
-    numeric_miss = sum(1 for r in rows if r.get("checks") and r.get("status") == "mismatch" and r["checks"]["conclusion"] == "same")
+    plural = "s" if n != 1 else ""
+    same = [r for r in checked if r["checks"]["conclusion"] == "same"]
+    diff = [r for r in checked if r["checks"]["conclusion"] == "different"]
+    unclear = [r for r in checked if r["checks"]["conclusion"] == "unclear"]
+    signs = sum(1 for r in checked if r["checks"]["sign"] == "same")
+    bands = sum(1 for r in checked if r["checks"]["band"] == "same")
+    numeric_miss = sum(1 for r in same if r.get("status") == "mismatch")
+    sized = [r for r in same if any("× the paper's" in x for x in r["checks"].get("notes", []))]
+
+    def named(rs: list[dict], key: str) -> str:
+        return "; ".join(f"{r.get('label')}: {', '.join(r['checks'][key])}" for r in rs)
+
     if diff:
         verdict = "different"
-        text = (f"The conclusion differs for {len(diff)} of {n} coefficient{'s' if n != 1 else ''}: "
-                + "; ".join(sorted({x for c in diff for x in c["reasons"]})) + ".")
-    elif same == n:
+        text = f"The conclusion differs for {len(diff)} of {n} coefficient{plural}: {named(diff, 'reasons')}."
+    elif len(same) == n:
         verdict = "same"
-        text = (f"Same conclusion for all {n} coefficient{'s' if n != 1 else ''}: the sign and the significance band "
-                "agree with the paper" + (f", although {numeric_miss} differ{'s' if numeric_miss == 1 else ''} "
-                                          "numerically." if numeric_miss else "."))
+        text = (f"Same conclusion for all {n} coefficient{plural}: the sign and the significance band agree with the "
+                "paper" + (f", although {numeric_miss} differ{'s' if numeric_miss == 1 else ''} numerically"
+                           if numeric_miss else "") + ".")
     else:
         verdict = "unclear"
-        text = f"The sign agrees for {signs} of {n} and the significance band for {bands} of {n}; the rest could not be judged."
-    return {"verdict": verdict, "text": text, "n": n, "same": same, "same_sign": signs, "same_band": bands}
+        text = (f"Same conclusion for {len(same)} of {n} coefficient{plural}; the rest could not be judged.")
+    if unclear and verdict != "unclear":
+        text += f" Not judged: {named(unclear, 'unclear')}."
+    elif unclear:
+        text += f" ({named(unclear, 'unclear')}.)"
+    if sized:
+        text += (" Size differs by more than a factor of two for " + "; ".join(
+            f"{r.get('label')} ({r['checks']['ratio']:.2f}×)" for r in sized) + ".")
+    return {"verdict": verdict, "text": text, "n": n, "same": len(same), "same_sign": signs, "same_band": bands,
+            "different": len(diff), "unclear": len(unclear)}
 
 
 def robustness(db, run) -> dict | None:
-    """How often each coefficient keeps the paper's sign and significance band across the variants of the open
-    decisions (the run's family, see services/variants.py). None without variants that ran."""
+    """How often each coefficient keeps the paper's sign and significance band across the runs of the open
+    decisions' variants (the run's family, see services/variants.py): the latest finished run of each member. Runs
+    made before this check are judged now, with this run's legend. None without at least two runs."""
     from sqlalchemy import select
 
     from ...models import Plan, Run
@@ -130,19 +230,27 @@ def robustness(db, run) -> dict | None:
     plan = db.get(Plan, run.plan_id) if run.plan_id else None
     if plan is None or plan.kind != "reproduction":
         return None
-    _base, members = base_of(db, plan)
-    results = []
+    base, members = base_of(db, plan)
+    cmp = run.comparison or {}
+    legend = cmp.get("legend") or {"levels": CONVENTIONAL, "assumed": True}
+    stars = table_has_stars([r for r in cmp.get("rows", [])])
+    results, running, failed = [], 0, 0
     for p in members:
-        done = db.scalars(select(Run).where(Run.plan_id == p.id, Run.status == "succeeded")
-                          .order_by(Run.created_at.desc())).first()
+        runs = list(db.scalars(select(Run).where(Run.plan_id == p.id).order_by(Run.created_at.desc())))
+        if any(r.status in {"queued", "running"} for r in runs):
+            running += 1
+        done = next((r for r in runs if r.status == "succeeded"), None)
         if done is not None:
             results.append((p, done))
+        elif any(r.status == "failed" for r in runs):
+            failed += 1
     if len(results) < 2:
         return None
     by_key: dict[str, dict] = {}
     for p, r in results:
+        values = (r.outputs or {}).get("values") or {}
         for row in (r.comparison or {}).get("rows", []):
-            c = row.get("checks")
+            c = value_checks(row, values, legend, stars)  # every run judged with the same legend
             if not c:
                 continue
             k = by_key.setdefault(row["key"], {"label": row.get("label"), "n": 0, "same_sign": 0, "same_band": 0,
@@ -151,8 +259,35 @@ def robustness(db, run) -> dict | None:
             k["same_sign"] += c["sign"] == "same"
             k["same_band"] += c["band"] == "same"
             k["same_conclusion"] += c["conclusion"] == "same"
-            k["values"].append(row["computed"])
+            k["values"].append(row.get("computed"))
     for k in by_key.values():
         vals = [v for v in k.pop("values") if v is not None]
         k["min"], k["max"] = (min(vals), max(vals)) if vals else (None, None)
-    return {"n_runs": len(results), "rows": by_key}
+    return {"n_runs": len(results), "n_running": running, "n_failed": failed, "rows": by_key,
+            "base_plan_id": base.id}
+
+
+def legend_sentence(legend: dict | None) -> str:
+    """How significance was judged, in one sentence (for the report and the exports)."""
+    if not legend:
+        return ""
+    if legend.get("table_has_stars") is False:
+        return "The table prints no significance stars, so only the sign and the size are compared."
+    levels = ", ".join(f"{star_text(lv['stars'])} p<{lv['p']}" for lv in legend.get("levels", []) if lv["stars"] > 0)
+    if legend.get("assumed"):
+        return f"Significance judged with the conventional {levels}: no legend was found in the paper."
+    return f"Significance judged with the legend from {legend.get('where_text') or 'the paper'} ({levels})."
+
+
+def robustness_sentence(rob: dict | None) -> str:
+    if not rob or not rob.get("rows"):
+        return ""
+    rows = list(rob["rows"].values())
+    held = [r for r in rows if r["same_conclusion"] == r["n"]]
+    not_held = [f"{r['label']} ({r['same_conclusion']} of {r['n']})" for r in rows if r["same_conclusion"] < r["n"]]
+    return (f"Across {rob['n_runs']} runs with different choices for the open decisions (the base plan and its "
+            f"variants), the conclusion holds in every run for {len(held)} of {len(rows)} coefficient"
+            f"{'s' if len(rows) != 1 else ''}" + (f"; not for {', '.join(not_held)}" if not_held else "") + "."
+            + (f" {rob['n_running']} more still running." if rob.get("n_running") else "")
+            + (f" {rob['n_failed']} failed and {'is' if rob['n_failed'] == 1 else 'are'} not counted."
+               if rob.get("n_failed") else ""))

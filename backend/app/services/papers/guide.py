@@ -133,7 +133,7 @@ def build_guide(document: dict, walkthrough: dict, profile: dict | None, code_hi
         src = f["sources"][0] if f["sources"] else None
         sent = next((s for s in document["sentences"] if src and s["text"] == src.get("quote")), None)
         exp = _expected_n(sent)
-        add("data_prep", f["description"], f"The paper states: “{src['quote']}”" if src else f["description"],
+        add("data_prep", f.get("description", ""), f"The paper states: “{src['quote']}”" if src else f.get("description", ""),
             f["evidence"], f["sources"],
             code=f"df = df[df[{f['column']!r}].between({f['value'][0]}, {f['value'][1]})]" if f["op"] == "between"
             else "", code_evidence="inferred",

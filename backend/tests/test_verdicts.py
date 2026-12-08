@@ -26,6 +26,49 @@ def test_without_a_legend_the_conventional_one_is_used_and_said_to_be_assumed():
     assert stars_for(0.003, CONV) == 3 and stars_for(0.04, CONV) == 2 and stars_for(0.2, CONV) == 0
 
 
+def test_more_legend_forms_skipped_levels_and_daggers():
+    for text in ["* significant at 10%; ** significant at 5%; *** significant at 1%",
+                 "***, **, * Significant at the 1, 5, and 10 percent levels",
+                 "Statistical significance: ***1%, **5%, *10%", "p-values: * < 0.10, ** < 0.05, *** < 0.01",
+                 "***, ** and * indicate statistical significance at the 0.01, 0.05 and 0.10 levels"]:
+        assert legend_from([text])["levels"] == CONV, text
+    assert legend_from(["***, ** and * denote significance at the 0.1%, 1% and 5% levels"])["levels"] == [
+        {"stars": 1, "p": 0.05}, {"stars": 2, "p": 0.01}, {"stars": 3, "p": 0.001}]
+    skip = legend_from(["** p<0.01, *** p<0.001"])["levels"]
+    assert stars_for(0.0005, skip) == 3 and stars_for(0.005, skip) == 2 and stars_for(0.03, skip) == 0
+    dag = legend_from(["† p<0.10, * p<0.05, ** p<0.01"])["levels"]
+    assert stars_for(0.07, dag) == 0.5
+    ck = value_checks(_row(0.05, 0.05, 0) | {"reported_raw": "0.050†"}, {"p:(1):broadband": 0.07}, {"levels": dag})
+    assert ck["band"] == "same" and ck["conclusion"] == "same"
+
+
+def test_the_note_under_the_table_comes_first_and_its_place_is_named():
+    doc = {"sentences": [{"text": "Throughout, * p<0.10, ** p<0.05, *** p<0.01.", "page": 1}]}
+    lg = significance_legend(doc, ["Notes: * p<0.05, ** p<0.01, *** p<0.001."], 2, "Table 2")
+    assert lg["where"] == "table_note" and lg["where_text"] == "the note under Table 2" and lg["levels"][0]["p"] == 0.05
+    lg = significance_legend(doc, [""], 2, "Table 2")
+    assert lg["where"] == "paper" and "p. 1" in lg["where_text"] and "table is on p. 2" in lg["where_text"]
+
+
+def test_a_table_without_stars_and_estimates_that_are_not_significant_either_way():
+    # No stars anywhere in the table: there is no band to compare, so a significant run is not "different".
+    ck = value_checks(_row(0.30, 0.31, 0), {"p:(1):broadband": 0.001}, {"levels": CONV}, table_has_stars=False)
+    assert ck["band"] == "n/a" and ck["conclusion"] == "unclear" and "no significance stars" in ck["unclear"][0]
+    # A sign flip where neither the paper nor the run is significant is no different conclusion.
+    ck = value_checks(_row(0.397, -0.397, 0), {"p:(1):broadband": 0.68}, {"levels": CONV})
+    assert ck["conclusion"] == "same" and not ck["reasons"] and "neither estimate is significant" in ck["notes"][0]
+
+
+def test_the_summary_names_each_coefficient_that_differs():
+    a = _row(0.060, -0.010, 2) | {"label": "Tutoring, column (1)"}
+    b = _row(0.200, 0.200, 3, key="coef:(1):size", status="match") | {"label": "Class size, column (1)"}
+    rows = [a | {"checks": value_checks(a, {"p:(1):broadband": 0.6}, {"levels": CONV})},
+            b | {"checks": value_checks(b, {"p:(1):size": 0.07}, {"levels": CONV})}]
+    s = conclusion_summary(rows)
+    assert s["verdict"] == "different" and "Tutoring, column (1): the sign is reversed" in s["text"]
+    assert "Class size, column (1): *** in the paper, * in this run" in s["text"]
+
+
 def _row(reported, computed, stars, key="coef:(1):broadband", status="mismatch"):
     return {"kind": "coef", "key": key, "reported": reported, "computed": computed, "stars": stars, "status": status}
 
@@ -67,7 +110,9 @@ def test_runs_carry_both_verdicts_and_robustness_across_variants(client):
     try:
         main = next(r for r in ws["runs"] if r["title"] == "Reproduce Table 2" and r["status"] == "succeeded")
         cmp = client.get(f"/api/runs/{main['id']}").json()["comparison"]
-        assert cmp["conclusion"]["verdict"] == "same" and cmp["legend"]["assumed"] is True
+        # The sample table's note prints its legend ("*** p<0.01, ** p<0.05, * p<0.1."), and it is read from there.
+        assert cmp["conclusion"]["verdict"] == "same" and cmp["legend"]["assumed"] is False
+        assert cmp["legend"]["where"] == "table_note" and cmp["legend"]["levels"] == CONV
         coef = [r for r in cmp["rows"] if r["kind"] == "coef"]
         assert coef and all(r["checks"]["sign"] == "same" for r in coef)
         rob = cmp["robustness"]

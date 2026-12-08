@@ -119,6 +119,19 @@ def run_summary(run: Run, project: Project) -> str:
                             + (["Reported value", "Checked against PDF"] if tracked else []), rows), ""]
             if provenance_sentence(cmp):
                 L += [provenance_sentence(cmp), ""]
+        concl = cmp.get("conclusion")
+        if concl:
+            from .papers.verdicts import legend_sentence, star_text
+
+            L += ["### Second verdict: the same conclusion as the paper?", "", concl["text"], "",
+                  legend_sentence(cmp.get("legend")), ""]
+            crow = [[r["label"], r.get("reported_raw", r.get("reported")),
+                     None if r.get("computed") is None else round(r["computed"], 6), r["checks"]["sign"],
+                     star_text(r["checks"]["reported_stars"]), star_text(r["checks"]["computed_stars"]),
+                     None if r["checks"].get("p") is None else f"{r['checks']['p']:.3g}", r["checks"]["conclusion"]]
+                    for r in cmp.get("rows", []) if r.get("checks")]
+            L += [_md_table(["Coefficient", "Paper", "Reproduced", "Sign", "Stars in the paper", "Stars in this run",
+                             "p", "Conclusion"], crow), ""]
         if cmp.get("causes"):
             L += ["### Possible causes of discrepancies (inferred)", ""] + [
                 f"- **{c['title']}** — {c['detail']}" for c in cmp["causes"]] + [""]

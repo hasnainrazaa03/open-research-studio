@@ -70,11 +70,12 @@ def test_exports_are_filled_from_the_run_records(client):
         tp = client.get(f"/api/papers/{pid}/reproducibility/tables_and_programs.csv")
         assert tp.status_code == 200 and "attachment" in tp.headers["content-disposition"]
         rows = list(csv.reader(io.StringIO(tp.text)))
-        assert rows[0] == ["Figure/Table #", "Program", "Line Number", "Output file", "Note"]
+        assert rows[0][:5] == ["Figure/Table #", "Program", "Line Number", "Output file", "Note"]
+        assert rows[0][5] == "sample_project" and all("simulated" in r[5] for r in rows[1:])  # labelled when shared alone
         assert any(r[0] == "Table 2" and r[1].endswith("reproduction.py") and r[2] for r in rows[1:])
         log = list(csv.reader(io.StringIO(client.get(f"/api/papers/{pid}/reproducibility/robustness_log.csv").text)))
-        assert log[0][1:] == ["entry_id", "file_name", "line_number", "choice_type", "choice_value", "choice_range",
-                              "source"]
+        assert log[0][1:8] == ["entry_id", "file_name", "line_number", "choice_type", "choice_value", "choice_range",
+                               "source"]
 
         # CODECHECK format: valid YAML with the spec's nodes; nothing only a person or the register can supply is
         # invented.
@@ -93,11 +94,33 @@ def test_exports_are_filled_from_the_run_records(client):
         assert {m["file"] for m in cc["manifest"]} <= names
         assert t2["run"]["program"] in names and t2["output_file"] in names
         assert all(e["file_name"] in names for e in rb["entries"])
+        # Every variant the robustness results report can be traced to its program and outputs.
+        assert all(r["program"] in names for r in rb["results"] if r["run_id"])
+        assert "codecheck.yml" in names  # at the root: the manifest's paths are relative to it
         assert not any("/inputs/" in n or n.endswith(".csv") and "outputs/" not in n and not n.startswith(
             ("ssrp/", "data-editors/")) for n in names)
         for path, _ in FILES.values():
             if path.endswith((".md", ".yml")):
                 assert "Sample project" in z.read(path).decode(), path
+
+        # A run that stopped with an error is never counted as compared, nor timed.
+        from app.db import SessionLocal
+        from app.models import Run
+
+        with SessionLocal() as db:
+            target = t2["target_id"]
+            for r in db.query(Run).filter(Run.project_id == pid, Run.code_origin == "template").all():
+                if ((r.plan_snapshot or {}).get("target") or {}).get("id") == target:
+                    r.status = "failed"
+                    r.comparison = {**(r.comparison or {}), "verdict": "could_not_check", "n_checked": 0,
+                                    "n_matched": 0, "conclusion": None}
+                    r.error = {"message": "ValueError: boom"}
+            db.commit()
+        rec = client.get(f"/api/papers/{pid}/reproducibility").json()
+        assert not any("compared with the printed values" in c for c in rec["checked"])
+        assert any("stopped with an error" in c for c in rec["not_checked"])
+        md = client.get(f"/api/papers/{pid}/reproducibility/tables_and_programs.md").text
+        assert "Measured wall-clock time" not in md
     finally:
         for p in client.get("/api/workspace").json()["projects"]:
             if p["id"] not in before:
@@ -119,3 +142,26 @@ def test_without_a_paper_there_is_nothing_to_export_and_datasets_are_refused(cli
     finally:
         client.delete(f"/api/projects/{p['id']}")
         client.delete(f"/api/projects/{d['id']}")
+
+
+def test_the_bundle_never_carries_the_input_data(tmp_path):
+    """Outputs that copy an input, and data-like files written by the authors' code, stay out of the bundle."""
+    import hashlib
+    from types import SimpleNamespace
+
+    from app.services.execution.runner import run_output_dir
+    from app.services.papers.certificate import _outputs
+
+    data = b"id,x\n1,2\n"
+    run = SimpleNamespace(project_id="certproj", id="certrun", code_origin="uploaded",
+                          inputs=[{"role": "data", "path": "inputs/d.csv", "sha256": hashlib.sha256(data).hexdigest()}])
+    out = run_output_dir(run.project_id, run.id)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "copy.bin").write_bytes(data)                  # the input, renamed
+    (out / "cleaned.csv").write_text("id,x\n1,3\n")      # rows the authors' code wrote
+    (out / "figure.png").write_bytes(b"\x89PNG fake")
+    keep, left = _outputs(run)
+    assert [k for k, _ in keep] == ["runs/certrun/outputs/figure.png"]
+    assert sorted(left) == ["runs/certrun/outputs/cleaned.csv", "runs/certrun/outputs/copy.bin"]
+    run.code_origin = "template"                            # a rebuilt program's tables are aggregates: kept
+    assert "runs/certrun/outputs/cleaned.csv" in [k for k, _ in _outputs(run)[0]]

@@ -150,11 +150,11 @@ function ReproPlanEditor({ initial, state, onChanged, onBack }: { initial: PlanR
                   <div key={f.id} className="row wrap" style={{ gap: 8 }}>
                     <EvidenceBadge ev={f.evidence} compact />
                     <span>Keep rows where</span>
-                    <select className="select" style={{ width: 170 }} value={f.column} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.column = e.target.value; }); })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>
+                    <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 170 }} value={f.column} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.column = e.target.value; }); })}>{columns.map((c) => <option key={c}>{c}</option>)}</select>
                     <span>is between</span>
-                    <input className="input" style={{ width: 80 }} type="number" value={f.value[0]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[0] = Number(e.target.value); }); })} />
+                    <input className="input" aria-label={`Filter ${i + 1}: lowest value kept`} style={{ width: 80 }} type="number" value={f.value[0]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[0] = Number(e.target.value); }); })} />
                     <span>and</span>
-                    <input className="input" style={{ width: 80 }} type="number" value={f.value[1]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[1] = Number(e.target.value); }); })} />
+                    <input className="input" aria-label={`Filter ${i + 1}: highest value kept`} style={{ width: 80 }} type="number" value={f.value[1]} onChange={(e) => change((d) => { relabel(d.sample.filters[i], (fl) => { fl.value[1] = Number(e.target.value); }); })} />
                     <Sources sources={f.sources} max={1} />
                     <button className="icon-btn" aria-label={`Remove filter ${i + 1}`} onClick={() => change((d) => { d.sample.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
                   </div>

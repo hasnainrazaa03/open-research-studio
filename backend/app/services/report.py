@@ -157,11 +157,21 @@ def paper_report(db: Session, project: Project) -> dict:
                       "value": f"{st['n_runs']}" + (f", of which {st['n_variants']} sensitivity variants" if st["n_variants"] else "")
                       + ("; another run is in progress" if st["in_progress"] else "")})
         facts.append({"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"})
+        from .papers.sample_flow import paper_of
+
+        paper = paper_of(db, run)
+        if paper and not paper["current"]:
+            facts.append({"label": "Compared with", "value": f"{paper['name'] or 'an earlier paper file'}: an earlier paper "
+                          f"file than the project's current one ({paper['current_name']}). The values and counts above "
+                          "are that file's, not the current paper's."})
         concl = cmp.get("conclusion")
         if concl:
-            facts.append({"label": "Conclusion", "value": concl["text"]
-                          + (" (significance judged with the conventional * p<0.10, ** p<0.05, *** p<0.01: the paper's "
-                             "legend was not found)" if (cmp.get("legend") or {}).get("assumed") else "")})
+            from .papers.verdicts import legend_sentence, robustness, robustness_sentence
+
+            facts.append({"label": "Same conclusion?", "value": concl["text"] + " " + legend_sentence(cmp.get("legend"))})
+            rob = robustness_sentence(robustness(db, run)) if run.code_origin == "template" else ""
+            if rob:
+                facts.append({"label": "Robustness", "value": rob})
         from .papers.sample_flow import ledger_for
 
         flow = ledger_for(db, run)
@@ -286,15 +296,26 @@ def dataset_report(db: Session, project: Project) -> dict:
     shown.sort(key=lambda r: r.created_at, reverse=True)
     file_name = profile.get("file_name", "")
     o = profile["overview"]
-    headline = (f"{len(shown)} analys{'es' if len(shown) != 1 else 'is'} of {file_name} "
-                f"({o['n_rows']:,} rows, {o['n_columns']} columns).")
+    data = latest_file(db, project.id, "data")
+
+    def _data_of(r: Run) -> dict:
+        return next((i for i in r.inputs or [] if i.get("role") == "data"), {})
+    older = [r for r in shown if data and _data_of(r).get("sha256") not in (None, data.sha256)]
+    if not older:
+        headline = (f"{len(shown)} analys{'es' if len(shown) != 1 else 'is'} of {file_name} "
+                    f"({o['n_rows']:,} rows, {o['n_columns']} columns).")
+    else:
+        used = sorted({f"{_data_of(r).get('path', '').removeprefix('inputs/')} (version {_data_of(r).get('version')})"
+                       for r in older})
+        headline = (f"{len(shown)} analys{'es' if len(shown) != 1 else 'is'}: {len(older)} of an earlier data file "
+                    f"({', '.join(used)}), {len(shown) - len(older)} of the current one, {file_name} "
+                    f"({o['n_rows']:,} rows, {o['n_columns']} columns).")
     note = _processing_note(project, "dataset")
     sections: list[dict] = [{"id": "summary", "title": "Summary", "blocks": [
         {"type": "paragraph", "text": headline}] + ([{"type": "callout", "tone": "warn", "text": note}] if note else []) + [
         {"type": "callout", "tone": "neutral", "text": "Results describe associations in this dataset. None of them "
                                                        "establishes cause and effect."}]}]
     st = o.get("structure", {})
-    data = latest_file(db, project.id, "data")
     facts = [{"label": "File", "value": file_name + (f" · version {data.version} · sha256 {data.sha256[:12]}…" if data else "")},
              {"label": "Rows", "value": f"{o['n_rows']:,} ({o['n_complete_rows']:,} complete)"},
              {"label": "Columns", "value": ", ".join(f"{v} {k}" for k, v in o.get("kinds", {}).items())},
@@ -328,8 +349,13 @@ def dataset_report(db: Session, project: Project) -> dict:
         reframed = snap.get("reframed_question")
         res.append({"type": "heading", "text": reframed or asked})
         earlier = [x for x in lineages[_lineage_root(plans[r.plan_id], plans)][1:]]
+        d_in = _data_of(r)
         facts = [{"label": "Method", "value": r.title.split(":")[0]},
                  {"label": "Run", "value": f"{r.id} · {_when(r.created_at)} · plan v{_plan_v(r)}"},
+                 {"label": "Data", "value": (f"{d_in.get('path', '').removeprefix('inputs/')} · version {d_in.get('version')}"
+                                             f" · sha256 {str(d_in.get('sha256', ''))[:12]}…"
+                                             + (" (an earlier data file than the current one)" if r in older else ""))
+                  if d_in else "—"},
                  {"label": "Result type", "value": {"associational": "Association, not a causal effect", "predictive": "Predictive",
                                                     "exploratory": "Exploratory", "descriptive": "Descriptive"}.get(it.get("result_type") or "", it.get("result_type") or "—")}]
         if reframed:

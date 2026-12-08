@@ -165,10 +165,12 @@ export interface ComparisonRow {
   /** Coefficients: does the reproduction reach the same conclusion? (services/papers/verdicts.py) */
   checks?: { sign: "same" | "opposite" | "n/a"; band: "same" | "different" | "n/a"; p: number | null;
     computed_stars: number | null; reported_stars: number | null; ratio: number | null; relative_difference: number | null;
-    conclusion: "same" | "different" | "unclear"; reasons: string[] };
+    conclusion: "same" | "different" | "unclear"; reasons: string[]; unclear?: string[]; notes?: string[] };
 }
 
 export interface Run extends RunLite {
+  /** Reproductions: the paper file the run was compared with, and whether the project still uses it. */
+  paper_compared?: { file_id: string; name: string | null; current: boolean; current_name: string | null } | null;
   inputs: { file_id: string; name: string; role: string; version: number; sha256: string; size_bytes: number; path: string }[];
   plan_snapshot: any;
   plan_hash: string;
@@ -202,9 +204,10 @@ export interface Run extends RunLite {
     sample_flow?: SampleFlow | null;
     /** The second verdict: the same conclusion as the paper (sign and significance band), over the coefficients. */
     conclusion?: { verdict: "same" | "different" | "unclear"; text: string; n: number; same: number; same_sign: number; same_band: number } | null;
-    legend?: { levels: { stars: number; p: number }[]; source: string | null; assumed: boolean };
+    legend?: { levels: { stars: number; p: number }[]; source: string | null; assumed: boolean;
+      where?: "table_note" | "page" | "paper" | "assumed"; where_text?: string; table_has_stars?: boolean };
     /** Across the variants of the open decisions, per compared coefficient. */
-    robustness?: { n_runs: number; rows: Record<string, { label: string; n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null }> } | null;
+    robustness?: { n_runs: number; n_running?: number; n_failed?: number; rows: Record<string, { label: string; n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null }> } | null;
     rows?: ComparisonRow[];
     n_checked?: number;
     n_matched?: number;

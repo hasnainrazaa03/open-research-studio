@@ -157,6 +157,14 @@ def interpret(plan: dict, result: dict | None) -> dict:
     if left_out:
         caveats.insert(0, f"Your question seems to also refer to {', '.join(left_out)} (matched from its wording), which "
                           "this analysis does not use; this result may answer only part of the question.")
+    from .questions import subset_words, unapplied_suggestions
+
+    pending, set_aside = unapplied_suggestions(plan)
+    if pending or set_aside:
+        caveats.insert(0, "Your question names a subset that this analysis did not apply ("
+                       + "; ".join(subset_words(f) for f in pending + set_aside) + "): the result uses every row"
+                       + (", as you chose." if set_aside and not pending else
+                          ". To answer the question as asked, add the suggested filter in the plan and run it again."))
     pre = plan.get("preprocessing") or {}
     record = (pre.get("repairs") or {}).get("items") or []
     if record:

@@ -41,6 +41,7 @@ ACRE_LEVELS = "https://bitss.github.io/ACRE/assessment.html"
 # The ACRe Guide's choice types (robustness chapter) for the decisions a reproduction plan can leave open.
 CHOICE_TYPE = {"log_zero": "Variable definition", "se_type": "Adjustment of standard errors",
                "weights": "Choice of weights", "filter": "Data sub-setting", "missing": "Treatment of missing values"}
+PIP_NAME = {"sklearn": "scikit-learn"}  # the name to install a package by
 SAMPLE_NOTE = ("Sample project: it uses simulated data and a fictional paper. The computations are real; the results "
                "are not research findings.")
 FILES = {
@@ -51,7 +52,7 @@ FILES = {
     "tables_and_programs.md": ("data-editors/tables_and_programs.md", "text/markdown"),
     "tables_and_programs.csv": ("data-editors/tables_and_programs.csv", "text/csv"),
     "codecheck.md": ("codecheck/check_record.md", "text/markdown"),
-    "codecheck.yml": ("codecheck/codecheck.yml", "application/yaml"),
+    "codecheck.yml": ("codecheck.yml", "application/yaml"),  # at the root: its paths are relative to it
 }
 
 
@@ -60,19 +61,51 @@ FILES = {
 def _program(run: Run) -> str | None:
     """Where the run's program sits in the bundle."""
     if run.code_origin == "uploaded":
-        m = re.search(r"(code/\S+\.(?:py|R|r|do|jl|m|sh))\b", run.command or "")
-        return f"runs/{run.id}/{m.group(1)}" if m else None
+        path = next((i["path"] for i in run.inputs or [] if str(i.get("path", "")).startswith("code/")
+                     and i["path"] in (run.command or "")), None)
+        return f"runs/{run.id}/{path}" if path else None
     return f"runs/{run.id}/reproduction.py" if run.code else None
 
 
-def _output_files(run: Run) -> list[str]:
+DATA_LIKE = {".csv", ".tsv", ".txt", ".dta", ".sav", ".por", ".sas7bdat", ".xpt", ".parquet", ".feather", ".rds",
+             ".rdata", ".rda", ".xlsx", ".xls", ".pkl", ".pickle", ".h5", ".hdf5", ".sqlite", ".db", ".zip", ".gz",
+             ".json", ".jsonl"}
+
+
+def _sha256(path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _outputs(run: Run) -> tuple[list[tuple[str, object]], list[str]]:
+    """(bundle path, file) of the outputs that may go in the bundle, and the paths left out: a copy of an input
+    (the data must not leave with the bundle), and any data-like file the authors' code wrote (it may hold rows of
+    restricted data; the run's own export has it). Rebuilt programs write only aggregate tables."""
     from ..execution.runner import run_output_dir
 
     d = run_output_dir(run.project_id, run.id)
     if not d.exists():
-        return []
-    return [f"runs/{run.id}/outputs/{p.relative_to(d)}" for p in sorted(d.rglob("*"))
-            if p.is_file() and not p.is_symlink()]
+        return [], []
+    inputs = {i.get("sha256") for i in run.inputs or [] if i.get("sha256")}
+    keep, left = [], []
+    for p in sorted(d.rglob("*")):
+        if not p.is_file() or p.is_symlink():
+            continue
+        path = f"runs/{run.id}/outputs/{p.relative_to(d)}"
+        if (run.code_origin == "uploaded" and p.suffix.lower() in DATA_LIKE) or _sha256(p) in inputs:
+            left.append(path)
+        else:
+            keep.append((path, p))
+    return keep, left
+
+
+def _output_files(run: Run) -> list[str]:
+    return [path for path, _ in _outputs(run)[0]]
 
 
 def _table_line(run: Run) -> tuple[int | None, str | None]:
@@ -173,6 +206,7 @@ def _robustness(db: Session, run: Run) -> dict | None:
                     "entries_changed": [ids[c] for c in row["changed"] if c in ids],
                     "choices": {f"entry {ids[k]}": v for k, v in row["choices"].items() if k in ids},
                     "run_id": r.id if r else None, "run_status": r.status if r else ("running" if row["running"] else None),
+                    "program": _program(r) if r else None,
                     "n_matched": row.get("n_matched"), "n_checked": row.get("n_checked"), "coefficients": []}
         if r is not None and r.status == "succeeded":
             values = (r.outputs or {}).get("values") or {}
@@ -193,9 +227,13 @@ def _robustness(db: Session, run: Run) -> dict | None:
 def _item(db: Session, t: dict, st: dict, by_id: dict, code_files: int) -> dict:
     run = by_id.get(st["run_id"]) if st.get("run_id") else None
     authors = by_id.get(st["authors_run_id"]) if st.get("authors_run_id") else None
+    if any(r.status in {"queued", "running"} and ((r.plan_snapshot or {}).get("target") or {}).get("id") == t["id"]
+           for r in by_id.values()):
+        st = {**st, "in_progress": True}  # (coverage counts only finished runs of the authors' code)
     item = {"target_id": t["id"], "label": t["label"], "title": t.get("title", ""), "kind": t.get("kind"),
             "page": t.get("page"), "verdict": st["verdict"], "in_progress": st["in_progress"],
             "n_runs": st["n_runs"], "n_variants": st["n_variants"],
+            "n_own": st["n_runs"] - st["n_variants"],
             "run": _run_facts(run) if run else None, "authors_run": _run_facts(authors) if authors else None,
             "line_number": None, "output_file": None, "outputs": [], "estimates": [], "robustness": None,
             "conclusion": None, "legend": None, "sample_flow": None, "n_checked": None, "n_matched": None,
@@ -220,7 +258,11 @@ def _item(db: Session, t: dict, st: dict, by_id: dict, code_files: int) -> dict:
                                    f"row counts match all {flow['n_stated']} sample sizes the paper states"}
         where = (f"in the sandbox ({run.sandbox.get('label')}"
                  + (", network off)" if run.sandbox.get("network_blocked") else ")") if _executed(run) else "")
-        if _executed(run):
+        if _executed(run) and run.status == "failed":
+            not_checked.append(f"The rebuilt analysis stopped with an error (run {run.id}"
+                               + (f": {(run.error or {}).get('message')}" if (run.error or {}).get("message") else "")
+                               + "), so nothing was compared.")
+        elif _executed(run):
             checked.append(f"The analysis was rebuilt from the paper's description (plan v{item['run']['plan_version']}) "
                            f"and run {where} on {', '.join(i['path'] for i in item['run']['inputs'] if i['role'] == 'data') or 'the data file'} "
                            "(SHA-256 recorded).")
@@ -242,10 +284,11 @@ def _item(db: Session, t: dict, st: dict, by_id: dict, code_files: int) -> dict:
                                "compared (" + "; ".join(sorted({r.get("reason") or "no value" for r in unchecked})) + ").")
         if item["conclusion"]:
             leg = item["legend"] or {}
-            checked.append(f"Sign and significance band compared for {item['conclusion']['n']} coefficient"
-                           f"{'s' if item['conclusion']['n'] != 1 else ''}, with "
-                           + ("the conventional * p<0.10, ** p<0.05, *** p<0.01 (the paper's legend was not found)."
-                              if leg.get("assumed") else "the star legend printed in the paper."))
+            from .verdicts import legend_sentence
+
+            checked.append(f"Sign{'' if leg.get('table_has_stars') is False else ' and significance band'} compared "
+                           f"with the paper for {item['conclusion']['n']} coefficient"
+                           f"{'s' if item['conclusion']['n'] != 1 else ''}. " + legend_sentence(leg))
         if item["sample_flow"]:
             checked.append(f"Row counts compared with the {item['sample_flow']['n_stated']} sample size"
                            f"{'s' if item['sample_flow']['n_stated'] != 1 else ''} the paper states.")
@@ -255,15 +298,21 @@ def _item(db: Session, t: dict, st: dict, by_id: dict, code_files: int) -> dict:
             checked.append(f"{len(ran)} combinations of the {len(rb['entries'])} open decision"
                            f"{'s' if len(rb['entries']) != 1 else ''} ran (robustness log).")
         elif rb:
-            not_checked.append(f"The {len(rb['entries'])} open decision{'s' if len(rb['entries']) != 1 else ''} "
-                               "were not varied: no variants ran.")
+            n_open = len(rb["entries"])
+            not_checked.append(f"The {'open decision was' if n_open == 1 else f'{n_open} open decisions were'} not "
+                               "varied: no variants ran.")
     if authors is not None:
         if authors.status == "not_executed" or not _executed(authors):
             not_checked.append("The authors' code was not executed (it runs only in a Docker container).")
         else:
-            ran = "ran to the end" if authors.status == "succeeded" else "stopped with an error"
-            checked.append(f"The authors' code {ran} in the sandbox ({authors.sandbox.get('label')}; run {authors.id}).")
-            not_checked.append("The authors' code's output was not compared with the paper automatically.")
+            if authors.status == "succeeded":
+                checked.append(f"The authors' code ran to the end in the sandbox ({authors.sandbox.get('label')}; "
+                               f"run {authors.id}).")
+                not_checked.append("The authors' code's output was not compared with the paper automatically.")
+            else:
+                not_checked.append(f"The authors' code stopped with an error (run {authors.id}"
+                                   + (f": {(authors.error or {}).get('message')}" if (authors.error or {}).get("message")
+                                      else "") + ").")
     elif code_files:
         not_checked.append("The authors' code is in the project's materials but was not run for this item.")
     else:
@@ -281,8 +330,13 @@ def build(db: Session, project: Project) -> dict:
     base = {"project_id": project.id, "title": project.title.replace("SAMPLE · ", "") if project.is_sample else project.title,
             "is_sample": project.is_sample, "generated_at": iso(utcnow()), "app": settings.app_name}
     if doc is None:
-        return {**base, "ready": False, "message": "No paper PDF has been processed yet, so there is nothing to export. "
-                                                   "Add the PDF under Materials."}
+        from ..report import _processing_note
+
+        busy = ((project.state or {}).get("processing") or {}).get("status") == "running"
+        return {**base, "ready": False, "processing": busy,
+                "message": (_processing_note(project, "paper") or "") + " Nothing can be exported until it is done."
+                if busy else "No paper PDF has been processed yet, so there is nothing to export. Add the PDF under "
+                             "Materials."}
     tg = latest_artifact(db, project.id, "paper_targets")
     targets = (tg.data if tg else {}).get("targets", [])
     runs = list(db.scalars(select(Run).where(Run.project_id == project.id, Run.kind == "reproduction")
@@ -295,7 +349,8 @@ def build(db: Session, project: Project) -> dict:
     wt = latest_artifact(db, project.id, "paper_walkthrough")
     glance = {g["label"]: g for g in (wt.data if wt else {}).get("at_a_glance", [])}
     rebuilt = [i for i in items if i["run"]]
-    executed = [i for i in rebuilt if i["run"]["executed"]]
+    executed = [i for i in rebuilt if i["run"]["executed"] and i["run"]["status"] == "succeeded"]
+    failed = [i for i in rebuilt if i["run"]["status"] == "failed"]
     sandboxes = sorted({i["run"]["sandbox"] for i in executed if i["run"]["sandbox"]})
     not_tried = [i["label"] for i in items if not i["run"] and not i["authors_run"]]
     checked, not_checked = [], []
@@ -308,9 +363,18 @@ def build(db: Session, project: Project) -> dict:
         checked.append("Where the runs executed: " + " and ".join(sandboxes) + ", with time and memory limits"
                        + (" and no network access." if all(i["run"]["network_blocked"] for i in executed) else
                           "; the network was not blocked for every run."))
-    if any(i["authors_run"] and i["authors_run"]["executed"] for i in items):
-        checked.append("The authors' code was run for " + ", ".join(i["label"] for i in items if i["authors_run"]
-                                                                    and i["authors_run"]["executed"]) + ".")
+    if failed:
+        not_checked.insert(0, "Runs that stopped with an error, so nothing was compared: "
+                           + ", ".join(f"{i['label']} (run {i['run']['id']})" for i in failed) + ".")
+    authors_ok = [i for i in items if i["authors_run"] and i["authors_run"]["executed"]
+                  and i["authors_run"]["status"] == "succeeded"]
+    authors_failed = [i for i in items if i["authors_run"] and i["authors_run"]["status"] == "failed"]
+    if authors_ok:
+        checked.append("The authors' code ran to the end for " + ", ".join(i["label"] for i in authors_ok) + ".")
+    if authors_failed:
+        not_checked.append("The authors' code stopped with an error for " + ", ".join(
+            f"{i['label']} (run {i['authors_run']['id']})" for i in authors_failed) + ".")
+    if authors_ok or authors_failed:
         not_checked.append("The output of the authors' code was not compared with the paper automatically.")
     else:
         not_checked.append("The authors' reproduction package was not run" + (
@@ -363,13 +427,17 @@ def _table(columns: list[str], rows: list[list]) -> list[str]:
             + ["| " + " | ".join(_md(_cell(c)) for c in r) + " |" for r in rows] + [""])
 
 
+# A number as a paper prints it ("-0.045***", "-1,234", "(0.026)", "+3.1†"): safe in a spreadsheet, kept as written.
+PRINTED_NUMBER = re.compile(r"[-+−]?\(?[-+−]?[\d.,]+(?:e[-+]?\d+)?\)?(?:\*{1,4}|†)?", re.I)
+
+
 def _csv(columns: list[str], rows: list[list]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(columns)
     for r in rows:
         # A cell that a spreadsheet would read as a formula is prefixed so that it stays text.
-        w.writerow(["'" + c if isinstance(c, str) and c[:1] in "=+-@\t\r" and not re.fullmatch(r"[-+]?\d[\d.e+-]*", c)
+        w.writerow(["'" + c if isinstance(c, str) and c and c[:1] in "=+-@\t\r" and not PRINTED_NUMBER.fullmatch(c)
                     else _cell(c) for c in r])
     return buf.getvalue()
 
@@ -390,6 +458,8 @@ def _checked_block(checked: list[str], not_checked: list[str], heading: str = "#
 
 
 def _state(i: dict) -> str:
+    if i["run"] and i["run"]["status"] == "failed" and i["verdict"] == "could_not_check":
+        return "Run failed"
     if i["verdict"]:
         return VERDICT.get(i["verdict"], i["verdict"])
     if i["in_progress"]:
@@ -411,7 +481,7 @@ def robustness_log_rows(rec: dict) -> tuple[list[str], list[list]]:
 
 
 def robustness_result_rows(rec: dict) -> tuple[list[str], list[list]]:
-    cols = ["display_item", "variant_plan", "entries_changed", "choices", "run", "run_status", "coefficient",
+    cols = ["display_item", "variant_plan", "entries_changed", "choices", "run", "program", "run_status", "coefficient",
             "estimate", "standard_error", "paper", "same_sign", "same_significance_band", "conclusion",
             "printed_values_matched"]
     rows = []
@@ -421,10 +491,10 @@ def robustness_result_rows(rec: dict) -> tuple[list[str], list[list]]:
             choices = "; ".join(f"{k}: {v}" for k, v in r["choices"].items())
             matched = f"{r['n_matched']} of {r['n_checked']}" if r.get("n_checked") else ""
             if not r["coefficients"]:
-                rows.append([i["label"], r["plan_id"], changed, choices, r["run_id"], r["run_status"] or "not run",
-                             "", "", "", "", "", "", "", matched])
+                rows.append([i["label"], r["plan_id"], changed, choices, r["run_id"], r.get("program"),
+                             r["run_status"] or "not run", "", "", "", "", "", "", "", matched])
             for c in r["coefficients"]:
-                rows.append([i["label"], r["plan_id"], changed, choices, r["run_id"], r["run_status"], c["label"],
+                rows.append([i["label"], r["plan_id"], changed, choices, r["run_id"], r.get("program"), r["run_status"], c["label"],
                              c["estimate"], c["standard_error"], c["paper"], c["sign"], c["band"], c["conclusion"],
                              matched])
     return cols, rows
@@ -461,8 +531,11 @@ def ssrp_markdown(rec: dict) -> str:
         r = i["run"]
         if r:
             data = [x for x in r["inputs"] if x["role"] == "data"]
-            L += [f"- **How it was reproduced:** rebuilt from the paper's description; program `{r['program']}`; run "
-                  f"{r['id']} on {r['created_at'][:10]}, plan v{r['plan_version']}"
+            L += [f"- **Attempts:** the best of {i['n_own']} run{'s' if i['n_own'] != 1 else ''} of the researcher's own "
+                  "plans is shown" + (f"; {i['n_variants']} variant runs are reported under Robustness" if i["n_variants"] else "")
+                  + ".",
+                  f"- **How it was reproduced:** rebuilt from the paper's description; program `{r['program']}`; run "
+                  f"{r['id']} on {r['created_at'][:10]} (UTC), plan v{r['plan_version']}"
                   + (f", in {_md(r['sandbox'])}" if r["executed"] else " (not executed)"),
                   "- **Data:** " + ("; ".join(f"{_md(x['path'])} (SHA-256 {x['sha256']})" for x in data) or "none recorded")]
             if i["conclusion"]:
@@ -491,7 +564,9 @@ def ssrp_markdown(rec: dict) -> str:
         for r in rb["results"]:
             changed = "base plan" if r["is_base"] else "entry " + ", ".join(str(x) for x in r["entries_changed"])
             coefs = "; ".join(f"{c['label']}: {_cell(c['estimate'])} (SE {_cell(c['standard_error'])}), "
-                              f"{c['conclusion'] or 'not judged'}" for c in r["coefficients"]) or (r["run_status"] or "not run")
+                              f"{c['conclusion'] or 'not judged'}" for c in r["coefficients"]) or {
+                "failed": "none: the run stopped with an error", "running": "none yet: still running",
+                "queued": "none yet: waiting to run"}.get(r["run_status"] or "", "none: not run")
             res.append([changed, r["run_id"] or "", coefs,
                         f"{r['n_matched']} of {r['n_checked']}" if r.get("n_checked") else ""])
         L += ["**Results of each combination that ran** (estimate, standard error, and whether the paper's conclusion "
@@ -513,7 +588,7 @@ def tables_programs_rows(rec: dict) -> tuple[list[str], list[list]]:
         if r:
             cmp_note = _state(i) + (f": {i['n_matched']} of {i['n_checked']} printed values within the printed "
                                     "precision" if i["n_checked"] else "")
-            note = (f"Rebuilt from the paper's description; run {r['id']} ({r['created_at'][:10]}); {cmp_note}"
+            note = (f"Rebuilt from the paper's description; run {r['id']} ({r['created_at'][:10]} UTC); {cmp_note}"
                     + (f"; run failed: {r['error']}" if r["status"] == "failed" and r["error"] else "")
                     + ("" if r["executed"] else "; not executed"))
             rows.append([i["label"], r["program"], i["line_number"], i["output_file"], note])
@@ -550,20 +625,21 @@ def tables_programs_markdown(rec: dict) -> str:
     envs = {}
     for i in rec["items"]:
         r = i["run"]
-        if r and r["environment"]:
+        if r and r["environment"] and r["status"] == "succeeded":
             env = r["environment"]
             envs[(env.get("python"), env.get("platform"), json.dumps(env.get("packages") or {}, sort_keys=True))] = env
     L += ["## Computational requirements", "", "### Software Requirements", ""]
     if envs:
         for env in envs.values():
             L.append(f"- Python {_md(env.get('python'))} on {_md(env.get('platform'))}: "
-                     + ", ".join(f"{_md(k)} {_md(v)}" for k, v in (env.get("packages") or {}).items()))
+                     + ", ".join(f"{_md(PIP_NAME.get(k, k))} {_md(v)}" for k, v in (env.get("packages") or {}).items()))
     else:
         L.append("- Not recorded (no run finished).")
     L += ["", "### Controlled Randomness", "",
           "The rebuilt programs fit regressions or compute summary statistics and draw no random numbers, so no seed "
           "is set.", "", "### Memory, Runtime, Storage Requirements", ""]
-    timed = [i["run"] for i in rec["items"] if i["run"] and i["run"]["duration_s"] is not None]
+    timed = [i["run"] for i in rec["items"] if i["run"] and i["run"]["duration_s"] is not None
+             and i["run"]["status"] == "succeeded"]
     if timed:
         lim = timed[0]["limits"]
         lo, hi = min(r["duration_s"] for r in timed), max(r["duration_s"] for r in timed)
@@ -585,8 +661,10 @@ def tables_programs_markdown(rec: dict) -> str:
 
 
 def _yaml(v) -> str:
-    """A YAML scalar: JSON strings and numbers are valid YAML."""
-    return json.dumps(v, ensure_ascii=False)
+    """A YAML scalar: a JSON string is a valid YAML double-quoted scalar once the characters YAML does not accept
+    even escaped-free (DEL, C1 controls, U+FFFE/FFFF) are written as escapes."""
+    return re.sub(r"[\x7f-\x9f\ufffe\uffff\ud800-\udfff]", lambda m: f"\\u{ord(m.group()):04x}",
+                  json.dumps(v, ensure_ascii=False))
 
 
 def codecheck_manifest(rec: dict) -> list[dict]:
@@ -624,7 +702,7 @@ def codecheck_yaml(rec: dict) -> str:
           '      ORCID: ""', '  reference: ""  # DOI or URL of the article',
           "codechecker:", '  - name: ""', '    ORCID: ""',
           f"summary: {_yaml(_codecheck_summary(rec))}",
-          f"check_time: {_yaml(rec['generated_at'][:19] + 'Z')}",
+          f"check_time: {_yaml(_check_time(rec))}",
           'certificate: ""  # assigned in the CODECHECK register (YYYY-NNN)',
           'report: ""  # DOI or URL of the published certificate']
     # Additional nodes carry a prefix naming their origin, as the spec asks.
@@ -634,16 +712,28 @@ def codecheck_yaml(rec: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+def _check_time(rec: dict) -> str:
+    """When the check was completed: the newest finish time of the runs in the manifest (else the export time)."""
+    done = [i["run"]["finished_at"] for i in rec.get("items", []) if i["run"] and i["run"]["status"] == "succeeded"
+            and i["run"].get("finished_at")]
+    return (max(done) if done else rec["generated_at"])[:19] + "Z"
+
+
 def _codecheck_summary(rec: dict) -> str:
     if not rec.get("ready"):
         return rec.get("message", "")
     c = rec["counts"]
-    where = sorted({i["run"]["sandbox"] for i in rec["items"] if i["run"] and i["run"]["executed"]})
+    where = sorted({i["run"]["sandbox"] for i in rec["items"] if i["run"] and i["run"]["executed"]
+                    and i["run"]["status"] == "succeeded"})
+    ok = [i["label"] for i in rec["items"] if i["authors_run"] and i["authors_run"]["executed"]
+          and i["authors_run"]["status"] == "succeeded"]
     return (f"{c['executed']} of {c['display_items']} display items {'was' if c['executed'] == 1 else 'were'} rebuilt "
             "from the paper's description and run" + (f" in the sandbox ({', '.join(where)})" if where else "")
             + f"; {c['matched']} matched the printed values within the printed precision. The "
-            "authors' own reproduction package was " + ("also run for some items." if any(
-                i["authors_run"] and i["authors_run"]["executed"] for i in rec["items"]) else "not run."))
+            "authors' own reproduction package " + (
+                "also ran to the end for " + ", ".join(ok) + " (its output was not compared automatically)." if ok
+                else "was run but stopped with an error." if any(i["authors_run"] for i in rec["items"])
+                else "was not run."))
 
 
 def codecheck_markdown(rec: dict) -> str:
@@ -655,7 +745,7 @@ def codecheck_markdown(rec: dict) -> str:
     if not rec.get("ready"):
         return "\n".join(L + [rec["message"], ""])
     L += ["## Summary", "", _md(_codecheck_summary(rec)), "", "## Manifest", "",
-          "The outputs that were reproduced, in this bundle:", ""]
+          "The output files of the runs that finished, in this bundle, with each one's result:", ""]
     man = codecheck_manifest(rec)
     L += _table(["File", "Comment"], [[m["file"], m["comment"]] for m in man]) if man else ["None yet.", ""]
     L += _checked_block(rec["checked"], rec["not_checked"])
@@ -674,19 +764,27 @@ def codecheck_markdown(rec: dict) -> str:
 
 # ---- downloads -----------------------------------------------------------------------------------------------
 
+def _sample_col(rec: dict, table: tuple[list[str], list[list]]) -> tuple[list[str], list[list]]:
+    """A sample project's CSV rows say so too, so that a file shared on its own stays labelled."""
+    cols, rows = table
+    if not rec.get("is_sample"):
+        return cols, rows
+    return cols + ["sample_project"], [r + ["simulated data and a fictional paper: not research findings"] for r in rows]
+
+
 def render(rec: dict, name: str) -> str:
     if name == "ssrp.md":
         return ssrp_markdown(rec)
     if name == "ssrp.json":
         return json.dumps(rec, indent=1, default=str)
     if name == "robustness_log.csv":
-        return _csv(*robustness_log_rows(rec))
+        return _csv(*_sample_col(rec, robustness_log_rows(rec)))
     if name == "robustness_results.csv":
-        return _csv(*robustness_result_rows(rec))
+        return _csv(*_sample_col(rec, robustness_result_rows(rec)))
     if name == "tables_and_programs.md":
         return tables_programs_markdown(rec)
     if name == "tables_and_programs.csv":
-        return _csv(*tables_programs_rows(rec)) if rec.get("ready") else _csv(["Figure/Table #", "Program",
+        return _csv(*_sample_col(rec, tables_programs_rows(rec))) if rec.get("ready") else _csv(["Figure/Table #", "Program",
                                                                                "Line Number", "Output file", "Note"], [])
     if name == "codecheck.md":
         return codecheck_markdown(rec)
@@ -702,7 +800,7 @@ Filled by {app} from the project's run records on {when} UTC.
   ssrp/          ACRe Guide / Social Science Reproduction Platform fields: scoping, assessment per display item,
                  robustness log (robustness_log.csv) and the result of each variant (robustness_results.csv).
   data-editors/  "List of tables and programs" in the Social Science Data Editors' template README layout.
-  codecheck/     check_record.md and codecheck.yml: a draft in the CODECHECK format, NOT a CODECHECK certificate.
+  codecheck.yml  and codecheck/check_record.md: a draft in the CODECHECK format, NOT a CODECHECK certificate.
   runs/          the programs and outputs these files name. The input data are not included (see their checksums).
 
 Every file says what was checked and what was not. Fields only a person can supply (authors, DOI, ACRe level,
@@ -716,7 +814,7 @@ def bundle(db: Session, project: Project) -> bytes:
     rec = build(db, project)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("README.txt", README.format(title=rec["title"], app=rec["app"],
+        z.writestr("README.txt", README.format(title=" ".join(rec["title"].split()), app=rec["app"],
                                                when=rec["generated_at"][:16].replace("T", " "),
                                                sample=("\n" + SAMPLE_NOTE + "\n") if rec.get("is_sample") else ""))
         for name, (path, _mime) in FILES.items():
@@ -728,6 +826,7 @@ def bundle(db: Session, project: Project) -> bytes:
                     run_ids.add(r["id"])
             if i.get("robustness"):
                 run_ids.add(i["robustness"]["base_run_id"])
+                run_ids |= {r["run_id"] for r in i["robustness"]["results"] if r["run_id"]}
         for rid in sorted(run_ids):
             run = db.get(Run, rid)
             if run is None:
@@ -741,7 +840,6 @@ def _write_run_files(z: zipfile.ZipFile, db: Session, run: Run, project: Project
     """A run's program and outputs (never its inputs)."""
     from ...models import StoredFile
     from ...storage import file_path
-    from ..execution.runner import run_output_dir
 
     prefix = f"runs/{run.id}/"
     if run.code_origin == "uploaded":
@@ -754,8 +852,5 @@ def _write_run_files(z: zipfile.ZipFile, db: Session, run: Run, project: Project
             z.writestr(prefix + "logs.txt", run.logs)
     elif run.code:
         z.writestr(prefix + "reproduction.py", run.code)
-    out_dir = run_output_dir(run.project_id, run.id)
-    if out_dir.exists():
-        for p in sorted(out_dir.rglob("*")):
-            if p.is_file() and not p.is_symlink():
-                z.write(p, prefix + "outputs/" + str(p.relative_to(out_dir)))
+    for path, p in _outputs(run)[0]:
+        z.write(p, path)

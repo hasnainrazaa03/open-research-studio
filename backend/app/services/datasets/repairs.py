@@ -41,6 +41,11 @@ def _finding_rows(profile: dict, column: str | None, needle: str) -> int | None:
     return None
 
 
+def _visible(form: str) -> str:
+    """A spelling with its spaces shown (␣) when spacing is what differs: 'Big␣␣City', '␣Rural'."""
+    return form.replace(" ", "␣") if form != " ".join(form.split()) else form
+
+
 def _sig(params: dict) -> str:
     return hashlib.sha256(json.dumps(params, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
@@ -75,7 +80,7 @@ def proposals(profile: dict) -> list[dict]:
                         "rows": int(c["n_blank_strings"])})
         variants = (c.get("categories") or {}).get("inconsistent_variants") or []
         if variants:
-            ex = "; ".join(" / ".join(f"'{f}'" for f in v["forms"][:3]) for v in variants[:3])
+            ex = "; ".join(" / ".join(f"'{_visible(f)}'" for f in v["forms"][:3]) for v in variants[:3])
             out.append({"id": f"spellings:{name}", "kind": "spellings", "column": name,
                         "params": {"groups": [sorted(v["forms"]) for v in variants]},
                         "label": f"Merge spellings in {name} that differ only in case or spacing ({ex})",

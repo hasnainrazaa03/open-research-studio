@@ -104,8 +104,9 @@ function SampleFlowPanel({ flow }: { flow: SampleFlow }) {
                   {a.quote && <Quote text={a.quote} />}</li>))}
             </ul>}
             {!!e.missing_restrictions?.length && <div className="small" style={{ marginTop: 6 }}>The paper also states {e.missing_restrictions.length === 1 ? "a restriction" : "restrictions"} that no step of the plan matched, perhaps missing from the plan:
-              <ul className="clean small">{e.missing_restrictions.map((m, i) => <li key={i}>{m.n.toLocaleString()}: <Quote text={m.quote} page={m.page} /></li>)}</ul></div>}
-            <div className="small muted" style={{ marginTop: 6 }}>Change the decision in the plan (or try the alternatives with “Try the other decisions”) and compare the counts again.</div>
+              <ul className="clean small">{e.missing_restrictions.map((m, i) => <li key={i}><Quote text={m.quote} page={m.page} /> <span className="muted">(the paper's count: {m.n.toLocaleString()})</span></li>)}</ul></div>}
+            <div className="small muted" style={{ marginTop: 6 }}>Change the step in the plan (add the restriction, or edit the filter) and compare the counts again.
+              {e.acting.some((a) => a.options?.length) ? " “Try the other decisions” also runs the alternatives of the choices listed above." : ""}</div>
           </>}
         </Callout>
       ) : flow.n_stated > 0 ? (
@@ -119,31 +120,46 @@ function SampleFlowPanel({ flow }: { flow: SampleFlow }) {
   );
 }
 
-const stars = (n: number | null) => (n == null ? "?" : n ? "*".repeat(n) : "none");
+const stars = (n: number | null) => (n == null ? "?" : n === 0.5 ? "†" : n ? "*".repeat(n) : "none");
 
-function legendText(l?: { levels: { stars: number; p: number }[]; source: string | null; assumed: boolean }) {
-  if (!l) return "";
-  const levels = l.levels.filter((x) => x.stars >= 1).map((x) => `${"*".repeat(x.stars)} p<${x.p}`).join(", ");
-  return l.assumed ? `Significance bands use the conventional ${levels}: the paper prints stars, but no legend was found in it.`
-    : `Significance bands use the table's legend (${levels}).`;
+type Legend = NonNullable<Run["comparison"]["legend"]>;
+function LegendText({ l }: { l?: Legend }) {
+  if (!l) return null;
+  if (l.table_has_stars === false) return <> The table prints no significance stars, so only the sign and the size are compared.</>;
+  const levels = l.levels.filter((x) => x.stars > 0).map((x) => `${stars(x.stars)} p<${x.p}`).join(", ");
+  if (l.assumed) return <> Significance bands use the conventional {levels}: no legend was found in the paper.</>;
+  return <> Significance bands use the legend from {l.where_text ?? "the paper"} ({levels}).
+    {l.source && <details className="flow-quote"><summary>Show the legend as printed</summary><q>{l.source}</q></details>}</>;
 }
 
 function robustText(r: NonNullable<Run["comparison"]["robustness"]>) {
   const rows = Object.values(r.rows);
   if (!rows.length) return "";
-  const held = rows.filter((x) => x.same_conclusion === x.n).length;
-  return `Across ${r.n_runs} runs with different choices for the open decisions, the conclusion holds in every run for ${held} of ${rows.length} coefficient${rows.length === 1 ? "" : "s"}.`;
+  const held = rows.filter((x) => x.same_conclusion === x.n);
+  const fewer = rows.some((x) => x.n < r.n_runs);
+  const not = rows.filter((x) => x.same_conclusion < x.n).map((x) => `${x.label} (${x.same_conclusion} of ${x.n})`);
+  return `Across ${r.n_runs} runs of this result with different choices for the open decisions (the base plan and its variants), `
+    + `the conclusion holds in every run for ${held.length} of ${rows.length} coefficient${rows.length === 1 ? "" : "s"}`
+    + (not.length ? `; not for ${not.join(", ")}` : "") + "."
+    + (fewer ? " Some coefficients could not be judged in every run." : "")
+    + (r.n_running ? ` ${r.n_running} more still running.` : "")
+    + (r.n_failed ? ` ${r.n_failed} failed and ${r.n_failed === 1 ? "is" : "are"} not counted.` : "");
 }
 
 /** The second verdict for one coefficient: sign, significance band, relative size, and how often it holds across
- *  the variants of the open decisions. */
+ *  the runs of the open decisions' variants. */
 function ConclusionCell({ ck, rob }: { ck: NonNullable<import("../types").ComparisonRow["checks"]>; rob?: { n: number; same_sign: number; same_band: number; same_conclusion: number; min: number | null; max: number | null } }) {
+  const range = rob && rob.min != null && rob.max != null ? (fmtNum(rob.min, 3) === fmtNum(rob.max, 3) ? `estimate ${fmtNum(rob.min, 3)} in every run` : `estimates ${fmtNum(rob.min, 3)} to ${fmtNum(rob.max, 3)}`) : "";
   return (
-    <div className="stack tight" style={{ gap: 2 }}>
-      <span className={`badge ${ck.conclusion === "same" ? "ok" : ck.conclusion === "different" ? "bad" : ""}`}>{ck.conclusion === "same" ? "Same" : ck.conclusion === "different" ? "Different" : "Unclear"}</span>
-      <span className="tiny">sign {ck.sign === "same" ? "same" : ck.sign === "opposite" ? <strong style={{ color: "var(--bad)" }}>reversed</strong> : "n/a"} · stars {stars(ck.computed_stars)} vs {stars(ck.reported_stars)}{ck.p != null ? ` (p = ${ck.p < 0.001 ? ck.p.toExponential(1) : ck.p.toFixed(3)})` : ""}</span>
+    <div className="stack tight concl-cell" style={{ gap: 2 }}>
+      <span className={`badge ${ck.conclusion === "same" ? "ok" : ck.conclusion === "different" ? "bad" : ""}`} style={{ alignSelf: "flex-start" }}>{ck.conclusion === "same" ? "Same" : ck.conclusion === "different" ? "Different" : "Unclear"}</span>
+      <span className="tiny">sign {ck.sign === "same" ? "same" : ck.sign === "opposite" ? <strong style={{ color: ck.conclusion === "different" ? "var(--bad)" : undefined }}>reversed</strong> : "n/a"}
+        {ck.band !== "n/a" || ck.reported_stars != null ? <> · stars: paper {stars(ck.reported_stars)}, run {stars(ck.computed_stars)}</> : null}
+        {ck.p != null ? ` (p = ${ck.p < 0.001 ? ck.p.toExponential(1) : ck.p.toFixed(3)})` : ""}</span>
       {ck.ratio != null && <span className="tiny subtle">{(ck.ratio).toFixed(2)}× the paper's estimate</span>}
-      {rob && rob.n > 1 && <span className="tiny subtle">holds in {rob.same_conclusion} of {rob.n} variants{rob.min != null && rob.max != null ? `; estimates ${fmtNum(rob.min, 3)} to ${fmtNum(rob.max, 3)}` : ""}</span>}
+      {(ck.unclear ?? []).length > 0 && <span className="tiny subtle">Not judged: {ck.unclear!.join("; ")}</span>}
+      {(ck.notes ?? []).filter((n) => !n.includes("× the paper's")).map((n, i) => <span key={i} className="tiny subtle">{n.charAt(0).toUpperCase() + n.slice(1)}</span>)}
+      {rob && rob.n > 1 && <span className="tiny subtle">holds in {rob.same_conclusion} of {rob.n} runs{range ? `; ${range}` : ""}</span>}
     </div>
   );
 }
@@ -166,7 +182,7 @@ function ComparisonPanel({ run }: { run: Run }) {
         <div className={`callout ${c.conclusion.verdict === "same" ? "ok" : c.conclusion.verdict === "different" ? "bad" : "neutral"}`} role="note">
           <Icon name={c.conclusion.verdict === "same" ? "check" : "alert"} className="ic" />
           <div className="grow"><strong>Second verdict: {c.conclusion.verdict === "same" ? "same conclusion" : c.conclusion.verdict === "different" ? "a different conclusion" : "conclusion unclear"}</strong>
-            <div className="small">{c.conclusion.text} {legendText(c.legend)}</div>
+            <div className="small">{c.conclusion.text}<LegendText l={c.legend} /></div>
             {c.robustness && <div className="small muted" style={{ marginTop: 4 }}>{robustText(c.robustness)}</div>}</div>
         </div>
       )}
@@ -394,6 +410,11 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
       {used && current && used.file_id !== current.file_id && (
         <Callout tone="warn" title="This run used an earlier data file">
           It ran on {used.name} (version {used.version}); the project now uses {current.name} (version {current.version}). Its results describe the earlier file.
+        </Callout>
+      )}
+      {run.paper_compared && !run.paper_compared.current && (
+        <Callout tone="warn" title="This run was compared with an earlier paper file">
+          Its values were checked against {run.paper_compared.name ?? "an earlier PDF"}; the project's paper is now {run.paper_compared.current_name ?? "another file"}. The comparison, verdicts and sample counts below are those of the earlier file.
         </Callout>
       )}
       {active && (

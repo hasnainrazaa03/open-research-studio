@@ -30,9 +30,14 @@ BACKWARD = re.compile(r"\b(remain(s|ing|ed)?|were left|was left|are left)\b", re
 FINAL_VERB = re.compile(r"\b(includes|included|comprises|comprised|covers|covered|contains|contained|consists of|"
                         r"consisted of|of|is|was|has|had|totals?)\b|=", re.I)
 INITIAL = re.compile(r"\b(contains|extract|full (data|sample)|original (data|sample)|initial (data|sample)|"
-                     r"raw data|public[- ]use|downloaded|survey (includes|covers)|dataset (has|includes|contains))\b",
+                     r"raw data|public[- ]use|downloaded|survey (includes|covers)|dataset (has|includes|contains)|"
+                     r"collected|a total of|in total|available|sampled|surveyed|interviewed|recruited|enrolled)\b",
                      re.I)
 BARE_BEFORE = re.compile(r"(?<![\d.,])" + NUM + r"\s+(?:\w+\s+){0,1}?(remain|remained|remaining|were left)\b", re.I)
+# "…, 1,425 form the final sample", "1,500 enter the analysis"
+BARE_FINAL = re.compile(r"(?<![\d.,])" + NUM + r"\s+(?:\w+\s+){0,1}?(form|forms|formed|constitute|constitutes|"
+                        r"constituted|make up|makes up|made up|comprise|comprises|enter|enters|entered|"
+                        r"are retained|were retained|are kept|were kept)\b", re.I)
 BARE_AFTER = re.compile(r"\b(leaves|leaving|left with|resulting in|reduced to)\s+(?:\w+\s+){0,2}?" + NUM + r"(?![\d.,]*\s*%)", re.I)
 REMOVAL = re.compile(r"\b(exclud\w*|drop\w*|remov\w*|delet\w*|omit\w*|discard\w*)\b", re.I)
 MISSING = re.compile(r"\bmissing|incomplete|complete case|listwise", re.I)
@@ -58,6 +63,8 @@ def _candidates(text: str) -> list[dict]:
         out.append({"n": _n(m.group(1)), "start": m.start(1), "end": m.end(1), "unit": "implied"})
     for m in BARE_AFTER.finditer(text):
         out.append({"n": _n(m.group(2)), "start": m.start(2), "end": m.end(2), "unit": "implied"})
+    for m in BARE_FINAL.finditer(text):
+        out.append({"n": _n(m.group(1)), "start": m.start(1), "end": m.end(1), "unit": "implied"})
     seen_at: set[int] = set()
     out = [c for c in sorted(out, key=lambda c: c["start"]) if not (c["start"] in seen_at or seen_at.add(c["start"]))]
     depth, inside = 0, []
@@ -101,7 +108,11 @@ def stated_sizes(document: dict | None) -> list[dict]:
         if pick is None and REMOVAL.search(text):
             stage, pick = "removed", cands[0]
         if pick is None:
-            stage, pick = ("initial" if INITIAL.search(text) else "mention"), cands[0]
+            mi = INITIAL.search(text)
+            # The count nearest the words that say what it is ("collected a total of 2,400 respondents"), not the
+            # first number in the sentence ("From 1,204 villages, …").
+            stage, pick = ("initial", _nearest(cands, mi.end(), True) or _nearest(cands, mi.start(), False)
+                           or cands[0]) if mi else ("mention", cands[0])
         if pick["n"] < 10 or (pick["n"], stage) in seen:
             continue
         seen.add((pick["n"], stage))
@@ -117,7 +128,11 @@ def _value_words(v) -> list[str]:
 
 
 def _filter_words(f: dict) -> set[str]:
-    return set(_value_words(f.get("value"))) | set(re.findall(r"[a-z]{3,}", str(f.get("column", "")).lower()))
+    """The words a sentence about this filter would use: its values, and its column's words with their plurals
+    ("student" also as "students")."""
+    words = set(re.findall(r"[a-z]{3,}", str(f.get("column", "")).lower()))
+    plurals = {w + "s" for w in words} | {w[:-1] + "ies" for w in words if w.endswith("y")}
+    return set(_value_words(f.get("value"))) | words | plurals
 
 
 def _filter_label(f: dict) -> tuple[str, bool]:
@@ -210,6 +225,25 @@ def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict
                                "page": src.get("page"), "table": True}
         except (TypeError, ValueError):
             pass
+    table_n = None
+    if tables:
+        try:
+            table_n = int(float(tables[0]["reported"]))
+        except (TypeError, ValueError):
+            table_n = None
+    if final is not None and final["stated"] is not None and not (final["source"] or {}).get("table"):
+        earlier = [r["stated"] for r in rows if r is not final and r["stated"] is not None and r["kind"] != "load"]
+        quote_nums = {_n(x) for x in re.findall(NUM, (final["source"] or {}).get("quote") or "")}
+        impossible = any(final["stated"] > e for e in earlier)
+        if table_n is not None and table_n != final["stated"] and (table_n in quote_nums or impossible):
+            # The text's count disagrees with the table's Observations row, which the same sentence also states (or
+            # the text's count is larger than a count stated for an earlier step, which cannot be): use the table's.
+            src = tables[0].get("source") or {}
+            final["stated"] = table_n
+            final["source"] = {"quote": f"{src.get('row') or 'Observations'} row of {src.get('label') or 'the table'}",
+                               "page": src.get("page"), "table": True}
+        elif impossible:
+            final["stated"], final["source"] = None, None  # it cannot be the analytic sample: not compared
     for r in rows:
         if r["stated"] is not None and r["rows"] is not None:
             r["difference"] = r["rows"] - r["stated"]
@@ -246,12 +280,30 @@ def sample_flow(plan: dict, outputs: dict | None, document: dict | None) -> dict
                               "fewer rows than the paper: a step drops more than the paper's did"),
                 "acting": acting,
                 # Restrictions the paper states that no step of the plan matched: perhaps missing from the plan.
-                "missing_restrictions": [{"n": s["n"], "quote": s["quote"], "page": s["page"]} for s in unplaced
-                                         if s["stage"] in {"after", "removed"}] if diff > 0 else [],
+                "missing_restrictions": list({s["quote"]: {"n": s["n"], "quote": s["quote"], "page": s["page"],
+                                                           "stage": s["stage"]}
+                                              for s in unplaced if s["stage"] in {"after", "removed"}}.values())
+                if diff > 0 else [],
             }
     return {"rows": rows, "first_divergence": first, "explanation": explanation,
             "unplaced": [{"n": s["n"], "stage": s["stage"], "quote": s["quote"], "page": s["page"]} for s in unplaced],
             "n_stated": sum(1 for r in rows if r["stated"] is not None)}
+
+
+def paper_of(db, run) -> dict | None:
+    """The paper file a reproduction run was compared with, and whether the project still uses it."""
+    from ..common import latest_artifact
+
+    if run.kind != "reproduction":
+        return None
+    mat = ((run.plan_snapshot or {}).get("materials") or {}).get("paper") or {}
+    fid = mat.get("file_id") or next((i.get("file_id") for i in run.inputs or [] if i.get("role") == "paper"), None)
+    if not fid:
+        return None
+    doc = latest_artifact(db, run.project_id, "paper_document")
+    cur = (doc.data if doc else {}) or {}
+    return {"file_id": fid, "name": mat.get("name"), "current": cur.get("file_id") == fid,
+            "current_name": cur.get("file_name")}
 
 
 def ledger_for(db, run) -> dict | None:

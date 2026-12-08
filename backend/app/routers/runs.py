@@ -187,8 +187,10 @@ def compare(a: str, b: str, db: Session = Depends(get_db)) -> dict:
 def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     r = _run(db, run_id)
     p = db.get(Project, r.project_id)
+    from ..services.papers.sample_flow import paper_of
+
     out = {**r.to_dict(full=True), "project": p.to_dict() if p else None,
-           "current_data": file_ref(latest_file(db, r.project_id, "data"))}
+           "current_data": file_ref(latest_file(db, r.project_id, "data")), "paper_compared": paper_of(db, r)}
     if r.kind == "reproduction" and r.status not in {"queued", "running"} and "sample_flow" not in (r.comparison or {}):
         # Runs made before the sample-flow ledger existed: computed from what they recorded (not stored), and only
         # against the paper they were made with.

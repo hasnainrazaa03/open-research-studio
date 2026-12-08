@@ -15,7 +15,7 @@ interface Item {
   checked: string[]; not_checked: string[];
 }
 interface ReproRecord {
-  title: string; is_sample: boolean; generated_at: string; app: string; ready: boolean; message?: string;
+  title: string; is_sample: boolean; generated_at: string; app: string; ready: boolean; message?: string; processing?: boolean;
   items?: Item[]; checked?: string[]; not_checked?: string[];
   counts?: { display_items: number; rebuilt: number; executed: number; matched: number; not_attempted: number };
   tables_programs: { columns: string[]; rows: (string | number | null)[][] };
@@ -36,6 +36,7 @@ function Path({ p }: { p: string }) {
 }
 
 function state(i: Item): [string, string] {
+  if (i.run?.status === "failed" && i.verdict === "could_not_check") return ["Run failed", "bad"];
   if (i.verdict) return VERDICT[i.verdict] ?? [i.verdict, ""];
   if (i.in_progress) return ["In progress", ""];
   if (i.authors_run) return ["Authors' code run, not compared", ""];
@@ -69,7 +70,8 @@ function Checked({ checked, notChecked }: { checked: string[]; notChecked: strin
 
 export default function Reproducibility() {
   const { id = "" } = useParams();
-  const res = useResource<ReproRecord>(`/api/papers/${id}/reproducibility`);
+  // While the paper is still being processed, check again until it is done.
+  const res = useResource<ReproRecord>(`/api/papers/${id}/reproducibility`, (d) => !d.ready && !!d.processing, 3000);
   const r = res.data;
   useDocumentTitle(r ? `Reproducibility exports · ${r.title}` : "Reproducibility exports", useAppName());
   useCrumbs([{ label: "Paper studies", to: "/papers" }, ...(r ? [{ label: r.title, to: `/papers/${id}` }] : []),
@@ -101,7 +103,8 @@ export default function Reproducibility() {
         </header>
 
         {!r.ready ? (
-          <div className="callout warn rep-callout" style={{ marginTop: 18 }}><Icon name="info" className="ic" /><div className="small">{r.message}</div></div>
+          <div className="callout warn rep-callout" style={{ marginTop: 18 }} role="status"><Icon name="info" className="ic" /><div className="small">{r.message}{" "}
+            {!r.processing && <Link to={`/papers/${id}?tab=materials`}>Open Materials</Link>}{r.processing && <span className="muted">This page updates when it is done.</span>}</div></div>
         ) : (<>
           <section className="rep-section" aria-labelledby="repro-scope">
             <h2 id="repro-scope">What these exports rest on</h2>

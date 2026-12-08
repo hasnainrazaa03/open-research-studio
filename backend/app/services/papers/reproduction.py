@@ -622,10 +622,22 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
         if col and col not in cols:
             errors.append(f"{what} '{col}' is not a column in the data.")
 
+    def number(x) -> bool:
+        try:
+            float(x)
+            return not isinstance(x, bool)
+        except (TypeError, ValueError):
+            return False
+
     for f in plan.get("sample", {}).get("filters", []):
         need(f.get("column"), "Filter column")
-        if f.get("op") == "between" and (not isinstance(f.get("value"), list) or len(f["value"]) != 2):
-            errors.append("A 'between' filter needs a lower and an upper bound.")
+        op, v = f.get("op"), f.get("value")
+        if op not in {"between", ">=", "<=", ">", "<", "==", "!="}:
+            errors.append(f"Unsupported filter operator '{op}' on '{f.get('column')}'.")
+        elif op == "between" and (not isinstance(v, list) or len(v) != 2 or not all(number(x) for x in v)):
+            errors.append(f"The 'between' filter on '{f.get('column')}' needs a lower and an upper number.")
+        elif op in {">=", "<=", ">", "<"} and not number(v):
+            errors.append(f"The filter on '{f.get('column')}' ({op}) needs a number.")
     for t in plan.get("sample", {}).get("transforms", []):
         need(t.get("column"), "Transformed column")
     w = weight_column(plan.get("sample", {}))
@@ -702,6 +714,14 @@ def _ev(x: dict) -> str:
     return f"[{ev}{', ' + where if where else ''}]"
 
 
+def _is_number(x) -> bool:
+    try:
+        float(x)
+        return not isinstance(x, bool)
+    except (TypeError, ValueError):
+        return False
+
+
 def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
     data = plan["materials"]["data"]
     a = plan["analysis"]
@@ -750,13 +770,20 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
     L += ["# %% [markdown]", "# ## 2. Construct the analytic sample", "# %%"]
     for f in sample.get("filters", []):
         col = ident[f["column"]]
-        L.append(f"# {comment(f['description'])} {_ev(f)}")
+        from .sample_flow import _filter_label
+
+        desc = _filter_label(f)[0]  # the description, unless an edit left it naming other values
+        L.append(f"# {comment(desc)} {_ev(f)}")
         if f["op"] == "between":
             lo, hi = f["value"]
-            L.append(f"df = df[to_number(df[{lit(col)}]).between({lit(lo)}, {lit(hi)})]")
+            L.append(f"df = df[to_number(df[{lit(col)}]).between({lit(float(lo))}, {lit(float(hi))})]")
+        elif f["op"] in {"==", "!="} and not _is_number(f.get("value")):
+            # A text value ("Northeast"): compared as text, ignoring case and stray spaces.
+            L.append(f"df = df[df[{lit(col)}].astype(str).str.strip().str.lower() {f['op']} "
+                     f"{lit(str(f.get('value')).strip().lower())}]")
         elif f["op"] in {">=", "<=", ">", "<", "==", "!="}:
             L.append(f"df = df[to_number(df[{lit(col)}]) {f['op']} {lit(float(f['value']))}]")
-        L.append(f"log_step({lit(f['description'])}, df)")
+        L.append(f"log_step({lit(desc)}, df)")
     model_vars = sorted({ident[c] for c in used_cols})
     if sample.get("dropna", {}).get("enabled", True):
         L.append(f"# {comment(sample['dropna']['description'])} {_ev(sample['dropna'])}")
@@ -949,9 +976,10 @@ def provenance_sentence(cmp: dict) -> str:
 def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = None) -> dict:
     """Each reported value against the run's (numeric verdict), and for coefficients whether the conclusion is the
     same (sign, significance band from the table's ``legend``, relative size; see verdicts.py)."""
-    from .verdicts import CONVENTIONAL, conclusion_summary, value_checks
+    from .verdicts import CONVENTIONAL, conclusion_summary, table_has_stars, value_checks
 
-    legend = legend or {"levels": CONVENTIONAL, "source": None, "assumed": True}
+    legend = legend or {"levels": CONVENTIONAL, "source": None, "assumed": True, "where": "assumed"}
+    stars = table_has_stars(plan.get("comparisons", []))
     values = (outputs or {}).get("values", {}) or {}
     rows = []
     for c in plan.get("comparisons", []):
@@ -975,7 +1003,7 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
             row["difference"] = diff
             row["status"] = "match" if abs(diff) <= limit + 1e-12 else "mismatch"
         if run_status == "succeeded":
-            checks = value_checks(row, values, legend)
+            checks = value_checks(row, values, legend, stars)
             if checks:
                 row["checks"] = checks
         rows.append(row)
@@ -1024,7 +1052,8 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
            "n_matched": len(matched), "n_verified": n_verified, "n_entered": n_entered, "n_reported": len(rows),
            "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", ""),
            "conclusion": conclusion_summary(rows) if run_status == "succeeded" else None,
-           "legend": {k: legend[k] for k in ("levels", "source", "assumed")}}
+           "legend": {**{k: legend.get(k) for k in ("levels", "source", "assumed", "where", "where_text", "page")},
+                      "table_has_stars": stars}}
     out["provenance"] = provenance_sentence(out)
     return out
 
