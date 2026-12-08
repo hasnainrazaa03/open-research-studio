@@ -244,7 +244,7 @@ export interface PlanRec {
   /** Changes whenever the plan changes; sent back on save/approve to detect edits made in another tab. */
   etag?: string;
   /** Analysis plans: the dataset's repair decisions changed since this plan was drafted, in ways that affect it. */
-  repairs_change?: { from: number; to: number; differs_in: string[] } | null;
+  repairs_change?: { from: number; to: number; differs_in: string[]; own_edits: string[] } | null;
   /** Analysis plans: the columns of the data version this plan names. */
   columns?: ColumnProfile[];
 }
@@ -466,7 +466,7 @@ export interface CoveragePart {
   check?: boolean;
 }
 
-export interface PlanFilter { column: string; op: string; value: unknown; source?: string }
+export interface PlanFilter { column: string; op: string; value: unknown; source?: string; describe?: string }
 
 export interface Assessment {
   id: string;
@@ -491,7 +491,9 @@ export interface Assessment {
   /** Why the language model was not used (configured, but failed or over a limit). */
   fallback_reason?: string | null;
   /** Every part of the question with the column and role it became (absent on assessments made before 5.1). */
-  coverage?: { parts: CoveragePart[]; also_used: { column: string; role: string }[]; missing_groups: string[]; missing_restrictions?: string[]; filters?: PlanFilter[] };
+  coverage?: { parts: CoveragePart[]; also_used: { column: string; role: string }[]; missing_groups: string[]; missing_restrictions?: string[];
+    /** Subsets read from the wording: suggested, never applied by themselves (added in the plan with one click). */
+    suggested_filters?: PlanFilter[]; filters?: PlanFilter[] };
   plan_id?: string;
   provider?: { name?: string; model?: string };
   created_at?: string;
@@ -514,6 +516,7 @@ export interface RepairItem {
   decided_at: string | null;
   changed_since_decision: boolean;
   applied: boolean;
+  sig: string;
 }
 export interface RepairState { version: number; items: RepairItem[] }
 

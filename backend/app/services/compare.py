@@ -15,7 +15,7 @@ from .datasets.methods import METHODS
 _TOP_IGNORE = {"target", "data", "materials", "provider", "scope_statement", "assumptions", "limitations",
                "comparisons_note", "blockers", "_plan", "notes", "result_type", "reframed_question", "scope",
                "improvements", "decisions", "variant", "variant_of", "question", "authors_code", "comparisons",
-               "column_types", "previous_column_types"}
+               "column_types", "previous_column_types", "suggested_filters"}
 # Fields at any depth that are provenance or presentation.
 _NESTED_IGNORE = {"sources", "rationale", "evidence", "description", "evidence_original", "user_changed",
                   "from_guide", "outcome_evidence", "controls_source", "key_terms", "verified", "source", "stars",

@@ -333,8 +333,12 @@ def dataset_report(db: Session, project: Project) -> dict:
         res.append({"type": "facts", "items": facts})
         pinned = (snap.get("preprocessing") or {}).get("repairs")
         if pinned is not None:
-            used_repairs = [i["label"] + (" (approved)" if i["status"] == "approved" else " (proposed)")
-                            for i in pinned.get("items", []) if i.get("applied")]
+            from .datasets.repairs import applied_items
+
+            # What the run's plan actually applied (after any edit to it), not what the dataset proposed.
+            word = {"approved": " (approved)", "proposed": " (proposed)", "declined": " (declined for the dataset, "
+                    "applied in this plan)", "plan": ""}
+            used_repairs = [i["label"] + word.get(i["status"], "") for i in applied_items(snap.get("preprocessing") or {})]
             facts.append({"label": "Data repairs", "value": f"repair set {pinned.get('version')}: "
                           + ("; ".join(used_repairs) if used_repairs else "none applied")})
         if snap.get("causal_language") and not reframed:

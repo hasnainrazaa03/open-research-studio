@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../api";
-import { EvidenceBadge } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
 import { Callout, ErrorBox, Spinner } from "../../components/ui";
@@ -48,6 +48,23 @@ function MultiColumns({ label, value, onChange, columns, kinds, exclude = [] }: 
 const NUMERIC = ["numeric", "binary", "year"];
 const GROUPS = ["categorical", "binary"];
 
+const parseList = (t: string) => t.split(",").map((x) => x.trim()).filter((x) => x !== "");
+
+/** A filter's value. "is one of" / "is between" take a comma-separated list: the text is kept as typed (a comma or
+ *  space must not vanish mid-word) and the parsed list is saved. */
+function FilterValue({ value, list, label, onChange }: { value: unknown; list: boolean; label: string; onChange: (v: unknown) => void }) {
+  const shown = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+  const [text, setText] = useState(shown);
+  useEffect(() => {
+    // Follow changes made elsewhere (another filter operator, a reload), but not the echo of our own typing.
+    const mine = list ? JSON.stringify(parseList(text)) === JSON.stringify(value) : text === String(value ?? "");
+    if (!mine) setText(shown);
+  }, [value, list]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <input className="input" aria-label={label} style={{ width: list ? 220 : 140 }} value={text}
+    placeholder={list ? "e.g. South, West" : undefined}
+    onChange={(e) => { setText(e.target.value); onChange(list ? parseList(e.target.value) : e.target.value); }} />;
+}
+
 const FILTER_OPS: [string, string][] = [["==", "is"], ["!=", "is not"], [">=", "≥"], ["<=", "≤"], [">", ">"], ["<", "<"], ["in", "is one of"], ["between", "is between"]];
 
 export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }: { initial: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void; onRun?: (r: RunLite) => void }) {
@@ -63,8 +80,21 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
   const pre = data.preprocessing ?? {};
   const repairAct = useAsyncAction();
   const repairsChange = plan.repairs_change;
-  // Each repair as this plan pinned it: approved for the dataset ("your decision") or only proposed.
-  const repairEv = (id: string) => ((pre.repairs?.items ?? []).find((i: { id: string; status: string }) => i.id === id)?.status === "approved" ? "user" : "inferred");
+  // Each repair as this plan recorded it: approved for the dataset, or only proposed (said in words, not a badge).
+  const record: { id: string; label: string; status: string; applied: boolean; kind?: string }[] = pre.repairs?.items ?? [];
+  const repairWord = (id: string) => {
+    const st = record.find((i) => i.id === id)?.status;
+    return st === "approved" ? <span className="small" style={{ color: "var(--ok)" }}> — approved for this dataset</span>
+      : st === "proposed" ? <span className="small subtle"> — proposed; approve or decline it in the Profile</span>
+      : st === "declined" ? <span className="small subtle"> — declined for the dataset, kept in this plan</span> : null;
+  };
+  const appliedIds = new Set<string>([...(pre.drop_duplicates ? ["duplicates"] : []), ...Object.keys(pre.sentinels ?? {}).map((c) => `missing_codes:${c}`),
+    ...(pre.placeholders ?? []).map((c: string) => `placeholders:${c}`), ...(pre.normalize_categories ?? []).map((c: string) => `spellings:${c}`),
+    ...Object.keys(pre.out_of_range ?? {}).map((c) => `out_of_range:${c}`)]);
+  const notApplied = record.filter((i) => !appliedIds.has(i.id));
+  // Subsets read from the question wording: suggested only, until added (and not shown again once added).
+  const pendingSuggestions = (data.suggested_filters ?? []).map((sf: any, k: number) => ({ ...sf, k })).filter((sf: any) => !sf.added);
+  const editFilter = (i: number, fn: (f: any) => void) => change((d) => { const fl = d.preprocessing.filters[i]; fn(fl); delete fl.source; });
   const method = state.methods.find((m) => m.key === data.method);
   const setVar = (k: string, val: unknown) => change((d) => { d.variables = { ...d.variables, [k]: val }; });
   const setOpt = (k: string, val: unknown) => change((d) => { d.options = { ...d.options, [k]: val }; });
@@ -157,13 +187,13 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
       <div className="plan-section stack">
         <h3>Data preparation</h3>
         <p className="small muted">Applied to a copy in memory during the run; the uploaded file is never changed.{" "}
-          {pre.repairs ? <>Uses <a href={`/datasets/${plan.project_id}?step=profile#data-repairs`}>repair set {pre.repairs.version}</a> of this dataset's data repairs (decided once in the Profile). Unticking one here changes only this plan.</> : "These defaults were inferred from the profile."}</p>
+          {pre.repairs ? <>Uses <Link to={`/datasets/${plan.project_id}?step=profile#data-repairs`}>repair set {pre.repairs.version}</Link> of this dataset's data repairs (decided once in the Profile). Unticking one here changes only this plan.</> : "These defaults were inferred from the profile."}</p>
         {repairsChange && (
           <div className="callout warn" role="status">
             <Icon name="alert" className="ic" />
             <div className="grow">
-              <strong>The dataset's data repairs changed since this plan was drafted</strong>
-              <div className="small">Repair set {repairsChange.from} → {repairsChange.to}: this plan differs in {repairsChange.differs_in.join(", ")}. Its runs keep the repairs it names{plan.status === "approved" ? ", so its results stay reproducible" : ""}.</div>
+              <strong>The data repairs for this plan's data and columns have changed</strong>
+              <div className="small">{repairsChange.from !== repairsChange.to ? `Repair set ${repairsChange.from} → ${repairsChange.to}: t` : "T"}his plan differs in {repairsChange.differs_in.join(", ")}.{plan.status === "approved" ? " Its runs keep the repairs it names, so its results stay reproducible." : ""}{repairsChange.own_edits?.length ? ` Using the current repairs also undoes your own change to ${repairsChange.own_edits.join(", ")}.` : ""}</div>
               <div className="row" style={{ marginTop: 8 }}>
                 <button className="btn sm" aria-disabled={repairAct.busy} onClick={() => { if (!repairAct.busy) void repairAct.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-current-repairs`))); }}>
                   {repairAct.busy && <Spinner />}Use the current repairs{plan.status === "approved" ? " (new draft)" : ""}</button>
@@ -173,41 +203,51 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
           </div>
         )}
         <label className="checkbox"><input type="checkbox" checked={!!pre.drop_duplicates} onChange={(e) => change((d) => { d.preprocessing.drop_duplicates = e.target.checked; })} />
-          Remove fully duplicated rows ({state.profile!.overview.n_duplicate_rows} found) <EvidenceBadge ev={repairEv("duplicates")} compact /></label>
+          Remove fully duplicated rows ({state.profile!.overview.n_duplicate_rows} found){repairWord("duplicates")}</label>
         {Object.entries(pre.sentinels ?? {}).map(([col, vals]) => (
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.sentinels[col]; })} />
-            Treat {(vals as number[]).join(", ")} in <code>{col}</code> as missing <EvidenceBadge ev={repairEv(`missing_codes:${col}`)} compact /></label>
+            Treat {(vals as number[]).join(", ")} in <code>{col}</code> as missing{repairWord(`missing_codes:${col}`)}</label>
         ))}
         {(pre.placeholders ?? []).map((col: string) => (
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { d.preprocessing.placeholders = d.preprocessing.placeholders.filter((x: string) => x !== col); })} />
-            Treat placeholder text ('NA', '-', blanks) in <code>{col}</code> as missing <EvidenceBadge ev={repairEv(`placeholders:${col}`)} compact /></label>
+            Treat placeholder text ('NA', '-', blanks) in <code>{col}</code> as missing{repairWord(`placeholders:${col}`)}</label>
         ))}
         {(pre.normalize_categories ?? []).map((col: string) => (
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { d.preprocessing.normalize_categories = d.preprocessing.normalize_categories.filter((x: string) => x !== col); })} />
-            Standardize spelling of categories in <code>{col}</code> <EvidenceBadge ev={repairEv(`spellings:${col}`)} compact /></label>
+            Standardize spelling of categories in <code>{col}</code>{repairWord(`spellings:${col}`)}</label>
         ))}
         {Object.entries(pre.out_of_range ?? {}).map(([col, rng]) => (
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.out_of_range[col]; })} />
-            Treat values of <code>{col}</code> {(rng as { high: number | null }).high == null ? "below 0" : `outside ${(rng as { low: number }).low}–${(rng as { high: number }).high}`} as missing <EvidenceBadge ev="user" compact /></label>
+            Treat values of <code>{col}</code> {(rng as { high: number | null }).high == null ? "below 0" : `outside ${(rng as { low: number }).low}–${(rng as { high: number }).high}`} as missing{repairWord(`out_of_range:${col}`)}</label>
         ))}
+        {notApplied.length > 0 && (
+          <div className="small muted">Not applied in this plan: {notApplied.map((i, n) => <span key={i.id}>{n ? "; " : ""}{i.label} ({i.status === "declined" ? "declined for the dataset" : i.kind === "out_of_range" && i.status === "proposed" ? "waiting for approval in the Profile" : "removed from this plan"})</span>)}. Those values are analysed as they are.</div>
+        )}
         <div className="small">{data.method === "prediction" ? "Rows with a missing target are dropped; missing feature values are imputed within the training data." : "Rows with missing values in the selected columns are dropped (the number is reported)."}</div>
         <div className="stack tight">
           {(pre.filters ?? []).map((f: any, i: number) => (
             <div key={i} className="row wrap" style={{ gap: 8 }}>
               <span className="small">Keep rows where</span>
-              <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => change((d) => { d.preprocessing.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
+              <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => editFilter(i, (fl) => { fl.column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
               <select className="select" aria-label={`Filter ${i + 1} comparison`} style={{ width: 120 }} value={f.op}
-                onChange={(e) => change((d) => { const fl = d.preprocessing.filters[i]; const was = fl.op; fl.op = e.target.value;
+                onChange={(e) => editFilter(i, (fl) => { const was = fl.op; fl.op = e.target.value;
                   const list = (x: string) => x === "in" || x === "between";
                   if (list(fl.op) && !list(was)) fl.value = fl.value === "" || fl.value == null ? [] : [String(fl.value)];
                   if (!list(fl.op) && list(was)) fl.value = Array.isArray(fl.value) ? (fl.value[0] ?? "") : fl.value; })}>
                 {FILTER_OPS.map(([op, label]) => <option key={op} value={op}>{label}</option>)}</select>
-              <input className="input" aria-label={`Filter ${i + 1} value${f.op === "in" ? "s, separated by commas" : f.op === "between" ? "s: from, to" : ""}`} style={{ width: f.op === "in" || f.op === "between" ? 220 : 140 }}
-                value={Array.isArray(f.value) ? f.value.join(", ") : f.value ?? ""}
-                placeholder={f.op === "in" ? "e.g. South, West" : f.op === "between" ? "e.g. 2016, 2020" : undefined}
-                onChange={(e) => change((d) => { d.preprocessing.filters[i].value = f.op === "in" || f.op === "between" ? e.target.value.split(",").map((x) => x.trim()).filter((x) => x !== "") : e.target.value; })} />
-              <button className="icon-btn" aria-label="Remove filter" onClick={() => change((d) => { d.preprocessing.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
+              <FilterValue value={f.value} list={f.op === "in" || f.op === "between"}
+                label={`Filter ${i + 1} value${f.op === "in" ? "s, separated by commas" : f.op === "between" ? "s: from, to" : ""}`}
+                onChange={(v) => editFilter(i, (fl) => { fl.value = v; })} />
+              <button className="icon-btn" aria-label={`Remove filter ${i + 1}`} onClick={() => change((d) => { d.preprocessing.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
               {f.source && <span className="small subtle">from your question (“{f.source}”)</span>}
+            </div>
+          ))}
+          {pendingSuggestions.map((f: any, k: number) => (
+            <div key={`s${k}`} className="row wrap" style={{ gap: 8 }}>
+              <span className="badge info">Suggested from your question</span>
+              <span className="small">Keep only the rows where {f.describe} <span className="subtle">(from “{f.source}”)</span></span>
+              <button className="btn xs" onClick={() => change((d) => { const { describe: _d, k: _k, added: _a, ...flt } = f; d.preprocessing.filters = [...(d.preprocessing.filters ?? []), flt]; d.suggested_filters[f.k].added = true; })}
+                aria-label={`Add the suggested filter: keep only the rows where ${f.describe}`}><Icon name="plus" size={12} />Add</button>
             </div>
           ))}
           <div><button className="btn xs" onClick={() => change((d) => { d.preprocessing.filters = [...(d.preprocessing.filters ?? []), { column: columns[0].name, op: "==", value: "" }]; })}><Icon name="plus" size={12} />Add a row filter</button></div>

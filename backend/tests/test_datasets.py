@@ -263,16 +263,19 @@ def test_a_grouping_with_no_column_is_said_not_dropped(profile):
     assert ("low-income students", "pct_low_income", "used", "explanatory variable") in _parts(a)
 
 
-def test_one_named_value_becomes_a_filter_and_several_a_comparison_of_just_those(profile):
+def test_a_named_subset_is_suggested_never_applied_by_itself(profile):
     out, _ = assess("Is per-pupil spending associated with graduation rates in the South?", profile, DATA)
-    south = out["assessment"]["coverage"]["parts"][-1]
+    a = out["assessment"]
+    south = a["coverage"]["parts"][-1]
     assert (south["text"], south["status"], south["role"]) == ("South", "value", "filter")
-    assert out["plan"]["preprocessing"]["filters"] == [{"column": "region", "op": "==", "value": "South",
-                                                        "source": "in the South"}]
-    assert validate(out["plan"], profile) == ([], [])
+    assert "Not applied yet" in south["note"]
+    assert out["plan"]["preprocessing"]["filters"] == []  # every row until the person adds it
+    assert _suggested(out) == [("region", "==", "South")]
+    assert out["plan"]["suggested_filters"][0]["source"] == "in the South"
+    assert a["answerable"] == "partial" and any("names a subset" in r["text"] for r in a["reasons"])
     out, _ = assess("Compare graduation rates in the South and the West", profile, DATA)
     assert out["assessment"]["variables"] == {"outcome": "grad_rate", "group": "region"}
-    assert _filters(out) == [("region", "in", ["South", "West"])]
+    assert _suggested(out) == [("region", "in", ["South", "West"])]
     assert all(p["role"] == "group" for p in out["assessment"]["coverage"]["parts"] if p["status"] == "value")
 
 
@@ -288,16 +291,30 @@ def _filters(out):
     return [(f["column"], f["op"], f["value"]) for f in out["plan"]["preprocessing"]["filters"]]
 
 
-def test_negation_leaves_rows_out_never_keeps_only_them(profile):
+def _suggested(out):
+    return [(f["column"], f["op"], f["value"]) for f in out["assessment"]["coverage"]["suggested_filters"]]
+
+
+def test_negation_suggests_leaving_rows_out_and_only_when_it_is_attached(profile):
     out, _ = assess("Is student-teacher ratio associated with math proficiency, but not in the Northeast?", profile, DATA)
-    assert _filters(out) == [("region", "!=", "Northeast")]
-    part = out["assessment"]["coverage"]["parts"][-1]
-    assert part["role"] == "filter" and "leaves out the rows where region is Northeast" in part["note"]
-    assert "“not in the Northeast”" in part["note"]
+    assert _suggested(out) == [("region", "!=", "Northeast")]
+    assert "leaves out" not in str(out["assessment"]["coverage"]) and "is not Northeast" in str(out["assessment"]["coverage"])
     out, _ = assess("Is spending higher in non-rural districts?", profile, DATA)
-    assert _filters(out) == [("locale", "!=", "Rural")]
+    assert _suggested(out) == [("locale", "!=", "Rural")]
     out, _ = assess("Is spending associated with grad rate in all regions except the South and the West?", profile, DATA)
-    assert _filters(out) == [("region", "!=", "South"), ("region", "!=", "West")]
+    assert _suggested(out) == [("region", "!=", "South"), ("region", "!=", "West")]
+    out, _ = assess("Is spending associated with grad rate in neither the South nor the West?", profile, DATA)
+    assert _suggested(out) == [("region", "!=", "South"), ("region", "!=", "West")]
+    out, _ = assess("Is spending associated with grad rate where the region isn't South?", profile, DATA)
+    assert _suggested(out) == [("region", "!=", "South")]
+    # A "not" that negates the verb does not touch the subset.
+    out, _ = assess("Do graduation rates not differ by region in rural districts?", profile, DATA)
+    assert _suggested(out) == [("locale", "==", "Rural")]
+
+
+def test_lists_of_values_stay_together(profile):
+    out, _ = assess("Is spending associated with grad rate in the South or the West?", profile, DATA)
+    assert _suggested(out) == [("region", "in", ["South", "West"])]
 
 
 def test_ordinary_words_are_never_taken_for_category_values():
@@ -315,12 +332,38 @@ def test_ordinary_words_are_never_taken_for_category_values():
 def test_plural_values_and_years(profile):
     out, _ = assess("Is spending higher in cities than in towns?", profile, DATA)
     assert out["assessment"]["variables"]["group"] == "locale"
-    assert _filters(out) == [("locale", "in", ["City", "Town"])]
+    assert _suggested(out) == [("locale", "in", ["City", "Town"])]
     out, _ = assess("How does graduation rate differ by region in 2019?", profile, DATA)
-    assert _filters(out) == [("year", "==", 2019)]
+    assert _suggested(out) == [("year", "==", 2019)]
     out, _ = assess("Did graduation rates rise between 2016 and 2020?", profile, DATA)
-    assert out["assessment"]["method"] == "time_trend" and _filters(out) == [("year", "between", [2016, 2020])]
-    assert validate(out["plan"], profile) == ([], [])
+    assert out["assessment"]["method"] == "time_trend" and _suggested(out) == [("year", "between", [2016, 2020])]
+    out, _ = assess("How has math proficiency changed since 2018?", profile, DATA)
+    assert _suggested(out) == [("year", ">=", 2018)]
+    assert "since 2018" in out["assessment"]["coverage"]["suggested_filters"][0]["source"]
+    out, _ = assess("Is spending associated with graduation rates in the 2010s?", profile, DATA)
+    assert _suggested(out) == [("year", "between", [2010, 2019])]
+    # "between" two years asks about a period, not for a trend.
+    out, _ = assess("Is spending associated with graduation rates between 2016 and 2020?", profile, DATA)
+    assert out["assessment"]["method"] != "time_trend"
+
+
+def test_filler_phrases_are_not_subsets(profile):
+    out, _ = assess("For a fair comparison, is spending associated with graduation rates, for example?", profile, DATA)
+    a = out["assessment"]
+    assert a["coverage"]["missing_restrictions"] == [] and not any(p["status"] == "no_column" for p in a["coverage"]["parts"])
+
+
+def test_impossible_filters_are_flagged_before_running(profile):
+    out, _ = assess("How do graduation rates differ by region?", profile, DATA)
+    plan = out["plan"]
+    plan["preprocessing"]["filters"] = [{"column": "year", "op": "==", "value": 1990}]
+    assert any("outside the data" in w for w in validate(plan, profile)[1])
+    plan["preprocessing"]["filters"] = [{"column": "year", "op": "between", "value": [2020, 2015]}]
+    assert any("smaller value first" in e for e in validate(plan, profile)[0])
+    plan["preprocessing"]["filters"] = [{"column": "region", "op": "between", "value": [1, 2]}]
+    assert any("needs a number column" in e for e in validate(plan, profile)[0])
+    plan["preprocessing"]["filters"] = [{"column": "region", "op": "==", "value": "Atlantis"}]
+    assert any("has no value 'Atlantis'" in w for w in validate(plan, profile)[1])
 
 
 def test_per_and_between_are_not_groupings(profile):
@@ -349,6 +392,6 @@ def test_a_subset_no_column_matches_makes_the_answer_partial(profile):
 def test_in_filters_must_be_lists(profile):
     out, _ = assess("Compare graduation rates in the South and the West", profile, DATA)
     plan = out["plan"]
-    plan["preprocessing"]["filters"][0]["value"] = "South, West"
+    plan["preprocessing"]["filters"] = [{"column": "region", "op": "in", "value": "South, West"}]
     errors, _ = validate(plan, profile)
     assert any("needs one or more values" in e for e in errors)

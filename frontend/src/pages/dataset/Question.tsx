@@ -28,7 +28,7 @@ export function filterText(f: { column: string; op: string; value: unknown }) {
 
 const PART_STATUS: Record<CoveragePart["status"], { label: (p: CoveragePart) => string; cls: string; icon: string }> = {
   used: { label: (p) => p.role ?? "used", cls: "ok", icon: "check" },
-  value: { label: (p) => (p.role === "filter" ? "filter" : p.role === "group" ? "group" : "a value"), cls: "info", icon: "info" },
+  value: { label: (p) => (p.role === "filter" ? "suggested filter" : p.role === "group" ? "group" : "a value"), cls: "info", icon: "info" },
   unused: { label: () => "not used", cls: "warn", icon: "alert" },
   no_column: { label: () => "no matching column", cls: "warn", icon: "alert" },
 };
@@ -98,7 +98,9 @@ export function AssessmentCard({ a, onPlan }: { a: Assessment; onPlan?: () => vo
             <div className="stack tight">
               <div className="label">Columns used</div>
               <dl className="kv">{vars.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd className="mono small">{Array.isArray(v) ? v.join(", ") : String(v)}</dd></div>)}
-                {(a.coverage?.filters ?? []).length > 0 && <><dt>rows</dt><dd className="small">only where {(a.coverage!.filters!).map((f) => filterText(f)).join(" and ")} <span className="subtle">(from the question; editable in the plan)</span></dd></>}</dl>
+                <dt>rows</dt><dd className="small">{(a.coverage?.suggested_filters ?? []).length > 0
+                  ? <>every row for now. <span style={{ color: "var(--warn)" }}>Suggested from the question, not applied: {a.coverage!.suggested_filters!.map((f) => f.describe ?? filterText(f)).join("; ")}.</span> <span className="subtle">Add {a.coverage!.suggested_filters!.length === 1 ? "it" : "them"} in the plan.</span></>
+                  : (a.coverage?.filters ?? []).length > 0 ? <>only where {a.coverage!.filters!.map((f) => filterText(f)).join(" and ")}</> : "every row"}</dd></dl>
               <div className="tiny subtle">Matched by {a.mapping_source}. You can change any of these in the plan.</div>
               {a.fallback_reason && <div className="tiny" style={{ color: "var(--warn)" }}>{a.fallback_reason}</div>}
             </div>

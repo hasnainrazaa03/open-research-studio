@@ -157,7 +157,22 @@ def interpret(plan: dict, result: dict | None) -> dict:
     if left_out:
         caveats.insert(0, f"Your question seems to also refer to {', '.join(left_out)} (matched from its wording), which "
                           "this analysis does not use; this result may answer only part of the question.")
-    filters = (plan.get("preprocessing") or {}).get("filters") or []
+    pre = plan.get("preprocessing") or {}
+    record = (pre.get("repairs") or {}).get("items") or []
+    if record:
+        from .repairs import applied_items
+
+        applied = {i["id"] for i in applied_items(pre)}
+        waiting = [i for i in record if i["id"] not in applied and i.get("kind") == "out_of_range"
+                   and i.get("status") == "proposed"]
+        skipped = [i for i in record if i["id"] not in applied and i not in waiting]
+        if waiting:
+            caveats.append("Not applied, waiting for your approval in Data repairs: "
+                           + "; ".join(i["label"] for i in waiting) + ". Those values are analysed as they are.")
+        if skipped:
+            caveats.append("Data repairs not applied in this analysis: " + "; ".join(i["label"] for i in skipped)
+                           + ".")
+    filters = pre.get("filters") or []
     if filters:
         # The subset the result is about, stated with the result (it may come straight from the question's wording).
         def _desc(f: dict) -> str:
@@ -168,7 +183,7 @@ def interpret(plan: dict, result: dict | None) -> dict:
                 return f"{f['column']} is from {v[0]} to {v[1]}"
             return f"{f['column']} {({'==': 'is', '!=': 'is not'}).get(f.get('op'), f.get('op'))} {v}"
         caveats.insert(0, "This result is only about the rows where " + " and ".join(_desc(f) for f in filters)
-                       + (" (as the question asked)." if any(f.get("source") for f in filters) else "."))
+                       + (" (a filter added from the question's wording)." if any(f.get("source") for f in filters) else "."))
     steps = result.get("steps") or []
     if steps and n is not None:
         start = steps[0]["rows"]

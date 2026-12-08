@@ -84,7 +84,7 @@ def test_a_plan_keeps_its_repairs_and_says_when_the_decisions_changed(client, di
     _repair(client, p["id"], "spellings:locale", "declined")
     view = client.get(f"/api/plans/{plan['id']}").json()
     assert view["repairs_change"]["differs_in"] == ["merged spellings"]
-    assert any("data repairs changed since this plan was drafted" in w for w in view["warnings"])
+    assert any("data repairs for this plan's data and columns have changed" in w for w in view["warnings"])
     assert view["data"]["preprocessing"]["normalize_categories"] == ["locale"]  # the approved plan is unchanged
 
     draft = client.post(f"/api/plans/{plan['id']}/use-current-repairs").json()
@@ -157,3 +157,128 @@ def test_a_decision_for_other_values_is_proposed_again(client, districts):
                 if i["id"] == "missing_codes:grad_rate")
     assert item["status"] == "proposed" and item["changed_since_decision"] is True
     _repair(client, p["id"], "missing_codes:grad_rate", None)
+
+
+def _csv(tmp_path, name, codes=(999, -99), extra_oor=0, spaces=False):
+    rows = ["school,school_type,score,pass_pct,spend"]
+    types = ["Public", "Private", "Charter"]
+    for i in range(90):
+        t = types[i % 3]
+        if spaces and i % 9 == 0:
+            t = t.replace("P", "P ") if t == "Public" else t  # "P ublic" is not a spelling variant; use inner spaces below
+        score = codes[i % 2] if i % 15 == 0 else 50 + (i * 7) % 30
+        pp = 150 if (i % 20 == 0 or (extra_oor and i % 31 == 1)) else 40 + i % 50
+        rows.append(f"S{i},{t},{score},{pp},{'-' if i % 10 == 0 else 1000 + i}")
+    path = tmp_path / name
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def _replace(client, pid, path):
+    before = client.get(f"/api/datasets/{pid}").json()["data_file"]["file_id"]
+    with path.open("rb") as f:
+        assert client.post(f"/api/projects/{pid}/files", data={"role": "data"},
+                           files={"file": ("data.csv", f)}).status_code == 200
+    return _wait(client, f"/api/datasets/{pid}", lambda s: s["data_file"] and s["data_file"]["file_id"] != before
+                 and s["profile"] is not None)
+
+
+def test_replacing_the_data_flags_a_plan_whose_codes_changed(client, tmp_path):
+    p, _ = _dataset(client, _csv(tmp_path, "v1.csv", codes=(999, -99)), "Repairs: replace")
+    try:
+        plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "Does score differ by school type?"}).json()["plan"]
+        assert plan["data"]["preprocessing"]["sentinels"] == {"score": [-99.0, 999.0]} or \
+            sorted(plan["data"]["preprocessing"]["sentinels"]["score"]) == [-99.0, 999.0]
+        client.post(f"/api/plans/{plan['id']}/approve")
+        _replace(client, p["id"], _csv(tmp_path, "v2.csv", codes=(999, -9)))
+        draft = client.post(f"/api/plans/{plan['id']}/use-latest-data").json()
+        assert draft["repairs_change"] and "missing-data codes" in draft["repairs_change"]["differs_in"]
+        fixed = client.post(f"/api/plans/{draft['id']}/use-current-repairs").json()
+        assert sorted(fixed["data"]["preprocessing"]["sentinels"]["score"]) == [-9.0, 999.0]
+        assert fixed["repairs_change"] is None
+    finally:
+        client.delete(f"/api/projects/{p['id']}")
+
+
+def test_changing_the_plans_columns_brings_their_repairs_and_own_edits_stay_own(client, tmp_path):
+    p, st = _dataset(client, _csv(tmp_path, "c.csv"), "Repairs: columns")
+    try:
+        _repair(client, p["id"], "out_of_range:pass_pct", "approved")
+        plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "Does score differ by school type?"}).json()["plan"]
+        data = plan["data"]
+        data["variables"]["outcome"] = "pass_pct"
+        saved = client.put(f"/api/plans/{plan['id']}", json={"data": data, "if_match": plan["etag"]}).json()
+        pre = saved["data"]["preprocessing"]
+        assert pre["out_of_range"] == {"pass_pct": {"low": 0, "high": 100}} and "score" not in pre["sentinels"]
+        assert any(d["id"] == "out_of_range_pass_pct" for d in saved["data"]["decisions"])
+
+        # Your own edit is yours: unticking a repair is not "the dataset's repairs changed".
+        data = saved["data"]
+        data["preprocessing"]["out_of_range"] = {}
+        saved = client.put(f"/api/plans/{saved['id']}", json={"data": data, "if_match": saved["etag"]}).json()
+        if any(i["id"] == "placeholders:school_type" for i in st["repairs"]["items"]):
+            _repair(client, p["id"], "placeholders:school_type", "declined")
+        _repair(client, p["id"], "missing_codes:score", "declined")  # a column this plan no longer uses
+        view = client.get(f"/api/plans/{saved['id']}").json()
+        assert view["repairs_change"] is None, view["repairs_change"]
+        client.post(f"/api/plans/{saved['id']}/approve")
+        run = client.post(f"/api/plans/{saved['id']}/run").json()
+        run = _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"}, 180)
+        assert run["status"] == "succeeded", run["error"]
+        # The run's plan dropped the out-of-range repair: its results say so, and the report does not claim it.
+        assert any("not applied" in c.lower() for c in run["interpretation"]["caveats"])
+        report = client.get(f"/api/projects/{p['id']}/report").json()
+        repaired = [f["value"] for sec in report["sections"] for b in sec["blocks"] if b.get("type") == "facts"
+                    for f in b["items"] if f["label"] == "Data repairs"]
+        assert repaired and not any("outside 0–100" in v for v in repaired)
+    finally:
+        client.delete(f"/api/projects/{p['id']}")
+
+
+def test_inner_spaces_are_merged_like_case(client, tmp_path):
+    rows = ["area,value"] + [f"{a},{10 + i % 7}" for i, a in enumerate(
+        ["Big City"] * 40 + ["Big   City"] * 5 + ["Small Town"] * 40 + ["Small  Town"] * 10)]
+    path = tmp_path / "spaces.csv"
+    path.write_text("\n".join(rows) + "\n")
+    p, st = _dataset(client, path, "Repairs: spaces")
+    try:
+        assert any(i["id"] == "spellings:area" for i in st["repairs"]["items"])
+        plan = client.post(f"/api/datasets/{p['id']}/assess", json={"question": "Does value differ by area?"}).json()["plan"]
+        client.post(f"/api/plans/{plan['id']}/approve")
+        run = client.post(f"/api/plans/{plan['id']}/run").json()
+        run = _wait(client, f"/api/runs/{run['id']}", lambda x: x["status"] not in {"queued", "running"}, 180)
+        assert run["status"] == "succeeded", run["error"]
+        text = str(run["outputs"]["tables"])
+        assert "Big   City" not in text and "Small  Town" not in text and "Big City" in text
+    finally:
+        client.delete(f"/api/projects/{p['id']}")
+
+
+def test_signatures_follow_the_values_numeric_placeholders_are_not_proposed_and_stale_tabs_are_refused(client, tmp_path):
+    p, st = _dataset(client, _csv(tmp_path, "s1.csv"), "Repairs: signatures")
+    try:
+        ids = {i["id"] for i in st["repairs"]["items"]}
+        assert "placeholders:spend" not in ids  # numeric: '-' becomes missing anyway, and the run says so
+        oor = next(i for i in st["repairs"]["items"] if i["id"] == "out_of_range:pass_pct")
+        _repair(client, p["id"], "out_of_range:pass_pct", "approved")
+        st2 = _replace(client, p["id"], _csv(tmp_path, "s2.csv", extra_oor=1))
+        again = next(i for i in st2["repairs"]["items"] if i["id"] == "out_of_range:pass_pct")
+        assert again["status"] == "proposed" and again["changed_since_decision"]
+        r = client.put(f"/api/datasets/{p['id']}/repairs", json={"id": oor["id"], "decision": "declined", "sig": oor["sig"]})
+        assert r.status_code == 409 and r.json()["error"]["code"] == "stale"
+    finally:
+        client.delete(f"/api/projects/{p['id']}")
+
+
+def test_a_long_column_name_can_be_decided(client, tmp_path):
+    long = "a_very_long_column_name_" * 30
+    rows = [f"grp,{long}"] + [f"{'AB'[i % 2]},{999 if i % 10 == 0 else i}" for i in range(80)]
+    path = tmp_path / "long.csv"
+    path.write_text("\n".join(rows) + "\n")
+    p, st = _dataset(client, path, "Repairs: long name")
+    try:
+        rid = next(i["id"] for i in st["repairs"]["items"] if i["kind"] == "missing_codes")
+        assert len(rid) > 600
+        _repair(client, p["id"], rid, "approved")
+    finally:
+        client.delete(f"/api/projects/{p['id']}")

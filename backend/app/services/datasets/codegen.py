@@ -5,6 +5,8 @@ through ``lit()`` / ``comment()`` and columns are renamed to safe identifiers be
 """
 from __future__ import annotations
 
+import re
+
 from ...config import settings
 from ..execution.codegen import PRELUDE, comment, header, lit, safe_idents
 from .methods import METHODS
@@ -104,8 +106,10 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
             continue
         c = ident[col]
         L += [f"# Decision: standardize spelling of categories in {comment(col)}",
-              f"_norm = df[{lit(c)}].astype('string').str.strip().str.lower()",
-              f"_canon = df[{lit(c)}].astype('string').str.strip().groupby(_norm).agg(lambda s: s.value_counts().index[0])",
+              # Case and every run of spaces, as the profile compared them ('Small  Town' is 'Small Town').
+              f"_norm = df[{lit(c)}].astype('string').str.strip().str.replace(r'\\s+', ' ', regex=True).str.lower()",
+              f"_canon = df[{lit(c)}].astype('string').str.strip().str.replace(r'\\s+', ' ', regex=True)"
+              ".groupby(_norm).agg(lambda s: s.value_counts().index[0])",
               f"df[{lit(c)}] = _norm.map(_canon)",
               f"log_step('Standardized category spelling in ' + {lit(col)}, df)"]
     numeric_like = [n for n in used if kind_of.get(n) in {"numeric", "year"}]
@@ -151,19 +155,42 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
         if not c:
             continue
         op, val = f["op"], f.get("value")
-        L.append(f"# Filter: {comment(f['column'])} {comment(op)} {comment(val)}")
-        if op == "between":
-            L.append(f"df = df[to_number(df[{lit(c)}]).between({lit(float(val[0]))}, {lit(float(val[1]))})]")
-        elif op == "in":
-            L.append(f"df = df[df[{lit(c)}].astype(str).isin({lit([str(x) for x in val])})]")
-        else:
+        numeric_col = kind_of.get(f["column"]) in {"numeric", "year"}
+
+        def _num(x):
             try:
-                num = float(val)
-                L.append(f"df = df[to_number(df[{lit(c)}]) {op} {lit(num)}]")
+                return float(x)
             except (TypeError, ValueError):
-                if op not in {"==", "!="}:
-                    continue
-                L.append(f"df = df[df[{lit(c)}].astype(str) {op} {lit(str(val))}]")
+                return None
+
+        # Text is compared ignoring case and stray spaces ("Urban " is "Urban", as the spelling repair merges them).
+        norm = f"df[{lit(c)}].astype('string').str.strip().str.replace(r'\\s+', ' ', regex=True).str.lower()"
+
+        def _t(x) -> str:
+            return re.sub(r"\s+", " ", str(x).strip()).lower()
+
+        if op == "between":
+            lo, hi = (_num(val[0]), _num(val[1])) if isinstance(val, list) and len(val) == 2 else (None, None)
+            if lo is None or hi is None:
+                continue  # (validation refuses it before approval)
+            L.append(f"# Filter: {comment(f['column'])} between {comment(val)}")
+            L.append(f"df = df[to_number(df[{lit(c)}]).between({lit(lo)}, {lit(hi)})]")
+        elif op == "in":
+            nums = [_num(x) for x in val] if isinstance(val, list) else []
+            L.append(f"# Filter: {comment(f['column'])} is one of {comment(val)}")
+            if numeric_col and nums and all(x is not None for x in nums):
+                L.append(f"df = df[to_number(df[{lit(c)}]).isin({lit(nums)})]")
+            else:
+                L.append(f"df = df[{norm}.isin({lit([_t(x) for x in (val or [])])})]")
+        else:
+            L.append(f"# Filter: {comment(f['column'])} {comment(op)} {comment(val)}")
+            num = _num(val)
+            if num is not None and (numeric_col or op not in {"==", "!="}):
+                L.append(f"df = df[to_number(df[{lit(c)}]) {op} {lit(num)}]")
+            elif op in {"==", "!="}:
+                L.append(f"df = df[{norm} {op} {lit(_t(val))}]")
+            else:
+                continue
         L.append(f"log_step({lit('Filter: ' + str(f['column']) + ' ' + op + ' ' + str(val))}, df)")
     if method == "prediction":
         L += ["# Missing values: rows without the target are dropped; missing feature values are imputed inside",

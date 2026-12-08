@@ -66,9 +66,10 @@ def proposals(profile: dict) -> list[dict]:
                         "label": f"Treat {shown} in {name} as missing",
                         "why": "Codes such as 999 or -1 usually mean 'unknown'; as numbers they distort means and "
                                "models. Check the codebook.", "rows": sum(int(v["count"]) for v in codes)})
-        if c.get("n_blank_strings"):
+        if c.get("n_blank_strings") and c.get("kind") not in {"numeric", "year"}:
+            # (in a numeric column they cannot be read as numbers and become missing anyway, and the run says so)
             out.append({"id": f"placeholders:{name}", "kind": "placeholders", "column": name,
-                        "params": {"values": PLACEHOLDERS},
+                        "params": {"values": PLACEHOLDERS, "n": int(c["n_blank_strings"])},
                         "label": f"Treat placeholder text ('NA', '-', blanks …) in {name} as missing",
                         "why": "Stored as text, they are not recognised as missing and are counted as values.",
                         "rows": int(c["n_blank_strings"])})
@@ -81,15 +82,16 @@ def proposals(profile: dict) -> list[dict]:
                         "why": "Otherwise they are counted as different groups.",
                         "rows": _finding_rows(profile, name, "inconsistent spellings")})
         if st and st.get("max") is not None and PCT_NAME.search(name) and (st["max"] > 100 or (st.get("min") or 0) < 0):
+            n_out = _finding_rows(profile, name, "outside 0–100")
             out.append({"id": f"out_of_range:{name}", "kind": "out_of_range", "column": name,
-                        "params": {"low": 0, "high": 100},
+                        "params": {"low": 0, "high": 100, "n": n_out},
                         "label": f"Treat values of {name} outside 0–100 as missing",
                         "why": "A percentage or rate outside 0–100 is impossible: usually a data-entry error or an "
                                "unlisted code. This changes values that are present, so it is applied only once you "
-                               "approve it.", "rows": _finding_rows(profile, name, "outside 0–100")})
+                               "approve it.", "rows": n_out})
         elif st and st.get("n_negative") and COUNT_NAME.search(name):
             out.append({"id": f"out_of_range:{name}", "kind": "out_of_range", "column": name,
-                        "params": {"low": 0, "high": None},
+                        "params": {"low": 0, "high": None, "n": int(st["n_negative"])},
                         "label": f"Treat negative values of {name} as missing",
                         "why": "A count or amount cannot be negative: usually an error or an unlisted code. This "
                                "changes values that are present, so it is applied only once you approve it.",
@@ -137,29 +139,79 @@ def decide(project, profile: dict, repair_id: str, decision: str | None) -> dict
     return st
 
 
-def plan_preprocessing(state: dict, used: list[str]) -> dict:
-    """The repairs a new plan applies to the columns it uses (and to the whole file), and a record of the set."""
+REPAIR_FIELDS = ("drop_duplicates", "sentinels", "placeholders", "normalize_categories", "out_of_range")
+
+
+def _fields(state: dict, used: list[str]) -> dict:
     applied = [i for i in state["items"] if i["applied"] and (i["column"] is None or i["column"] in used)]
     by = {k: [i for i in applied if i["kind"] == k] for k in ("missing_codes", "placeholders", "spellings",
                                                               "out_of_range", "duplicates")}
     return {
         "drop_duplicates": bool(by["duplicates"]),
         "sentinels": {i["column"]: list(i["params"]["values"]) for i in by["missing_codes"]},
-        "placeholders": [i["column"] for i in by["placeholders"]],
-        "normalize_categories": [i["column"] for i in by["spellings"]],
+        "placeholders": sorted(i["column"] for i in by["placeholders"]),
+        "normalize_categories": sorted(i["column"] for i in by["spellings"]),
         "out_of_range": {i["column"]: {"low": i["params"]["low"], "high": i["params"]["high"]}
                          for i in by["out_of_range"]},
-        "repairs": {"version": state["version"],
-                    "items": [{"id": i["id"], "label": i["label"], "status": i["status"], "applied": i["applied"]}
-                              for i in state["items"] if i["column"] is None or i["column"] in used]},
     }
 
 
-REPAIR_FIELDS = ("drop_duplicates", "sentinels", "placeholders", "normalize_categories", "out_of_range")
+def plan_preprocessing(state: dict, used: list[str]) -> dict:
+    """The repairs a plan applies to the columns it uses (and to the whole file), and a record of the set: its
+    number, every relevant repair with its status, and "basis", what the dataset's decisions gave the plan. Later
+    differences between the plan and its basis are the person's own edits; between its basis and what the
+    decisions give now, changes to the dataset's repairs (or to its data version or columns)."""
+    fields = _fields(state, used)
+    return {**fields,
+            "repairs": {"version": state["version"], "basis": fields,
+                        "items": [{"id": i["id"], "label": i["label"], "status": i["status"], "applied": i["applied"],
+                                   "kind": i["kind"], "column": i["column"]}
+                                  for i in state["items"] if i["column"] is None or i["column"] in used]}}
+
+
+def applied_items(pre: dict) -> list[dict]:
+    """The repairs a plan's preparation actually applies (its own fields, after any edit), with their labels."""
+    record = {i["id"]: i for i in (pre.get("repairs") or {}).get("items", [])}
+    ids = (["duplicates"] if pre.get("drop_duplicates") else []) \
+        + [f"missing_codes:{c}" for c in (pre.get("sentinels") or {})] \
+        + [f"placeholders:{c}" for c in (pre.get("placeholders") or [])] \
+        + [f"spellings:{c}" for c in (pre.get("normalize_categories") or [])] \
+        + [f"out_of_range:{c}" for c in (pre.get("out_of_range") or {})]
+    return [{"id": i, "label": record.get(i, {}).get("label", i), "status": record.get(i, {}).get("status", "plan")}
+            for i in ids]
+
+
+def resync(pre: dict, state: dict, old_used: list[str], new_used: list[str]) -> dict:
+    """A plan whose columns changed: keep its preparation for the columns it still uses (with any edits), take the
+    dataset's current repairs for columns it now uses, and drop those for columns it no longer uses."""
+    cur = plan_preprocessing(state, new_used)
+    added = set(new_used) - set(old_used)
+    out = dict(pre)
+    out["drop_duplicates"] = pre.get("drop_duplicates", cur["drop_duplicates"])
+    for f in ("sentinels", "out_of_range"):
+        keep = {c: v for c, v in (pre.get(f) or {}).items() if c in new_used}
+        out[f] = {**keep, **{c: v for c, v in cur[f].items() if c in added}}
+    for f in ("placeholders", "normalize_categories"):
+        out[f] = sorted({c for c in (pre.get(f) or []) if c in new_used} | {c for c in cur[f] if c in added})
+    out["repairs"] = dict(cur["repairs"])
+    # The basis follows the dataset for the added columns and keeps the old basis for the others.
+    old_basis = (pre.get("repairs") or {}).get("basis")
+    if old_basis:
+        b = dict(cur["repairs"]["basis"])
+        for f in ("sentinels", "out_of_range"):
+            b[f] = {**{c: v for c, v in (old_basis.get(f) or {}).items() if c in new_used},
+                    **{c: v for c, v in cur["repairs"]["basis"][f].items() if c in added}}
+        for f in ("placeholders", "normalize_categories"):
+            b[f] = sorted({c for c in (old_basis.get(f) or []) if c in new_used}
+                          | {c for c in cur["repairs"]["basis"][f] if c in added})
+        b["drop_duplicates"] = old_basis.get("drop_duplicates", b["drop_duplicates"])
+        out["repairs"]["basis"] = b
+    return out
+
 
 
 def differences(pre: dict, current: dict) -> list[str]:
-    """How a plan's repairs differ from what the dataset's current decisions would give it, in plain words."""
+    """How two sets of repair fields differ, in plain words."""
     out = []
     labels = {"drop_duplicates": "dropping duplicate rows", "sentinels": "missing-data codes",
               "placeholders": "placeholder text", "normalize_categories": "merged spellings",

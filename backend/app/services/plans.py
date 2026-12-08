@@ -80,9 +80,11 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
 
 
 def repairs_change(db: Session, plan: Plan) -> dict | None:
-    """For an analysis plan that pins a repair set: whether the dataset's repair decisions have changed since in a way
-    that would change this plan, and how. None when nothing relevant changed (or the plan predates data repairs)."""
-    from .datasets.repairs import differences, plan_preprocessing, repair_state
+    """For an analysis plan that records its data repairs: whether the repairs the dataset's decisions give its data
+    version and columns now differ from those it was drafted with (a decision changed, or the data was replaced),
+    and how; plus the person's own edits to its preparation, which "Use the current repairs" would undo.
+    None when nothing relevant changed (or the plan predates data repairs)."""
+    from .datasets.repairs import REPAIR_FIELDS, differences, plan_preprocessing, repair_state
 
     pre = plan.data.get("preprocessing") or {}
     pinned = pre.get("repairs")
@@ -93,12 +95,39 @@ def repairs_change(db: Session, plan: Plan) -> dict | None:
     if project is None or profile is None:
         return None
     state = repair_state(project, profile)
-    if state["version"] == pinned.get("version"):
-        return None
-    diff = differences(pre, plan_preprocessing(state, ds_codegen._used(plan.data)))
+    current = {f: plan_preprocessing(state, ds_codegen._used(plan.data))[f] for f in REPAIR_FIELDS}
+    basis = pinned.get("basis")
+    if basis is None:  # recorded before the basis existed: judge by the repair-set number
+        if state["version"] == pinned.get("version"):
+            return None
+        diff, own = differences(pre, current), []
+    else:
+        diff, own = differences(basis, current), differences(pre, basis)
     if not diff:
         return None
-    return {"from": pinned.get("version"), "to": state["version"], "differs_in": diff}
+    return {"from": pinned.get("version"), "to": state["version"], "differs_in": diff, "own_edits": own}
+
+
+def _sync_repairs(db: Session, plan: Plan, data: dict) -> None:
+    """When an analysis plan's columns change, its repairs follow: those for the columns it still uses are kept (with
+    any edits), the dataset's current repairs are added for new columns, and those for dropped columns removed. Its
+    list of preparation decisions is rebuilt from what it now applies."""
+    from .datasets.questions import _decisions
+    from .datasets.repairs import repair_state, resync
+
+    pre = data.get("preprocessing")
+    if plan.kind != "analysis" or not isinstance(pre, dict) or pre.get("repairs") is None:
+        return
+    project = db.get(Project, plan.project_id)
+    ref = data.get("data") or {}
+    a = profile_for_file(db, plan.project_id, ref.get("file_id")) or current_profile(db, plan.project_id)
+    if project is None or a is None:
+        return
+    profile = effective_profile(a.data, column_overrides(project))
+    old_used, new_used = ds_codegen._used(plan.data), ds_codegen._used(data)
+    if set(old_used) != set(new_used):
+        data["preprocessing"] = resync(pre, repair_state(project, profile), old_used, new_used)
+    data["decisions"] = _decisions(data["preprocessing"], profile)
 
 
 def use_current_repairs(db: Session, plan: Plan) -> Plan:
@@ -150,9 +179,13 @@ def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
                                 f"is {kinds[col]}. Check the values and the plan before approving.")
         change = repairs_change(db, plan)
         if change:
-            warnings.append(f"The dataset's data repairs changed since this plan was drafted (repair set "
-                            f"{change['from']} → {change['to']}); this plan differs in {', '.join(change['differs_in'])}. "
-                            "Its runs keep the repairs it names. Use the current repairs to review it against them.")
+            warnings.append(
+                "The data repairs for this plan's data and columns have changed since it was drafted"
+                + (f" (repair set {change['from']} → {change['to']})" if change["from"] != change["to"] else "")
+                + f": it differs in {', '.join(change['differs_in'])}."
+                + (" Its runs keep the repairs it names." if plan.status == "approved" else "")
+                + " Use the current repairs to review it against them"
+                + (f" (this also undoes your own change to {', '.join(change['own_edits'])})." if change["own_edits"] else "."))
         return errors, ([stale] if stale else []) + warnings
     errors = reproduction.validate_plan(plan.data, profile)
     warnings = [stale] if stale else []
@@ -238,6 +271,7 @@ def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -
     """Editing an approved plan creates a new draft version; drafts are edited in place."""
     data = dict(data)
     data.pop("column_types", None)  # drafts follow the current profile; types are pinned again on approval
+    _sync_repairs(db, plan, data)
     if plan.data.get("variant_of"):  # an edited variant is the user's own plan from now on
         data.pop("variant_of", None)
         data.pop("variant", None)

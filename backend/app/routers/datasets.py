@@ -94,8 +94,9 @@ def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(g
 
 
 class RepairIn(BaseModel):
-    id: str = Field(min_length=1, max_length=600)
+    id: str = Field(min_length=1, max_length=20000)  # repair ids contain the column's name, which can be long
     decision: str | None = None  # approved | declined | None (back to the proposal)
+    sig: str | None = Field(default=None, max_length=64)  # the proposal the page showed; refused if it changed
 
 
 @router.put("/{project_id}/repairs")
@@ -107,6 +108,11 @@ def set_repair(project_id: str, body: RepairIn, db: Session = Depends(get_db)) -
     if prof is None:
         raise HTTPException(409, {"message": "The dataset has not been profiled yet.", "hint": "Wait for profiling to finish on the project page."})
     profile = effective_profile(prof.data, column_overrides(project))
+    current = next((i for i in repair_state(project, profile)["items"] if i["id"] == body.id), None)
+    if body.sig and current is not None and current["sig"] != body.sig:
+        raise HTTPException(409, {"message": "This repair changed since the page was loaded (the data file was "
+                                             "replaced, so it now covers other values).",
+                                  "hint": "Reload the page and decide on the repair as it is now.", "code": "stale"})
     try:
         stored = decide(project, profile, body.id, body.decision)
     except ValueError as exc:

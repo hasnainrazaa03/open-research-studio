@@ -1,11 +1,12 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "../../api";
 import { Chart, Sparkbars } from "../../components/charts/Charts";
 import { DataTable } from "../../components/DataTable";
 import { Icon } from "../../components/Icon";
 import { Callout, Drawer, ErrorBox, fmtNum, Spinner } from "../../components/ui";
 import { useAsyncAction } from "../../hooks";
-import type { ColumnProfile, Profile, RepairState } from "../../types";
+import type { ColumnProfile, Profile, RepairItem, RepairState } from "../../types";
 
 /** Lets the user correct a column's inferred type. Corrections apply to new questions and draft plans. */
 export interface TypeEditing { projectId: string; kinds: Record<string, string>; onChanged: () => Promise<void> }
@@ -100,19 +101,29 @@ const REPAIR_STATUS = {
 /** Each data-quality finding with a standard fix: decided once for the dataset, used by every new plan. */
 function DataRepairs({ repairs, editing }: { repairs: RepairState; editing?: TypeEditing }) {
   const act = useAsyncAction();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const loc = useLocation();
+  useEffect(() => {  // opened from a plan's "repair set N" link
+    if (loc.hash === "#data-repairs") document.getElementById("data-repairs")?.scrollIntoView({ block: "start" });
+  }, [loc.hash]);
   if (!repairs.items.length) return null;
-  const decide = (id: string, decision: "approved" | "declined" | null) => {
+  const decide = (r: RepairItem, decision: "approved" | "declined" | null) => {
     if (!editing || act.busy) return;
-    setBusyId(id);
+    const key = `${r.id}:${decision}`;
+    setBusyKey(key);
     void act.run(async () => {
-      try { await api.put(`/api/datasets/${editing.projectId}/repairs`, { id, decision }); await editing.onChanged(); } finally { setBusyId(null); }
+      try {
+        await api.put(`/api/datasets/${editing.projectId}/repairs`, { id: r.id, decision, sig: r.sig });
+        await editing.onChanged();
+        // The button pressed is replaced by others: keep the keyboard on this repair.
+        requestAnimationFrame(() => document.getElementById(`repair-${r.id}`)?.focus());
+      } finally { setBusyKey(null); }
     });
   };
   const decided = repairs.items.filter((i) => i.status !== "proposed").length;
   return (
     <div className="card" id="data-repairs">
-      <div className="card-head"><div className="grow"><h3>Data repairs</h3>
+      <div className="card-head" style={{ flexWrap: "wrap", rowGap: 6 }}><div className="grow" style={{ minWidth: 240 }}><h3>Data repairs</h3>
         <div className="small muted">Decided once for this dataset and used by every new analysis plan; each plan records the repair set it used. Proposed repairs that only clean up obvious codes are applied until you decide; a repair that changes real values waits for your approval.</div></div>
         <span className="small subtle nowrap">Repair set {repairs.version} · {decided} of {repairs.items.length} decided</span></div>
       <div className="card-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
@@ -123,7 +134,7 @@ function DataRepairs({ repairs, editing }: { repairs: RepairState; editing?: Typ
             <div key={r.id} className="warn-item">
               <span className={`badge ${st.cls}`} style={{ minWidth: 82, justifyContent: "center" }}>{st.label}</span>
               <div className="grow" style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 560, overflowWrap: "anywhere" }}>{r.label}</div>
+                <div id={`repair-${r.id}`} tabIndex={-1} style={{ fontWeight: 560, overflowWrap: "anywhere" }}>{r.label}</div>
                 <div className="small muted">{r.why}{r.rows ? ` Affects ${r.rows.toLocaleString()} row${r.rows === 1 ? "" : "s"}.` : ""}</div>
                 <div className="small" style={{ color: r.applied ? "var(--ok)" : "var(--ink-3)" }}>
                   {r.applied ? (r.status === "approved" ? "Applied in new plans." : "Applied in new plans until you decide.") : r.status === "declined" ? "Not applied: the values are analysed as they are." : "Not applied unless you approve it."}
@@ -131,9 +142,9 @@ function DataRepairs({ repairs, editing }: { repairs: RepairState; editing?: Typ
                 </div>
               </div>
               {editing && <div className="row" style={{ gap: 6 }}>
-                {r.status !== "approved" && <button className="btn xs" onClick={() => decide(r.id, "approved")} aria-disabled={act.busy} aria-label={`Approve: ${r.label}`}>{busyId === r.id && act.busy ? <Spinner /> : <Icon name="check" size={12} />}Approve</button>}
-                {r.status !== "declined" && <button className="btn xs" onClick={() => decide(r.id, "declined")} aria-disabled={act.busy} aria-label={`Decline: ${r.label}`}>Decline</button>}
-                {r.status !== "proposed" && <button className="btn xs ghost" onClick={() => decide(r.id, null)} aria-disabled={act.busy} aria-label={`Undo the decision: ${r.label}`}>Undo</button>}
+                {r.status !== "approved" && <button className="btn xs" onClick={() => decide(r, "approved")} aria-disabled={act.busy} aria-label={`Approve: ${r.label}`}>{busyKey === `${r.id}:approved` ? <Spinner /> : <Icon name="check" size={12} />}Approve</button>}
+                {r.status !== "declined" && <button className="btn xs" onClick={() => decide(r, "declined")} aria-disabled={act.busy} aria-label={`Decline: ${r.label}`}>{busyKey === `${r.id}:declined` && <Spinner />}Decline</button>}
+                {r.status !== "proposed" && <button className="btn xs ghost" onClick={() => decide(r, null)} aria-disabled={act.busy} aria-label={`Undo the decision: ${r.label}`}>{busyKey === `${r.id}:null` && <Spinner />}Undo</button>}
               </div>}
             </div>
           );
