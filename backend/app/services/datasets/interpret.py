@@ -157,11 +157,24 @@ def interpret(plan: dict, result: dict | None) -> dict:
     if left_out:
         caveats.insert(0, f"Your question seems to also refer to {', '.join(left_out)} (matched from its wording), which "
                           "this analysis does not use; this result may answer only part of the question.")
+    filters = (plan.get("preprocessing") or {}).get("filters") or []
+    if filters:
+        # The subset the result is about, stated with the result (it may come straight from the question's wording).
+        def _desc(f: dict) -> str:
+            v = f.get("value")
+            if f.get("op") == "in" and isinstance(v, list):
+                return f"{f['column']} is {' or '.join(map(str, v))}"
+            if f.get("op") == "between" and isinstance(v, list) and len(v) == 2:
+                return f"{f['column']} is from {v[0]} to {v[1]}"
+            return f"{f['column']} {({'==': 'is', '!=': 'is not'}).get(f.get('op'), f.get('op'))} {v}"
+        caveats.insert(0, "This result is only about the rows where " + " and ".join(_desc(f) for f in filters)
+                       + (" (as the question asked)." if any(f.get("source") for f in filters) else "."))
     steps = result.get("steps") or []
     if steps and n is not None:
         start = steps[0]["rows"]
         if start and n < 0.8 * start:
-            caveats.append(f"Only {n:,} of {start:,} rows ({100 * n / start:.0f}%) were used after data preparation; "
-                           "the dropped rows may differ from those kept.")
+            caveats.append(f"Only {n:,} of {start:,} rows ({100 * n / start:.0f}%) were used after data preparation"
+                           + (", including the row filters above" if filters else "")
+                           + "; the dropped rows may differ from those kept.")
     return {"headline": headline, "findings": findings, "caveats": caveats, "not_shown": not_shown,
             "result_type": METHODS[m]["result_type"], "generated_by": "deterministic templates from result values"}

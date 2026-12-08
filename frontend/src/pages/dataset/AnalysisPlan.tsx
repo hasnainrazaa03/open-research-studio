@@ -48,7 +48,7 @@ function MultiColumns({ label, value, onChange, columns, kinds, exclude = [] }: 
 const NUMERIC = ["numeric", "binary", "year"];
 const GROUPS = ["categorical", "binary"];
 
-const FILTER_OPS: [string, string][] = [["==", "is"], ["!=", "is not"], [">=", "≥"], ["<=", "≤"], [">", ">"], ["<", "<"], ["in", "is one of"]];
+const FILTER_OPS: [string, string][] = [["==", "is"], ["!=", "is not"], [">=", "≥"], ["<=", "≤"], [">", ">"], ["<", "<"], ["in", "is one of"], ["between", "is between"]];
 
 export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }: { initial: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void; onRun?: (r: RunLite) => void }) {
   const [plan, setPlan] = useState(initial);
@@ -198,14 +198,16 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
               <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => change((d) => { d.preprocessing.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
               <select className="select" aria-label={`Filter ${i + 1} comparison`} style={{ width: 120 }} value={f.op}
                 onChange={(e) => change((d) => { const fl = d.preprocessing.filters[i]; const was = fl.op; fl.op = e.target.value;
-                  if (fl.op === "in" && was !== "in") fl.value = fl.value === "" || fl.value == null ? [] : [String(fl.value)];
-                  if (fl.op !== "in" && was === "in") fl.value = Array.isArray(fl.value) ? (fl.value[0] ?? "") : fl.value; })}>
+                  const list = (x: string) => x === "in" || x === "between";
+                  if (list(fl.op) && !list(was)) fl.value = fl.value === "" || fl.value == null ? [] : [String(fl.value)];
+                  if (!list(fl.op) && list(was)) fl.value = Array.isArray(fl.value) ? (fl.value[0] ?? "") : fl.value; })}>
                 {FILTER_OPS.map(([op, label]) => <option key={op} value={op}>{label}</option>)}</select>
-              <input className="input" aria-label={`Filter ${i + 1} value${f.op === "in" ? "s, separated by commas" : ""}`} style={{ width: f.op === "in" ? 220 : 140 }}
+              <input className="input" aria-label={`Filter ${i + 1} value${f.op === "in" ? "s, separated by commas" : f.op === "between" ? "s: from, to" : ""}`} style={{ width: f.op === "in" || f.op === "between" ? 220 : 140 }}
                 value={Array.isArray(f.value) ? f.value.join(", ") : f.value ?? ""}
-                placeholder={f.op === "in" ? "e.g. South, West" : undefined}
-                onChange={(e) => change((d) => { d.preprocessing.filters[i].value = f.op === "in" ? e.target.value.split(",").map((x) => x.trim()).filter((x) => x !== "") : e.target.value; })} />
+                placeholder={f.op === "in" ? "e.g. South, West" : f.op === "between" ? "e.g. 2016, 2020" : undefined}
+                onChange={(e) => change((d) => { d.preprocessing.filters[i].value = f.op === "in" || f.op === "between" ? e.target.value.split(",").map((x) => x.trim()).filter((x) => x !== "") : e.target.value; })} />
               <button className="icon-btn" aria-label="Remove filter" onClick={() => change((d) => { d.preprocessing.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
+              {f.source && <span className="small subtle">from your question (“{f.source}”)</span>}
             </div>
           ))}
           <div><button className="btn xs" onClick={() => change((d) => { d.preprocessing.filters = [...(d.preprocessing.filters ?? []), { column: columns[0].name, op: "==", value: "" }]; })}><Icon name="plus" size={12} />Add a row filter</button></div>

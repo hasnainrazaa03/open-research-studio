@@ -246,7 +246,7 @@ def test_every_part_of_a_compound_question_is_accounted_for(profile):
                          ("math proficiency", "math_proficiency_pct", "used", "outcome"),
                          ("region", "region", "used", "group")]
     unused = a["coverage"]["parts"][0]
-    assert "does not include it" in unused["note"]  # and why
+    assert "does not include pct_low_income" in unused["note"]  # and why
     # "districts" describes the rows (district_id), "students" only shares a word with student_teacher_ratio:
     # neither is presented as something the question asked about.
     assert not any(p["column"] in {"district_id", "student_teacher_ratio"} for p in a["coverage"]["parts"])
@@ -267,11 +267,12 @@ def test_one_named_value_becomes_a_filter_and_several_a_comparison_of_just_those
     out, _ = assess("Is per-pupil spending associated with graduation rates in the South?", profile, DATA)
     south = out["assessment"]["coverage"]["parts"][-1]
     assert (south["text"], south["status"], south["role"]) == ("South", "value", "filter")
-    assert out["plan"]["preprocessing"]["filters"] == [{"column": "region", "op": "==", "value": "South"}]
+    assert out["plan"]["preprocessing"]["filters"] == [{"column": "region", "op": "==", "value": "South",
+                                                        "source": "in the South"}]
     assert validate(out["plan"], profile) == ([], [])
     out, _ = assess("Compare graduation rates in the South and the West", profile, DATA)
     assert out["assessment"]["variables"] == {"outcome": "grad_rate", "group": "region"}
-    assert out["plan"]["preprocessing"]["filters"] == [{"column": "region", "op": "in", "value": ["South", "West"]}]
+    assert _filters(out) == [("region", "in", ["South", "West"])]
     assert all(p["role"] == "group" for p in out["assessment"]["coverage"]["parts"] if p["status"] == "value")
 
 
@@ -280,3 +281,74 @@ def test_columns_used_without_being_named_are_listed(profile):
     c = out["assessment"]["coverage"]
     assert _parts(out["assessment"]) == [("chronic absence", "chronic_absence_pct", "used", "predicted")]
     assert c["also_used"] and all(u["role"] == "predictor" for u in c["also_used"])
+
+
+
+def _filters(out):
+    return [(f["column"], f["op"], f["value"]) for f in out["plan"]["preprocessing"]["filters"]]
+
+
+def test_negation_leaves_rows_out_never_keeps_only_them(profile):
+    out, _ = assess("Is student-teacher ratio associated with math proficiency, but not in the Northeast?", profile, DATA)
+    assert _filters(out) == [("region", "!=", "Northeast")]
+    part = out["assessment"]["coverage"]["parts"][-1]
+    assert part["role"] == "filter" and "leaves out the rows where region is Northeast" in part["note"]
+    assert "“not in the Northeast”" in part["note"]
+    out, _ = assess("Is spending higher in non-rural districts?", profile, DATA)
+    assert _filters(out) == [("locale", "!=", "Rural")]
+    out, _ = assess("Is spending associated with grad rate in all regions except the South and the West?", profile, DATA)
+    assert _filters(out) == [("region", "!=", "South"), ("region", "!=", "West")]
+
+
+def test_ordinary_words_are_never_taken_for_category_values():
+    rows = ["person_id,edu_lvl,health status,age,income"]
+    for i in range(120):
+        rows.append(f"P{i},{['Other', 'High school', 'College'][i % 3]},{['Good', 'Fair', 'Poor'][i % 3]},"
+                    f"{20 + i % 50},{20000 + 300 * i}")
+    prof = _profile_csv("survey_words", "\n".join(rows) + "\n")
+    for q in ("Among other factors, is age associated with income?", "For a fair comparison, is age related to income?"):
+        out, _ = assess(q, prof, {"file_id": "s", "name": "survey_words.csv", "sha256": "x"})
+        assert out["plan"]["preprocessing"]["filters"] == [], q
+        assert not any(p["status"] == "value" for p in out["assessment"]["coverage"]["parts"]), q
+
+
+def test_plural_values_and_years(profile):
+    out, _ = assess("Is spending higher in cities than in towns?", profile, DATA)
+    assert out["assessment"]["variables"]["group"] == "locale"
+    assert _filters(out) == [("locale", "in", ["City", "Town"])]
+    out, _ = assess("How does graduation rate differ by region in 2019?", profile, DATA)
+    assert _filters(out) == [("year", "==", 2019)]
+    out, _ = assess("Did graduation rates rise between 2016 and 2020?", profile, DATA)
+    assert out["assessment"]["method"] == "time_trend" and _filters(out) == [("year", "between", [2016, 2020])]
+    assert validate(out["plan"], profile) == ([], [])
+
+
+def test_per_and_between_are_not_groupings(profile):
+    out, _ = assess("Do larger districts spend more per pupil?", profile, DATA)
+    a = out["assessment"]
+    assert a["coverage"]["missing_groups"] == [] and not any("by “pupil”" in r["text"] for r in a["reasons"])
+    assert [p["column"] for p in a["coverage"]["parts"]] == ["per_pupil_spending"]  # one part, not two
+
+
+def test_columns_matched_by_one_word_are_shown_not_called_missing(profile):
+    out, _ = assess("Is spending related to graduation rates in Title I districts?", profile, DATA)
+    spending = next(p for p in out["assessment"]["coverage"]["parts"] if p["text"] == "spending")
+    assert spending["column"] == "per_pupil_spending" and spending["status"] in {"used", "unused"}
+    out, _ = assess("Does teacher experience affect graduation rates?", profile, DATA)
+    part = out["assessment"]["coverage"]["parts"][0]
+    assert part["check"] and "“experience” matched nothing" in part["note"]
+
+
+def test_a_subset_no_column_matches_makes_the_answer_partial(profile):
+    out, _ = assess("Is spending associated with graduation rates in Texas?", profile, DATA)
+    a = out["assessment"]
+    assert a["answerable"] == "partial" and a["coverage"]["missing_restrictions"] == ["Texas"]
+    assert any("subset" in r["text"] for r in a["reasons"])
+
+
+def test_in_filters_must_be_lists(profile):
+    out, _ = assess("Compare graduation rates in the South and the West", profile, DATA)
+    plan = out["plan"]
+    plan["preprocessing"]["filters"][0]["value"] = "South, West"
+    errors, _ = validate(plan, profile)
+    assert any("needs one or more values" in e for e in errors)

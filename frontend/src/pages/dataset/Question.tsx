@@ -17,6 +17,15 @@ const RESULT_TYPE: Record<string, string> = {
   exploratory: "Exploratory — patterns to investigate further",
 };
 
+/** A plan row filter in words ("region is South", "year is from 2016 to 2020"). */
+export function filterText(f: { column: string; op: string; value: unknown }) {
+  const v = f.value;
+  if (f.op === "in" && Array.isArray(v)) return `${f.column} is ${v.join(" or ")}`;
+  if (f.op === "between" && Array.isArray(v)) return `${f.column} is from ${v[0]} to ${v[1]}`;
+  const op = ({ "==": "is", "!=": "is not" } as Record<string, string>)[f.op] ?? f.op;
+  return `${f.column} ${op} ${String(v)}`;
+}
+
 const PART_STATUS: Record<CoveragePart["status"], { label: (p: CoveragePart) => string; cls: string; icon: string }> = {
   used: { label: (p) => p.role ?? "used", cls: "ok", icon: "check" },
   value: { label: (p) => (p.role === "filter" ? "filter" : p.role === "group" ? "group" : "a value"), cls: "info", icon: "info" },
@@ -40,6 +49,7 @@ function CoverageStrip({ c }: { c: NonNullable<Assessment["coverage"]> }) {
               <span aria-hidden="true" className="subtle">→</span>
               {p.column ? <span className="mono small">{p.column}</span> : <span className="small muted">nothing in the data</span>}
               <span className={`badge ${st.cls}`}><Icon name={st.icon} size={11} stroke={2.4} />{st.label(p)}</span>
+              {p.check && <span className="badge warn"><Icon name="alert" size={11} stroke={2.4} />check this</span>}
               {p.note && <span className="cov-note small muted">{p.note}</span>}
             </li>
           );
@@ -87,7 +97,8 @@ export function AssessmentCard({ a, onPlan }: { a: Assessment; onPlan?: () => vo
             </div>
             <div className="stack tight">
               <div className="label">Columns used</div>
-              <dl className="kv">{vars.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd className="mono small">{Array.isArray(v) ? v.join(", ") : String(v)}</dd></div>)}</dl>
+              <dl className="kv">{vars.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd className="mono small">{Array.isArray(v) ? v.join(", ") : String(v)}</dd></div>)}
+                {(a.coverage?.filters ?? []).length > 0 && <><dt>rows</dt><dd className="small">only where {(a.coverage!.filters!).map((f) => filterText(f)).join(" and ")} <span className="subtle">(from the question; editable in the plan)</span></dd></>}</dl>
               <div className="tiny subtle">Matched by {a.mapping_source}. You can change any of these in the plan.</div>
               {a.fallback_reason && <div className="tiny" style={{ color: "var(--warn)" }}>{a.fallback_reason}</div>}
             </div>

@@ -446,7 +446,11 @@ export interface CoveragePart {
   role: string | null;
   status: "used" | "unused" | "value" | "no_column";
   note: string;
+  /** Matched only by a word the column's name shares, while the rest of the phrase matched nothing. */
+  check?: boolean;
 }
+
+export interface PlanFilter { column: string; op: string; value: unknown; source?: string }
 
 export interface Assessment {
   id: string;
@@ -471,7 +475,7 @@ export interface Assessment {
   /** Why the language model was not used (configured, but failed or over a limit). */
   fallback_reason?: string | null;
   /** Every part of the question with the column and role it became (absent on assessments made before 5.1). */
-  coverage?: { parts: CoveragePart[]; also_used: { column: string; role: string }[]; missing_groups: string[] };
+  coverage?: { parts: CoveragePart[]; also_used: { column: string; role: string }[]; missing_groups: string[]; missing_restrictions?: string[]; filters?: PlanFilter[] };
   plan_id?: string;
   provider?: { name?: string; model?: string };
   created_at?: string;
