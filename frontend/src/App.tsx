@@ -13,6 +13,7 @@ import ProjectsPage from "./pages/Projects";
 import RunPage from "./pages/RunPage";
 import ComparePage from "./pages/ComparePage";
 import ReportPage from "./pages/ReportPage";
+import Reproducibility from "./pages/paper/Reproducibility";
 import RunsPage from "./pages/Runs";
 import SettingsPage from "./pages/System";
 import Workspace from "./pages/Workspace";
@@ -110,6 +111,7 @@ export default function App() {
                 <Route path="/papers/new" element={<NewProject kind="paper" />} />
                 <Route path="/papers/:id" element={<PaperProject />} />
                 <Route path="/papers/:id/report" element={<ReportPage kind="paper" />} />
+                <Route path="/papers/:id/reproducibility" element={<Reproducibility />} />
                 <Route path="/datasets/new" element={<NewProject kind="dataset" />} />
                 <Route path="/datasets/:id" element={<DatasetProject />} />
                 <Route path="/datasets/:id/report" element={<ReportPage kind="dataset" />} />

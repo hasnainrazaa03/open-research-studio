@@ -177,7 +177,8 @@ export default function PaperProject() {
           </div>
           <div className="row">
             <Link className="btn sm" to={`/papers/${p.id}/report`}><Icon name="paper" size={14} />Report</Link>
-          <a className="btn sm" href={`/api/projects/${p.id}/export`}><Icon name="download" size={14} />Export project</a>
+            <Link className="btn sm" to={`/papers/${p.id}/reproducibility`}><Icon name="shield" size={14} />Reproducibility exports</Link>
+            <a className="btn sm" href={`/api/projects/${p.id}/export`}><Icon name="download" size={14} />Export project</a>
             <button className="btn sm danger" onClick={() => setDeleting(true)}><Icon name="trash" size={14} />Delete</button>
           </div>
         </div>

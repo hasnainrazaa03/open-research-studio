@@ -72,6 +72,7 @@ export default function ReportPage({ kind: routeKind }: { kind: Kind }) {
       <div className="row between wrap no-print report-actions">
         <Link to={`${base}/${id}`} className="btn sm ghost"><Icon name="chevleft" size={14} />Back to the project</Link>
         <div className="row wrap">
+          {kind === "paper" && <Link className="btn sm" to={`/papers/${id}/reproducibility`}><Icon name="shield" size={14} />Reproducibility exports</Link>}
           <a className="btn sm" href={`/api/projects/${id}/report.md`}><Icon name="download" size={14} />Download Markdown</a>
           <button className={`btn sm ${kind}`} onClick={() => window.print()}><Icon name="paper" size={14} />Print or save as PDF</button>
         </div>

@@ -177,3 +177,33 @@ def get_materials(project_id: str, db: Session = Depends(get_db)) -> dict:
     _paper(db, project_id)
     m = materials(db, project_id)
     return {**m, "data_ref": file_ref(None) if not m["data"] else m["data"]}
+
+
+@router.get("/{project_id}/reproducibility")
+def get_reproducibility(project_id: str, db: Session = Depends(get_db)) -> dict:
+    """The record behind the reproducibility exports (ACRe / SSRP fields, the Data Editors' list of tables and
+    programs, a draft in the CODECHECK format), with each export's file names."""
+    from ..services.papers import certificate
+
+    rec = certificate.build(db, _paper(db, project_id))
+    cols, rows = certificate.tables_programs_rows(rec)
+    return {**rec, "tables_programs": {"columns": cols, "rows": rows},
+            "codecheck_manifest": certificate.codecheck_manifest(rec) if rec.get("ready") else [],
+            "files": [{"name": n, "path": path} for n, (path, _mime) in certificate.FILES.items()]}
+
+
+@router.get("/{project_id}/reproducibility/{name}")
+def download_reproducibility(project_id: str, name: str, db: Session = Depends(get_db)) -> Response:
+    from ..services.papers import certificate
+    from .projects import _stem, attachment
+
+    p = _paper(db, project_id)
+    if name == "bundle.zip":
+        return Response(certificate.bundle(db, p), media_type="application/zip",
+                        headers={"Content-Disposition": attachment(f"{_stem(p.title, 60)}_reproducibility.zip")})
+    if name not in certificate.FILES:
+        raise HTTPException(404, {"message": "Unknown export.",
+                                  "hint": "Use one of: bundle.zip, " + ", ".join(certificate.FILES) + "."})
+    path, mime = certificate.FILES[name]
+    return Response(certificate.render(certificate.build(db, p), name), media_type=f"{mime}; charset=utf-8",
+                    headers={"Content-Disposition": attachment(path.replace("/", "_"))})
