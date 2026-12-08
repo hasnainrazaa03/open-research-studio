@@ -118,6 +118,21 @@ def plan_use_latest_data(plan_id: str, db: Session = Depends(get_db)) -> dict:
     return plan_service.plan_view(db, new)
 
 
+@router.post("/plans/{plan_id}/use-current-repairs")
+def plan_use_current_repairs(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    """Bring an analysis plan up to the dataset's current data repairs (a new draft version when it was approved)."""
+    with _plan_lock:
+        db.expire_all()
+        try:
+            new = plan_service.use_current_repairs(db, _plan(db, plan_id))
+        except plan_service.StaleEdit as exc:
+            raise _stale(exc) from exc
+        except plan_service.PlanError as exc:
+            raise HTTPException(422, {"message": str(exc), "errors": exc.errors}) from exc
+        db.commit()
+    return plan_service.plan_view(db, new)
+
+
 @router.get("/plans/{plan_id}/variants")
 def get_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
     """The decision variants of a reproduction plan: which were run, how each compared, and which could still run."""

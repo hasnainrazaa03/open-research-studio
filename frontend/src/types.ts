@@ -227,6 +227,8 @@ export interface PlanRec {
   code_preview?: string;
   /** Changes whenever the plan changes; sent back on save/approve to detect edits made in another tab. */
   etag?: string;
+  /** Analysis plans: the dataset's repair decisions changed since this plan was drafted, in ways that affect it. */
+  repairs_change?: { from: number; to: number; differs_in: string[] } | null;
   /** Analysis plans: the columns of the data version this plan names. */
   columns?: ColumnProfile[];
 }
@@ -479,6 +481,22 @@ export interface MethodInfo {
   key: string; label: string; result_type: string; when: string; assumptions: string[]; limitations: string[];
 }
 
+/** A proposed data repair and its decision (services/datasets/repairs.py). */
+export interface RepairItem {
+  id: string;
+  kind: "missing_codes" | "placeholders" | "spellings" | "duplicates" | "out_of_range";
+  column: string | null;
+  label: string;
+  why: string;
+  rows: number | null;
+  default: "apply" | "keep";
+  status: "approved" | "declined" | "proposed";
+  decided_at: string | null;
+  changed_since_decision: boolean;
+  applied: boolean;
+}
+export interface RepairState { version: number; items: RepairItem[] }
+
 export interface DatasetState {
   project: Project;
   n_notes: number;
@@ -487,6 +505,7 @@ export interface DatasetState {
   profile: Profile | null;
   profile_version: number | null;
   suggestions: { question: string; method: string; why: string }[];
+  repairs: RepairState | null;
   column_kinds: Record<string, string>;
   assessments: Assessment[];
   plans: PlanRec[];

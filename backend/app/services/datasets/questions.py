@@ -264,7 +264,7 @@ def _role_from_patterns(question: str, mentioned: list[dict]) -> dict:
     return {k: v for k, v in res.items() if v}
 
 
-def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
+def assess(question: str, profile: dict, data_file: dict, repairs: dict | None = None) -> tuple[dict, dict]:
     """Return (assessment, provider_stamp). The assessment contains a draft plan."""
     question = question.strip()[:500]
     cols = {c["name"]: c for c in _cols(profile)}
@@ -426,9 +426,20 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
                                                             "would rest on a minority of rows."})
             st = c.get("stats") or {}
             if st.get("sentinel_values"):
-                reasons.append({"level": "info", "text": f"'{name}' contains missing-data codes "
-                                                         f"({', '.join(str(int(v['value'])) for v in st['sentinel_values'])}); "
-                                                         "the plan treats them as missing."})
+                codes = ', '.join(str(int(v['value'])) for v in st['sentinel_values'])
+                rep = next((i for i in (repairs or {}).get("items", []) if i["id"] == f"missing_codes:{name}"), None)
+                status = rep["status"] if rep else None
+                if status == "declined":
+                    verdict = "partial" if verdict == "yes" else verdict
+                    reasons.append({"level": "warning", "text": f"'{name}' contains values that look like missing-data "
+                                                                f"codes ({codes}). You declined treating them as "
+                                                                "missing, so they are analysed as numbers."})
+                else:
+                    reasons.append({"level": "info", "text": f"'{name}' contains missing-data codes ({codes}); the "
+                                                             "plan treats them as missing" + (
+                                                                 " (approved in Data repairs)." if status == "approved"
+                                                                 else " (a proposed repair: approve or decline it in "
+                                                                      "the Profile)." if status == "proposed" else ".")})
         n = profile["overview"]["n_rows"]
         if n < 30:
             verdict = "partial" if verdict == "yes" else verdict
@@ -510,7 +521,7 @@ def assess(question: str, profile: dict, data_file: dict) -> tuple[dict, dict]:
         "fallback_reason": fallback,
         "coverage": coverage,
     }
-    plan = draft_plan(assessment, profile, data_file) if method else None
+    plan = draft_plan(assessment, profile, data_file, repairs) if method else None
     return {"assessment": assessment, "plan": plan}, stamp
 
 
@@ -553,31 +564,25 @@ def _rationale(method: str, v: dict, cols: dict) -> str:
     return "A descriptive summary is the appropriate first step for this question."
 
 
-def draft_plan(assessment: dict, profile: dict, data_file: dict) -> dict:
+def draft_plan(assessment: dict, profile: dict, data_file: dict, repairs: dict | None = None) -> dict:
+    """``repairs``: the dataset's repair decisions (services/datasets/repairs.py: repair_state). Without them (callers
+    that have no project), the repairs are applied as proposed."""
+    from .repairs import plan_preprocessing, repair_state
+
     method = assessment["method"]
     cols = {c["name"]: c for c in _cols(profile)}
     used = _used_columns(method, assessment["variables"])
-    sentinels = {}
-    normalize = []
-    for name in used:
-        c = cols.get(name, {})
-        sv = (c.get("stats") or {}).get("sentinel_values") or []
-        if sv:
-            sentinels[name] = [v["value"] for v in sv]
-        if (c.get("categories") or {}).get("inconsistent_variants"):
-            normalize.append(name)
+    filters = list((assessment.get("coverage") or {}).get("filters") or [])
+    used_and_filtered = list(dict.fromkeys(used + [f["column"] for f in filters]))
+    if repairs is None:
+        repairs = repair_state(type("NoProject", (), {"state": {}})(), profile)
+    repaired = plan_preprocessing(repairs, used_and_filtered)
     options = dict(METHODS[method]["options"])
     if method == "time_trend":
         t = cols.get(assessment["variables"]["time"], {})
         options["period"] = "year" if t.get("kind") == "year" else (t.get("dates") or {}).get("suggested_period",
                                                                                               "year")
-    preprocessing = {
-        "drop_duplicates": profile["overview"]["n_duplicate_rows"] > 0,
-        "sentinels": sentinels,
-        "normalize_categories": normalize,
-        "missing": "drop_rows",
-        "filters": list((assessment.get("coverage") or {}).get("filters") or []),
-    }
+    preprocessing = {**repaired, "missing": "drop_rows", "filters": filters}
     return {
         "question": assessment["question"],
         "reframed_question": assessment.get("reframed_question"),
@@ -597,19 +602,39 @@ def draft_plan(assessment: dict, profile: dict, data_file: dict) -> dict:
 
 
 def _decisions(pre: dict, profile: dict) -> list[dict]:
+    """The plan's preparation decisions, each marked as approved by you (in Data repairs) or only proposed."""
+    status = {i["id"]: i["status"] for i in (pre.get("repairs") or {}).get("items", [])}
+
+    def ev(repair_id: str) -> tuple[str, str]:
+        if status.get(repair_id) == "approved":
+            return "user", " Approved for this dataset in Data repairs."
+        return "inferred", " A proposed repair: approve or decline it in the Profile (Data repairs)."
+
     out = []
-    if pre["drop_duplicates"]:
+    if pre.get("drop_duplicates"):
+        e, note = ev("duplicates")
         out.append({"id": "drop_duplicates", "text": f"Remove {profile['overview']['n_duplicate_rows']} fully "
-                                                     "duplicated rows", "evidence": "inferred",
-                    "why": "Exact duplicates usually come from data-entry or export errors."})
-    for col, vals in pre["sentinels"].items():
+                                                     "duplicated rows", "evidence": e,
+                    "why": "Exact duplicates usually come from data-entry or export errors." + note})
+    for col, vals in (pre.get("sentinels") or {}).items():
+        e, note = ev(f"missing_codes:{col}")
         out.append({"id": f"sentinel_{col}", "text": f"Treat {', '.join(str(int(v)) if float(v).is_integer() else str(v) for v in vals)} "
-                                                     f"in '{col}' as missing", "evidence": "inferred",
-                    "why": "These look like missing-data codes; confirm with the codebook."})
-    for col in pre["normalize_categories"]:
+                                                     f"in '{col}' as missing", "evidence": e,
+                    "why": "These look like missing-data codes; confirm with the codebook." + note})
+    for col in pre.get("placeholders") or []:
+        e, note = ev(f"placeholders:{col}")
+        out.append({"id": f"placeholders_{col}", "text": f"Treat placeholder text ('NA', '-', blanks) in '{col}' as "
+                                                         "missing", "evidence": e,
+                    "why": "Stored as text, they would be counted as values." + note})
+    for col in pre.get("normalize_categories") or []:
+        e, note = ev(f"spellings:{col}")
         out.append({"id": f"normalize_{col}", "text": f"Standardize capitalization and spacing in '{col}'",
-                    "evidence": "inferred", "why": "Variants like 'Rural' and 'rural ' would otherwise be separate "
-                                                   "groups."})
+                    "evidence": e, "why": "Variants like 'Rural' and 'rural ' would otherwise be separate "
+                                          "groups." + note})
+    for col, rng in (pre.get("out_of_range") or {}).items():
+        out.append({"id": f"out_of_range_{col}", "text": f"Treat values of '{col}' outside "
+                                                         f"{rng.get('low')}–{rng.get('high') if rng.get('high') is not None else '∞'} as missing",
+                    "evidence": "user", "why": "Impossible values; approved for this dataset in Data repairs."})
     out.append({"id": "missing", "text": "Drop rows with missing values in the variables used", "evidence": "inferred",
                 "why": "Listwise deletion is simple and transparent; the number of rows dropped is reported."})
     return out

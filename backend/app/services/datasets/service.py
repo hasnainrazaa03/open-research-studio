@@ -13,6 +13,7 @@ from ..llm import provider_info
 from .methods import method_catalog
 from .overrides import KINDS, column_overrides, effective_profile
 from .questions import suggestions
+from .repairs import repair_state
 
 
 def process_dataset(project_id: str) -> None:
@@ -56,6 +57,7 @@ def dataset_state(db: Session, project: Project) -> dict:
         "profile": profile,
         "profile_version": prof.version if prof else None,
         "suggestions": suggestions(profile) if profile else [],
+        "repairs": repair_state(project, profile) if profile else None,
         "column_kinds": KINDS,
         "assessments": [{**a.data, "id": a.id, "version": a.version, "provider": a.provider,
                          "created_at": a.to_dict()["created_at"]} for a in assessments],

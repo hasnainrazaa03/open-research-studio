@@ -79,6 +79,50 @@ def use_latest_data(db: Session, plan: Plan) -> Plan:
     return update_plan(db, plan, data)
 
 
+def repairs_change(db: Session, plan: Plan) -> dict | None:
+    """For an analysis plan that pins a repair set: whether the dataset's repair decisions have changed since in a way
+    that would change this plan, and how. None when nothing relevant changed (or the plan predates data repairs)."""
+    from .datasets.repairs import differences, plan_preprocessing, repair_state
+
+    pre = plan.data.get("preprocessing") or {}
+    pinned = pre.get("repairs")
+    if plan.kind != "analysis" or pinned is None or plan.status == "superseded":
+        return None
+    project = db.get(Project, plan.project_id)
+    profile = _profile(db, plan)
+    if project is None or profile is None:
+        return None
+    state = repair_state(project, profile)
+    if state["version"] == pinned.get("version"):
+        return None
+    diff = differences(pre, plan_preprocessing(state, ds_codegen._used(plan.data)))
+    if not diff:
+        return None
+    return {"from": pinned.get("version"), "to": state["version"], "differs_in": diff}
+
+
+def use_current_repairs(db: Session, plan: Plan) -> Plan:
+    """A new draft of the plan with the dataset's current data repairs, for review and approval."""
+    from .datasets.questions import _decisions
+    from .datasets.repairs import plan_preprocessing, repair_state
+
+    if plan.kind != "analysis":
+        raise PlanError("Only analysis plans use data repairs.")
+    newer = newer_version(db, plan) if plan.status in {"approved", "superseded"} else None
+    if newer is not None:
+        raise StaleEdit(f"A newer version of this plan already exists (version {newer.version}). Open it and use "
+                        "the current repairs from there.", newer.id)
+    profile = _profile(db, plan)
+    project = db.get(Project, plan.project_id)
+    if profile is None or project is None:
+        raise PlanError(_no_profile_reason(db, plan))
+    data = copy.deepcopy(plan.data)
+    pre = data.setdefault("preprocessing", {})
+    pre.update(plan_preprocessing(repair_state(project, profile), ds_codegen._used(plan.data)))
+    data["decisions"] = _decisions(pre, profile)
+    return update_plan(db, plan, data)
+
+
 def _no_profile_reason(db: Session, plan: Plan) -> str:
     """Why the plan's data file has no profile: still being profiled, or profiling it failed (and why)."""
     project = db.get(Project, plan.project_id)
@@ -104,6 +148,11 @@ def validate_plan(db: Session, plan: Plan) -> tuple[list[str], list[str]]:
             if col in kinds and kinds[col] != was:
                 warnings.append(f"'{col}' was {was} in the data version this plan was approved on; in this version it "
                                 f"is {kinds[col]}. Check the values and the plan before approving.")
+        change = repairs_change(db, plan)
+        if change:
+            warnings.append(f"The dataset's data repairs changed since this plan was drafted (repair set "
+                            f"{change['from']} → {change['to']}); this plan differs in {', '.join(change['differs_in'])}. "
+                            "Its runs keep the repairs it names. Use the current repairs to review it against them.")
         return errors, ([stale] if stale else []) + warnings
     errors = reproduction.validate_plan(plan.data, profile)
     warnings = [stale] if stale else []
@@ -144,6 +193,7 @@ def plan_view(db: Session, plan: Plan) -> dict:
         if newer is not None:
             out["newer"] = {"id": newer.id, "version": newer.version, "status": newer.status}
     if plan.kind == "analysis":
+        out["repairs_change"] = repairs_change(db, plan)
         # The columns of the data version this plan names, for the plan editor's choices.
         prof = _profile(db, plan) or {}
         out["columns"] = [{k: c.get(k) for k in ("name", "kind", "pct_missing", "n_unique", "roles", "dtype")}

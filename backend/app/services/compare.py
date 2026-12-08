@@ -19,7 +19,8 @@ _TOP_IGNORE = {"target", "data", "materials", "provider", "scope_statement", "as
 # Fields at any depth that are provenance or presentation.
 _NESTED_IGNORE = {"sources", "rationale", "evidence", "description", "evidence_original", "user_changed",
                   "from_guide", "outcome_evidence", "controls_source", "key_terms", "verified", "source", "stars",
-                  "reported_raw", "printed_raw", "group_labels", "why", "text", "options_label", "codebook"}
+                  "reported_raw", "printed_raw", "group_labels", "why", "text", "options_label", "codebook",
+                  "repairs"}  # the record of the dataset's repair set; what it changes is compared field by field
 
 _LABELS = {
     "method": "Method", "approach": "Approach", "seed": "Random seed",
@@ -31,6 +32,7 @@ _LABELS = {
     "options.standardize": "Standardize predictors",
     "preprocessing.drop_duplicates": "Remove duplicate rows", "preprocessing.sentinels": "Missing-data codes",
     "preprocessing.normalize_categories": "Standardize category spelling", "preprocessing.filters": "Row filters",
+    "preprocessing.placeholders": "Placeholder text as missing", "preprocessing.out_of_range": "Out-of-range values as missing",
     "sample.filters": "Sample filters", "sample.dropna.enabled": "Drop rows with missing values",
     "sample.transforms": "Transformations", "sample.weights.column": "Weights (default)",
     "sample.standard_errors.type": "Standard errors (default)", "sample.standard_errors.cluster": "Clustered by",
@@ -51,7 +53,10 @@ def _short(v: Any) -> str:
     if isinstance(v, dict):
         if {"column", "op"} <= v.keys():
             val = v.get("value")
-            val = f"{val[0]}–{val[1]}" if isinstance(val, list) and len(val) == 2 else val
+            if v["op"] == "between" and isinstance(val, list) and len(val) == 2:
+                val = f"{val[0]}–{val[1]}"
+            elif v["op"] == "in" and isinstance(val, list):
+                return f"{v['column']} is one of {', '.join(str(x) for x in val)}"
             return f"{v['column']} {'between' if v['op'] == 'between' else v['op']} {val}"
         return "; ".join(f"{k}: {_short(x)}" for k, x in v.items() if k not in _NESTED_IGNORE and k != "id")
     return str(v)

@@ -234,7 +234,7 @@ export default function DatasetProject() {
             {view === "summary" && <span className="small subtle">Inspect the raw rows if anything here looks surprising.</span>}
           </div>
           {view === "raw" ? <RawDataView profile={s.profile} /> : (
-            <ProfileView profile={s.profile} editing={{ projectId: p.id, kinds: s.column_kinds, onChanged: st.reload }} />
+            <ProfileView profile={s.profile} repairs={s.repairs} editing={{ projectId: p.id, kinds: s.column_kinds, onChanged: st.reload }} />
           )}
         </div>
       )}

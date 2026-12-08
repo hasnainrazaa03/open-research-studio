@@ -5,7 +5,7 @@ import { DataTable } from "../../components/DataTable";
 import { Icon } from "../../components/Icon";
 import { Callout, Drawer, ErrorBox, fmtNum, Spinner } from "../../components/ui";
 import { useAsyncAction } from "../../hooks";
-import type { ColumnProfile, Profile } from "../../types";
+import type { ColumnProfile, Profile, RepairState } from "../../types";
 
 /** Lets the user correct a column's inferred type. Corrections apply to new questions and draft plans. */
 export interface TypeEditing { projectId: string; kinds: Record<string, string>; onChanged: () => Promise<void> }
@@ -91,7 +91,59 @@ function ColumnDrawer({ col, onClose, editing }: { col: ColumnProfile; onClose: 
   );
 }
 
-export function ProfileView({ profile, editing }: { profile: Profile; editing?: TypeEditing }) {
+const REPAIR_STATUS = {
+  approved: { label: "Approved", cls: "ok" },
+  declined: { label: "Declined", cls: "" },
+  proposed: { label: "Proposed", cls: "info" },
+} as const;
+
+/** Each data-quality finding with a standard fix: decided once for the dataset, used by every new plan. */
+function DataRepairs({ repairs, editing }: { repairs: RepairState; editing?: TypeEditing }) {
+  const act = useAsyncAction();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  if (!repairs.items.length) return null;
+  const decide = (id: string, decision: "approved" | "declined" | null) => {
+    if (!editing || act.busy) return;
+    setBusyId(id);
+    void act.run(async () => {
+      try { await api.put(`/api/datasets/${editing.projectId}/repairs`, { id, decision }); await editing.onChanged(); } finally { setBusyId(null); }
+    });
+  };
+  const decided = repairs.items.filter((i) => i.status !== "proposed").length;
+  return (
+    <div className="card" id="data-repairs">
+      <div className="card-head"><div className="grow"><h3>Data repairs</h3>
+        <div className="small muted">Decided once for this dataset and used by every new analysis plan; each plan records the repair set it used. Proposed repairs that only clean up obvious codes are applied until you decide; a repair that changes real values waits for your approval.</div></div>
+        <span className="small subtle nowrap">Repair set {repairs.version} · {decided} of {repairs.items.length} decided</span></div>
+      <div className="card-body" style={{ paddingTop: 4, paddingBottom: 4 }}>
+        <ErrorBox error={act.error} />
+        {repairs.items.map((r) => {
+          const st = REPAIR_STATUS[r.status];
+          return (
+            <div key={r.id} className="warn-item">
+              <span className={`badge ${st.cls}`} style={{ minWidth: 82, justifyContent: "center" }}>{st.label}</span>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 560, overflowWrap: "anywhere" }}>{r.label}</div>
+                <div className="small muted">{r.why}{r.rows ? ` Affects ${r.rows.toLocaleString()} row${r.rows === 1 ? "" : "s"}.` : ""}</div>
+                <div className="small" style={{ color: r.applied ? "var(--ok)" : "var(--ink-3)" }}>
+                  {r.applied ? (r.status === "approved" ? "Applied in new plans." : "Applied in new plans until you decide.") : r.status === "declined" ? "Not applied: the values are analysed as they are." : "Not applied unless you approve it."}
+                  {r.changed_since_decision && " You decided this for different values (an earlier data version), so it is proposed again."}
+                </div>
+              </div>
+              {editing && <div className="row" style={{ gap: 6 }}>
+                {r.status !== "approved" && <button className="btn xs" onClick={() => decide(r.id, "approved")} aria-disabled={act.busy} aria-label={`Approve: ${r.label}`}>{busyId === r.id && act.busy ? <Spinner /> : <Icon name="check" size={12} />}Approve</button>}
+                {r.status !== "declined" && <button className="btn xs" onClick={() => decide(r.id, "declined")} aria-disabled={act.busy} aria-label={`Decline: ${r.label}`}>Decline</button>}
+                {r.status !== "proposed" && <button className="btn xs ghost" onClick={() => decide(r.id, null)} aria-disabled={act.busy} aria-label={`Undo the decision: ${r.label}`}>Undo</button>}
+              </div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function ProfileView({ profile, editing, repairs }: { profile: Profile; editing?: TypeEditing; repairs?: RepairState | null }) {
   // Keep the column name, not the object, so the drawer shows the refreshed profile after a type correction.
   const [colName, setColName] = useState<string | null>(null);
   const col = colName ? profile.columns.find((c) => c.name === colName) ?? null : null;
@@ -117,6 +169,7 @@ export function ProfileView({ profile, editing }: { profile: Profile; editing?: 
               {editing && <> <button className="linklike" onClick={() => void api.put(`/api/datasets/${editing.projectId}/column-types`, { column: o.column, kind: null }).then(editing.onChanged)}>Remove this correction</button></>}</li>))}</ul>
         </Callout>
       )}
+      {repairs && <DataRepairs repairs={repairs} editing={editing} />}
       <div className="card">
         <div className="card-head"><h3>Data-quality checks</h3><span className="small subtle">{profile.warnings.length} finding{profile.warnings.length === 1 ? "" : "s"}</span></div>
         <div className="card-body" style={{ paddingTop: 4, paddingBottom: 4 }}>

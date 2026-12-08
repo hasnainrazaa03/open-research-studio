@@ -292,6 +292,14 @@ def dataset_report(db: Session, project: Project) -> dict:
     if corrected:
         data_blocks.append({"type": "list", "title": "Column types you corrected", "items": [
             {"text": f"{c['name']}: {c['kind_inferred']} → {c['kind']}", "evidence": "user"} for c in corrected]})
+    from .datasets.repairs import repair_state
+
+    repairs = repair_state(project, profile)
+    if repairs["items"]:
+        word = {"approved": "approved", "declined": "declined", "proposed": "proposed, not decided"}
+        data_blocks.append({"type": "list", "title": f"Data repairs (repair set {repairs['version']})", "items": [
+            {"text": f"{i['label']}: {word[i['status']]}" + ("" if i["applied"] else " (not applied)"),
+             "evidence": "user" if i["status"] != "proposed" else "inferred"} for i in repairs["items"]]})
     sections.append({"id": "data", "title": "The data", "blocks": data_blocks})
     if profile.get("warnings"):
         sev = {"critical": "Important", "warning": "Warning", "info": "Note"}
@@ -317,6 +325,12 @@ def dataset_report(db: Session, project: Project) -> dict:
             facts.append({"label": "Earlier versions", "value": "; ".join(f"plan v{_plan_v(x)} (run {x.id})" for x in earlier[:5])
                           + " — replaced by the version shown"})
         res.append({"type": "facts", "items": facts})
+        pinned = (snap.get("preprocessing") or {}).get("repairs")
+        if pinned is not None:
+            used_repairs = [i["label"] + (" (approved)" if i["status"] == "approved" else " (proposed)")
+                            for i in pinned.get("items", []) if i.get("applied")]
+            facts.append({"label": "Data repairs", "value": f"repair set {pinned.get('version')}: "
+                          + ("; ".join(used_repairs) if used_repairs else "none applied")})
         if snap.get("causal_language") and not reframed:
             res.append({"type": "callout", "tone": "warn", "text": "This question asks about cause and effect. The result "
                                                                    "below only describes associations in the data."})

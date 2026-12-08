@@ -10,6 +10,7 @@ from ..models import Plan
 from ..services.common import current_profile, file_ref, latest_artifact, latest_file, save_artifact, set_state
 from ..services.datasets.overrides import check_override, column_overrides, effective_profile
 from ..services.datasets.questions import assess
+from ..services.datasets.repairs import decide, repair_state
 from ..services.datasets.service import dataset_state
 from ..services.plans import plan_view
 from .projects import get_project
@@ -43,7 +44,8 @@ def assess_question(project_id: str, body: AssessIn, db: Session = Depends(get_d
     data = latest_file(db, project_id, "data")
     if data is None:
         raise HTTPException(409, {"message": "No dataset has been uploaded.", "hint": "Upload a CSV, Excel (.xlsx) or Parquet file on the project page."})
-    out, stamp = assess(body.question, effective_profile(prof.data, column_overrides(project)), file_ref(data))
+    profile = effective_profile(prof.data, column_overrides(project))
+    out, stamp = assess(body.question, profile, file_ref(data), repair_state(project, profile))
     plan_dict = None
     if out["plan"]:
         out["plan"]["provider"] = stamp
@@ -89,3 +91,30 @@ def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(g
     db.close()  # set_state opens its own session
     set_state(project_id, column_overrides=overrides)
     return {"column_overrides": overrides}
+
+
+class RepairIn(BaseModel):
+    id: str = Field(min_length=1, max_length=600)
+    decision: str | None = None  # approved | declined | None (back to the proposal)
+
+
+@router.put("/{project_id}/repairs")
+def set_repair(project_id: str, body: RepairIn, db: Session = Depends(get_db)) -> dict:
+    """Approve or decline a proposed data repair (once, for the dataset). New plans use the decision; existing plans
+    keep the repairs they were drafted with and say when the decisions changed since."""
+    project = _dataset(db, project_id)
+    prof = current_profile(db, project_id)
+    if prof is None:
+        raise HTTPException(409, {"message": "The dataset has not been profiled yet.", "hint": "Wait for profiling to finish on the project page."})
+    profile = effective_profile(prof.data, column_overrides(project))
+    try:
+        stored = decide(project, profile, body.id, body.decision)
+    except ValueError as exc:
+        raise HTTPException(400, {"message": str(exc), "hint": "Reload the page: the proposed repairs may have changed with a new data version."})
+    db.close()  # set_state opens its own session
+    set_state(project_id, data_repairs=stored)
+    from ..db import session_scope
+    from ..models import Project
+
+    with session_scope() as s2:
+        return repair_state(s2.get(Project, project_id), profile)

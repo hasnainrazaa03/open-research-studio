@@ -27,6 +27,9 @@ def _used(plan: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+PLACEHOLDER_TEXT = ["NA", "N/A", "na", "n/a", "null", "NULL", "None", "-", "."]
+
+
 def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: int = 1) -> str:
     cols = {c["name"]: c for c in profile["columns"]}
     used = _used(plan)
@@ -76,6 +79,16 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
           ""]
 
     L += ["# %% [markdown]", "# ## 2. Prepare the data (decisions listed in the plan)", "# %%"]
+    for col in pre.get("placeholders") or []:
+        if col not in ident:
+            continue
+        c = ident[col]
+        L += [f"# Decision (data repair): treat placeholder text ('NA', 'N/A', '-', blanks) in {comment(col)} as missing",
+              f"_s = df[{lit(c)}].astype('string').str.strip()",
+              f"_ph = df[{lit(c)}].notna() & (_s.isin({lit(PLACEHOLDER_TEXT)}) | (_s == ''))",
+              "n_ph = int(_ph.sum())",
+              f"df.loc[_ph, {lit(c)}] = np.nan",
+              f"log_step(f'Set {{n_ph}} placeholder values to missing in ' + {lit(col)}, df)"]
     for col, vals in (pre.get("sentinels") or {}).items():
         if col not in ident:
             continue
@@ -117,6 +130,22 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
                   f"    RESULT['warnings'].append(f'{{_k}} value{{\"s\" if _k != 1 else \"\"}} of ' + {lit(n)} + f' could not be read "
                   f"as numbers (e.g. {{_ex}}) and {{\"were\" if _k != 1 else \"was\"}} treated as missing.')",
                   f"    print(f'{{_k}} value(s) of ' + {lit(n)} + f' could not be read as numbers (e.g. {{_ex}}); treated as missing')"]
+    for col, rng in (pre.get("out_of_range") or {}).items():
+        if col not in ident:
+            continue
+        c, low, high = ident[col], rng.get("low"), rng.get("high")
+        cond = " | ".join(x for x in ([f"(_x < {lit(float(low))})"] if low is not None else [])
+                          + ([f"(_x > {lit(float(high))})"] if high is not None else []))
+        if not cond:
+            continue
+        L += [f"# Decision (data repair, approved): treat values of {comment(col)} outside "
+              f"{comment(low if low is not None else '-inf')} to {comment(high if high is not None else 'inf')} as missing",
+              f"_x = to_number(df[{lit(c)}])",
+              f"_bad = {cond}",
+              "n_bad = int(_bad.sum())",
+              f"df.loc[_bad, {lit(c)}] = np.nan",
+              f"RESULT['warnings'].append(f'{{n_bad}} out-of-range values of ' + {lit(col)} + ' were treated as missing')",
+              f"log_step(f'Set {{n_bad}} out-of-range values to missing in ' + {lit(col)}, df)"]
     for f in pre.get("filters") or []:
         c = ident.get(f["column"])
         if not c:

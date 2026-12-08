@@ -3,7 +3,8 @@ import { api } from "../../api";
 import { EvidenceBadge } from "../../components/Evidence";
 import { Icon } from "../../components/Icon";
 import { CodePreview, PlanActions, PlanStatus, Validation } from "../../components/PlanCommon";
-import { Callout } from "../../components/ui";
+import { Callout, ErrorBox, Spinner } from "../../components/ui";
+import { useAsyncAction } from "../../hooks";
 import { NewDataBanner } from "../../components/PlanCommon";
 import type { DatasetState, PlanRec, RunLite } from "../../types";
 
@@ -47,6 +48,8 @@ function MultiColumns({ label, value, onChange, columns, kinds, exclude = [] }: 
 const NUMERIC = ["numeric", "binary", "year"];
 const GROUPS = ["categorical", "binary"];
 
+const FILTER_OPS: [string, string][] = [["==", "is"], ["!=", "is not"], [">=", "≥"], ["<=", "≤"], [">", ">"], ["<", "<"], ["in", "is one of"]];
+
 export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }: { initial: PlanRec; state: DatasetState; onChanged: (p: PlanRec) => void; onRun?: (r: RunLite) => void }) {
   const [plan, setPlan] = useState(initial);
   const [data, setData] = useState<any>(structuredClone(initial.data));
@@ -58,6 +61,10 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
   const v = data.variables ?? {};
   const o = data.options ?? {};
   const pre = data.preprocessing ?? {};
+  const repairAct = useAsyncAction();
+  const repairsChange = plan.repairs_change;
+  // Each repair as this plan pinned it: approved for the dataset ("your decision") or only proposed.
+  const repairEv = (id: string) => ((pre.repairs?.items ?? []).find((i: { id: string; status: string }) => i.id === id)?.status === "approved" ? "user" : "inferred");
   const method = state.methods.find((m) => m.key === data.method);
   const setVar = (k: string, val: unknown) => change((d) => { d.variables = { ...d.variables, [k]: val }; });
   const setOpt = (k: string, val: unknown) => change((d) => { d.options = { ...d.options, [k]: val }; });
@@ -149,16 +156,39 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
 
       <div className="plan-section stack">
         <h3>Data preparation</h3>
-        <p className="small muted">Applied to a copy in memory during the run; the uploaded file is never changed. These defaults were inferred from the profile.</p>
+        <p className="small muted">Applied to a copy in memory during the run; the uploaded file is never changed.{" "}
+          {pre.repairs ? <>Uses <a href={`/datasets/${plan.project_id}?step=profile#data-repairs`}>repair set {pre.repairs.version}</a> of this dataset's data repairs (decided once in the Profile). Unticking one here changes only this plan.</> : "These defaults were inferred from the profile."}</p>
+        {repairsChange && (
+          <div className="callout warn" role="status">
+            <Icon name="alert" className="ic" />
+            <div className="grow">
+              <strong>The dataset's data repairs changed since this plan was drafted</strong>
+              <div className="small">Repair set {repairsChange.from} → {repairsChange.to}: this plan differs in {repairsChange.differs_in.join(", ")}. Its runs keep the repairs it names{plan.status === "approved" ? ", so its results stay reproducible" : ""}.</div>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="btn sm" aria-disabled={repairAct.busy} onClick={() => { if (!repairAct.busy) void repairAct.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/use-current-repairs`))); }}>
+                  {repairAct.busy && <Spinner />}Use the current repairs{plan.status === "approved" ? " (new draft)" : ""}</button>
+              </div>
+              <ErrorBox error={repairAct.error} />
+            </div>
+          </div>
+        )}
         <label className="checkbox"><input type="checkbox" checked={!!pre.drop_duplicates} onChange={(e) => change((d) => { d.preprocessing.drop_duplicates = e.target.checked; })} />
-          Remove fully duplicated rows ({state.profile!.overview.n_duplicate_rows} found) <EvidenceBadge ev="inferred" compact /></label>
+          Remove fully duplicated rows ({state.profile!.overview.n_duplicate_rows} found) <EvidenceBadge ev={repairEv("duplicates")} compact /></label>
         {Object.entries(pre.sentinels ?? {}).map(([col, vals]) => (
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.sentinels[col]; })} />
-            Treat {(vals as number[]).join(", ")} in <code>{col}</code> as missing <EvidenceBadge ev="inferred" compact /></label>
+            Treat {(vals as number[]).join(", ")} in <code>{col}</code> as missing <EvidenceBadge ev={repairEv(`missing_codes:${col}`)} compact /></label>
+        ))}
+        {(pre.placeholders ?? []).map((col: string) => (
+          <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { d.preprocessing.placeholders = d.preprocessing.placeholders.filter((x: string) => x !== col); })} />
+            Treat placeholder text ('NA', '-', blanks) in <code>{col}</code> as missing <EvidenceBadge ev={repairEv(`placeholders:${col}`)} compact /></label>
         ))}
         {(pre.normalize_categories ?? []).map((col: string) => (
           <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { d.preprocessing.normalize_categories = d.preprocessing.normalize_categories.filter((x: string) => x !== col); })} />
-            Standardize spelling of categories in <code>{col}</code> <EvidenceBadge ev="inferred" compact /></label>
+            Standardize spelling of categories in <code>{col}</code> <EvidenceBadge ev={repairEv(`spellings:${col}`)} compact /></label>
+        ))}
+        {Object.entries(pre.out_of_range ?? {}).map(([col, rng]) => (
+          <label key={col} className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.out_of_range[col]; })} />
+            Treat values of <code>{col}</code> {(rng as { high: number | null }).high == null ? "below 0" : `outside ${(rng as { low: number }).low}–${(rng as { high: number }).high}`} as missing <EvidenceBadge ev="user" compact /></label>
         ))}
         <div className="small">{data.method === "prediction" ? "Rows with a missing target are dropped; missing feature values are imputed within the training data." : "Rows with missing values in the selected columns are dropped (the number is reported)."}</div>
         <div className="stack tight">
@@ -166,8 +196,15 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
             <div key={i} className="row wrap" style={{ gap: 8 }}>
               <span className="small">Keep rows where</span>
               <select className="select" aria-label={`Filter ${i + 1} column`} style={{ width: 180 }} value={f.column} onChange={(e) => change((d) => { d.preprocessing.filters[i].column = e.target.value; })}>{columns.map((c) => <option key={c.name}>{c.name}</option>)}</select>
-              <select className="select" aria-label={`Filter ${i + 1} comparison`} style={{ width: 90 }} value={f.op} onChange={(e) => change((d) => { d.preprocessing.filters[i].op = e.target.value; })}>{["==", "!=", ">=", "<=", ">", "<"].map((op) => <option key={op}>{op}</option>)}</select>
-              <input className="input" aria-label={`Filter ${i + 1} value`} style={{ width: 140 }} value={f.value} onChange={(e) => change((d) => { d.preprocessing.filters[i].value = e.target.value; })} />
+              <select className="select" aria-label={`Filter ${i + 1} comparison`} style={{ width: 120 }} value={f.op}
+                onChange={(e) => change((d) => { const fl = d.preprocessing.filters[i]; const was = fl.op; fl.op = e.target.value;
+                  if (fl.op === "in" && was !== "in") fl.value = fl.value === "" || fl.value == null ? [] : [String(fl.value)];
+                  if (fl.op !== "in" && was === "in") fl.value = Array.isArray(fl.value) ? (fl.value[0] ?? "") : fl.value; })}>
+                {FILTER_OPS.map(([op, label]) => <option key={op} value={op}>{label}</option>)}</select>
+              <input className="input" aria-label={`Filter ${i + 1} value${f.op === "in" ? "s, separated by commas" : ""}`} style={{ width: f.op === "in" ? 220 : 140 }}
+                value={Array.isArray(f.value) ? f.value.join(", ") : f.value ?? ""}
+                placeholder={f.op === "in" ? "e.g. South, West" : undefined}
+                onChange={(e) => change((d) => { d.preprocessing.filters[i].value = f.op === "in" ? e.target.value.split(",").map((x) => x.trim()).filter((x) => x !== "") : e.target.value; })} />
               <button className="icon-btn" aria-label="Remove filter" onClick={() => change((d) => { d.preprocessing.filters.splice(i, 1); })}><Icon name="x" size={14} /></button>
             </div>
           ))}
