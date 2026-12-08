@@ -386,7 +386,8 @@ def dataset_report(db: Session, project: Project) -> dict:
     # One entry per plan lineage (a plan and its edited versions): the newest successful run, earlier versions noted.
     lineages: dict[str, list[Run]] = {}
     for r in runs:
-        if r.status == "succeeded" and r.plan_id in plans:
+        # Sweep variants are reported beside their primary result, never as a result of their own.
+        if r.status == "succeeded" and r.plan_id in plans and not (plans[r.plan_id].data or {}).get("variant_of"):
             lineages.setdefault(_lineage_root(plans[r.plan_id], plans), []).append(r)
     shown = [rs[0] for rs in lineages.values()]
     shown.sort(key=lambda r: r.created_at, reverse=True)
@@ -460,6 +461,28 @@ def dataset_report(db: Session, project: Project) -> dict:
             facts.append({"label": "Earlier versions", "value": "; ".join(f"plan v{_plan_v(x)} (run {x.id})" for x in earlier[:5])
                           + " — replaced by the version shown"})
         res.append({"type": "facts", "items": facts})
+        from .datasets.sweep import summary as sweep_summary
+
+        sw = sweep_summary(db, plans[r.plan_id], profile)
+        done = [v for v in sw["variants"] if v["run"] and v["run"]["status"] == "succeeded"]
+        if done:
+            names = list(sw["primary"]["values"])[:3]
+
+            def fmt(vals: dict) -> str:
+                return "; ".join(f"{k}: {_fmt(vals[k]['value'], 4)}" + (f" (p {_fmt(vals[k]['p'], 2)})"
+                                                                         if vals[k].get("p") is not None else "")
+                                 for k in names if k in vals) or "—"
+            rows = [["Primary (as planned)", "—", _fmt(sw["primary"]["n_used"]), fmt(sw["primary"]["values"]), "—"]]
+            for v in done:
+                held = [x for x in v["holds"].values() if x is not None]
+                rows.append([f"{v['choice']['label']}: {v['choice']['variant']}", v["choice"]["primary"],
+                             _fmt(v["n_used"]), fmt(v["values"]),
+                             ("yes" if all(held) else f"no ({sum(1 for x in held if not x)} of {len(held)})")
+                             if held else "not judged"])
+            res.append({"type": "table", "title": "Robustness sweep (exploratory: variants of choices the plan settled)",
+                        "columns": ["Analysis", "As planned", "Rows used", "Result", "Same conclusion"],
+                        "rows": rows, "note": sw["rule"] + " The variants were not planned; they show how much the "
+                                                           "result depends on these choices."})
         pinned = (snap.get("preprocessing") or {}).get("repairs")
         if pinned is not None:
             from .datasets.repairs import applied_items

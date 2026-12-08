@@ -6,6 +6,7 @@ import { CodeView } from "./CodeView";
 import { DataTable } from "./DataTable";
 import { EvidenceBadge, Sources } from "./Evidence";
 import { Icon } from "./Icon";
+import { SweepPanel } from "./Sweep";
 import { Callout, fmtDate, fmtNum, Spinner, Tabs } from "./ui";
 
 export const VERDICT: Record<Verdict, { label: string; cls: string; icon: string; help: string }> = {
@@ -486,6 +487,7 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
           ]} />
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :
             <div className="small muted">No results: the run did not complete.</div>)}
+          {tab === "results" && run.kind === "analysis" && run.status === "succeeded" && <SweepPanel run={run} />}
           {tab === "results" && extra}
           {tab === "results" && <NextActions run={run} showLogs={() => setTab("logs")} />}
           {tab === "code" && (

@@ -173,6 +173,37 @@ def run_variants(plan_id: str, db: Session = Depends(get_db)) -> dict:
     return {"run_ids": run_ids}
 
 
+@router.get("/plans/{plan_id}/sweep")
+def get_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    """A dataset analysis's robustness sweep: its result beside each variant of a settled choice (exploratory)."""
+    from ..services.common import current_profile
+    from ..services.datasets import sweep
+
+    plan = _plan(db, plan_id)
+    if plan.kind != "analysis":
+        raise HTTPException(400, {"message": "A robustness sweep is for dataset analyses; reproductions use “Try the "
+                                             "other decisions”."})
+    prof = current_profile(db, plan.project_id)
+    return sweep.summary(db, plan, prof.data if prof else None)
+
+
+@router.post("/plans/{plan_id}/sweep")
+def start_sweep(plan_id: str, db: Session = Depends(get_db)) -> dict:
+    """Approve and start a variant for every settled choice not tried yet (see GET). Each is an ordinary plan and run."""
+    from ..services.common import current_profile
+    from ..services.datasets import sweep
+
+    plan = _plan(db, plan_id)
+    prof = current_profile(db, plan.project_id)
+    if prof is None:
+        raise HTTPException(409, {"message": "The data has no profile yet."})
+    try:
+        run_ids = sweep.run_sweep(db, plan, prof.data)
+    except plan_service.PlanError as e:
+        raise HTTPException(422, {"message": str(e), "errors": e.errors})
+    return {"run_ids": run_ids}
+
+
 @router.delete("/plans/{plan_id}")
 def delete_plan(plan_id: str, db: Session = Depends(get_db)) -> dict:
     plan = _plan(db, plan_id)

@@ -966,6 +966,20 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
             issue = filter_issue(f, cols.get(f.get("column")) or {})
             if issue:
                 (errors if issue[0] == "error" else warnings).append(issue[1])
+    o, pre = plan.get("options") or {}, plan.get("preprocessing") or {}
+    if o.get("cluster") and o["cluster"] not in cols:
+        errors.append(f"Standard errors are clustered by '{o['cluster']}', which is not a column in the data.")
+    if o.get("cluster") and m != "regression":
+        errors.append("Clustered standard errors are available for regressions only.")
+    ol = pre.get("outliers") or {}
+    if ol and ((cols.get(ol.get("column")) or {}).get("kind") != "numeric" or ol.get("mode") not in {"trim", "winsorize"}
+               or not (isinstance(ol.get("lower"), (int, float)) and isinstance(ol.get("upper"), (int, float))
+                       and 0 <= ol["lower"] < ol["upper"] <= 1)):
+        errors.append("Extreme values can be dropped or capped for a numeric column between two percentiles "
+                      "(for example 0.01 and 0.99).")
+    unit = pre.get("one_per_unit") or {}
+    if unit and (unit.get("unit") not in cols or unit.get("time") not in cols):
+        errors.append("One row per unit needs a unit column and a time column that are in the data.")
     pending, _set_aside = unapplied_suggestions(plan)
     for f in pending:
         issue = filter_issue(f, cols.get(f.get("column")) or {})

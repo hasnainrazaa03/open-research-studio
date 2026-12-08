@@ -26,6 +26,10 @@ def _used(plan: dict) -> list[str]:
         out += v.get(k) or []
     for f in plan.get("preprocessing", {}).get("filters", []):
         out.append(f["column"])
+    unit = (plan.get("preprocessing") or {}).get("one_per_unit") or {}
+    out += [c for c in (unit.get("unit"), unit.get("time")) if c]
+    if (plan.get("options") or {}).get("cluster"):
+        out.append(plan["options"]["cluster"])
     return list(dict.fromkeys(out))
 
 
@@ -192,6 +196,26 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
             else:
                 continue
         L.append(f"log_step({lit('Filter: ' + str(f['column']) + ' ' + op + ' ' + str(val))}, df)")
+    unit = pre.get("one_per_unit") or {}
+    if unit and ident.get(unit.get("unit")) and ident.get(unit.get("time")):
+        u, t = ident[unit["unit"]], ident[unit["time"]]
+        L += [f"# Choice: one row per {comment(unit['unit'])} (its latest {comment(unit['time'])}), so units observed many "
+              "times do not count many times",
+              f"df = df.sort_values({lit(t)}, kind='stable').groupby({lit(u)}, as_index=False, sort=False).tail(1)",
+              f"log_step({lit('Kept the latest row of each ' + str(unit['unit']))}, df)"]
+    out = pre.get("outliers") or {}
+    if out and ident.get(out.get("column")) and out.get("mode") in {"trim", "winsorize"}:
+        c, lo_q, hi_q = ident[out["column"]], float(out.get("lower", 0.01)), float(out.get("upper", 0.99))
+        L += [f"# Choice: extreme values of {comment(out['column'])} beyond its {lo_q:.0%}–{hi_q:.0%} percentiles are "
+              + ("dropped" if out["mode"] == "trim" else "set to those percentiles (winsorized)"),
+              f"_x = to_number(df[{lit(c)}])",
+              f"_lo, _hi = _x.quantile({lit(lo_q)}), _x.quantile({lit(hi_q)})"]
+        if out["mode"] == "trim":
+            L += ["df = df[_x.between(_lo, _hi) | _x.isna()]",
+                  f"log_step({lit('Dropped rows with extreme values of ' + str(out['column']))}, df)"]
+        else:
+            L += [f"df[{lit(c)}] = _x.clip(_lo, _hi)",
+                  f"log_step({lit('Capped extreme values of ' + str(out['column']))}, df)"]
     if method == "prediction":
         L += ["# Missing values: rows without the target are dropped; missing feature values are imputed inside",
               "# the model pipeline (fitted on the training rows only).",
@@ -399,13 +423,16 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
         L += ["# Option: numeric predictors standardized (mean 0, SD 1) so coefficients are per 1 SD",
               "for c in NUMERIC:", "    df[c] = (df[c] - df[c].mean()) / df[c].std()"]
     L += [f"FORMULA = {lit(formula)}"]
+    cl = ident.get(o.get("cluster")) if o.get("cluster") else None
+    cov = (f"cov_type='cluster', cov_kwds={{'groups': pd.factorize(df[{lit(cl)}])[0]}}" if cl else "cov_type='HC1'")
+    se_note = (f"Standard errors clustered by {o['cluster']}. " if cl else "Robust (HC1) standard errors. ")
     if binary:
-        L += ["fit = smf.logit(FORMULA, data=df).fit(disp=0, cov_type='HC1')",
+        L += [f"fit = smf.logit(FORMULA, data=df).fit(disp=0, {cov})",
               "margeff = fit.get_margeff().summary_frame()",
               "RESULT['values']['model'] = 'logit'",
               "add_metric('Pseudo R² (McFadden)', fit.prsquared)"]
     else:
-        L += ["fit = smf.ols(FORMULA, data=df).fit(cov_type='HC1')",
+        L += [f"fit = smf.ols(FORMULA, data=df).fit({cov})",
               "RESULT['values']['model'] = 'ols'",
               "add_metric('R²', fit.rsquared, 'Share of variation in the outcome explained by the model')",
               "add_metric('Adjusted R²', fit.rsquared_adj)"]
@@ -428,7 +455,7 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
           "    RESULT['values'][f'coef:{pretty(term)}'] = float(fit.params[term])",
           "    RESULT['values'][f'p:{pretty(term)}'] = float(fit.pvalues[term])",
           "coef = pd.DataFrame(rows)",
-          "note = 'Robust (HC1) standard errors. ' + ('Categorical predictors are compared with their first category '",
+          f"note = {lit(se_note)} + ('Categorical predictors are compared with their first category '",
           "       '(reference): ' + ', '.join(f'{LABEL[c]} = {sorted(df[c].unique())[0]}' for c in CATEGORICAL) if CATEGORICAL else '')",
           "add_table('coefficients', 'Model coefficients' + (' (log-odds)' if RESULT['values']['model'] == 'logit' else ''),",
           "          coef.round(5), note=note)",
