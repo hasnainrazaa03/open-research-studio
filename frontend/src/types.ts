@@ -396,8 +396,13 @@ export interface ResultStatus {
   n_runs: number; n_variants: number; in_progress: boolean;
 }
 
+/** Arithmetic on a table's printed numbers, before anything runs (services/papers/consistency.py). */
+export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row: string; column: string; raw: string; text: string; arithmetic: string }
+export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; checks: string[]; skipped: string[] }
+
 export interface PaperState {
   project: Project;
+  consistency?: Record<string, Consistency>;
   n_notes: number;
   /** Per detected result, by the same rule as the project report: your best own attempt; variants don't count. */
   results: Record<string, ResultStatus>;

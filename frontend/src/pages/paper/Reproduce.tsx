@@ -8,12 +8,40 @@ import { CodePreview, NewDataBanner, PlanActions, PlanStatus, Validation } from 
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
 import { Callout, ErrorBox, Loading, Spinner } from "../../components/ui";
 import { useAsyncAction, useHealth, useResource } from "../../hooks";
-import type { Evidence, PaperState, PlanRec, Target } from "../../types";
+import type { Consistency, Evidence, PaperState, PlanRec, Target } from "../../types";
 
 const TARGET_KIND: Record<string, string> = {
   regression: "Regression table", descriptive: "Descriptive table", summary: "Summary statistics table",
   correlation: "Correlation matrix", model_output: "Model estimates", figure: "Figure",
 };
+
+const CHECK_WORD: Record<string, string> = { percent: "Percentage", grim: "GRIM", range: "Range", stars: "Stars" };
+
+/** Consistency flags on a table's printed numbers: arithmetic, shown before anything runs; never a verdict. */
+function ConsistencyPanel({ c, label }: { c: Consistency; label: string }) {
+  const notes = c.flags.length - c.n_flags;
+  if (!c.flags.length) {
+    return (
+      <div className="small cons-ok"><Icon name="check" size={13} /> Consistency checks: no flags on {c.n_checked} printed value{c.n_checked === 1 ? "" : "s"} ({c.checks.join("; ")}).
+        {c.skipped.length > 0 && <span className="muted"> Not checked: {c.skipped.join(" ")}</span>}</div>
+    );
+  }
+  return (
+    <section className="cons-panel" aria-label={`Consistency checks on ${label}`}>
+      <div className="small"><strong>Consistency checks: {c.n_flags ? `${c.n_flags} flag${c.n_flags === 1 ? "" : "s"}` : ""}{c.n_flags && notes ? " and " : ""}{notes ? `${notes} note${notes === 1 ? "" : "s"}` : ""}</strong>
+        <span className="muted"> on {c.n_checked} printed values. Arithmetic on the numbers as printed, before anything runs: a flag is something to check, not an error in the paper.</span></div>
+      <ul className="clean small cons-list">
+        {c.flags.map((f, i) => (
+          <li key={i}>
+            <span className={`badge ${f.severity === "flag" ? "warn" : ""}`}>{CHECK_WORD[f.kind] ?? f.kind}{f.severity === "note" ? " · note" : ""}</span>{" "}
+            <strong>{f.row}, {f.column}</strong> ({f.raw}): {f.text}
+            {f.arithmetic && <details className="flow-quote"><summary>Show the arithmetic</summary><span className="mono tiny">{f.arithmetic}</span></details>}
+          </li>))}
+      </ul>
+      <div className="tiny muted">Checked: {c.checks.join("; ")}.{c.skipped.length > 0 ? ` Not checked: ${c.skipped.join(" ")}` : ""}</div>
+    </section>
+  );
+}
 
 function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; onPlan: (approach: "template" | "authors_code") => void; busy: boolean }) {
   const runs = state.runs.filter((r) => state.plans.find((p) => p.id === r.plan_id)?.data?.target?.id === t.id);
@@ -22,6 +50,8 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
   const best = status?.run_id ? runs.find((r) => r.id === status.run_id) : undefined;
   const hasPy = state.materials.code.some((c) => c?.name?.toLowerCase().endsWith(".py"));
   const rows = t.table?.rows.slice(0, 6) ?? [];
+  const cons = state.consistency?.[t.id];
+  const flagAt = (row: string, col: string) => cons?.flags.find((f) => f.row === row && f.column === col);
   return (
     <div className="card">
       <div className="card-head">
@@ -44,12 +74,13 @@ function TargetCard({ t, state, onPlan, busy }: { t: Target; state: PaperState; 
             <tbody>{rows.map((r, i) => {
               const under = r.se ?? r.sd ?? r.stat;
               const beside = (col: string) => Object.entries(r.printed_alongside ?? {}).filter(([k]) => k.endsWith(`:${col}`)).map(([, v]) => v).join("  ");
-              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => <td key={j} className="num">{r.values[j]?.raw ?? ""}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>)}</tr>;
+              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => { const fl = flagAt(r.label, c); return <td key={j} className={`num${fl ? " cell-flag" : ""}`}>{r.values[j]?.raw ?? ""}{fl && <span className="cell-flag-mark" title={fl.text}><Icon name="alert" size={11} /><span className="sr-only">consistency {fl.severity}: {fl.text}</span></span>}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>; })}</tr>;
             })}</tbody>
           </table></div>
         )}
         {(t.table?.rows.length ?? 0) > rows.length && <div className="tiny subtle">Showing {rows.length} of {t.table!.rows.length} rows; the plan includes all of them.</div>}
         {(t.table?.notes ?? []).map((n, i) => <div key={i} className="small table-note"><Icon name="alert" size={13} />{n}</div>)}
+        {cons && <ConsistencyPanel c={cons} label={t.label} />}
         <div className="small muted">{t.support_note}</div>
         <div className="row wrap">
           <button className="btn paper" disabled={!t.supported || busy} onClick={() => onPlan("template")}><Icon name="target" size={15} />Plan reproduction</button>
