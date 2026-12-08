@@ -192,7 +192,11 @@ def _robustness(db: Session, run: Run) -> dict | None:
     entries = []
     for n, d in enumerate(decs, 1):
         choice = next((o["label"] for o in d["options"] if o["value"] == d["choice"]), str(d["choice"]))
+        code_src = next((x for x in d.get("sources") or [] if (x or {}).get("kind") == "code"), None)
         entries.append({"entry_id": n, "decision_id": d["id"], "question": d.get("question"),
+                        # Where the authors' own code makes this choice, as the ACRe Guide asks (file and line in the
+                        # original package), when the evidence came from it.
+                        "original_file": (code_src or {}).get("file_name"), "original_line": (code_src or {}).get("line"),
                         "file_name": _program(base_run), "line_number": _decision_line(base_run.code, d),
                         "choice_type": CHOICE_TYPE.get(d.get("kind"), "methods - other"), "choice_value": choice,
                         "choice_range": ", ".join(o["label"] for o in d["options"]), "source": "original",
@@ -471,12 +475,13 @@ def _state(i: dict) -> str:
 
 def robustness_log_rows(rec: dict) -> tuple[list[str], list[list]]:
     cols = ["display_item", "entry_id", "file_name", "line_number", "choice_type", "choice_value", "choice_range",
-            "source"]
+            "source", "original_file", "original_line"]
     rows = []
     for i in rec.get("items", []):
         for e in (i.get("robustness") or {}).get("entries", []):
             rows.append([i["label"], e["entry_id"], e["file_name"], e["line_number"], e["choice_type"],
-                         e["choice_value"], e["choice_range"], e["source"]])
+                         e["choice_value"], e["choice_range"], e["source"], e.get("original_file"),
+                         e.get("original_line")])
     return cols, rows
 
 
@@ -556,10 +561,14 @@ def ssrp_markdown(rec: dict) -> str:
         rb = i["robustness"]
         L += [f"### {_md(i['label'])}", "",
               f"Open decisions of the base plan “{_md(rb['base_title'])}” (plan {rb['base_plan_id']}), in the ACRe "
-              "Guide's fields. A line number points into the base plan's program.", ""]
-        L += _table(["entry_id", "file_name", "line_number", "choice_type", "choice_value", "choice_range", "source"],
+              "Guide's fields. file_name and line_number point into the base plan's program in this bundle; where the "
+              "authors' code makes the same choice, “in the authors' code” gives its file and line.", ""]
+        L += _table(["entry_id", "file_name", "line_number", "choice_type", "choice_value", "choice_range", "source",
+                     "in the authors' code"],
                     [[e["entry_id"], e["file_name"], e["line_number"], e["choice_type"], e["choice_value"],
-                      e["choice_range"], e["source"]] for e in rb["entries"]])
+                      e["choice_range"], e["source"],
+                      f"{e['original_file']}:{e['original_line']}" if e.get("original_file") else ""]
+                     for e in rb["entries"]])
         res = []
         for r in rb["results"]:
             changed = "base plan" if r["is_base"] else "entry " + ", ".join(str(x) for x in r["entries_changed"])
