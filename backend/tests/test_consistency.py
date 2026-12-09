@@ -301,3 +301,82 @@ def test_dismissals_hold_for_one_severity():
     became_flag = {"flags": [{"kind": "grim", "severity": "flag", "row_index": 2, "col_index": 0}]}
     out = apply_dismissals(became_flag, "t1", dismissed)
     assert out["n_dismissed"] == 0 and out["n_flags"] == 1                    # shown again once it is a flag
+
+
+def test_fourth_round_of_false_flags_stays_quiet():
+    """The third re-check's correct tables: measurements printed as mean (SD) under an "n (%)" column heading, odds
+    ratios under a plain heading or named in the text, weighting said outside the note (and "body weight" is not
+    weighting), legends listed in reverse, "Ns vary", row percentages, and n/N (%) cells checked exactly."""
+    def cell(raw: str) -> dict:
+        first = raw.split()[0].replace(",", "") if raw else ""
+        return {"raw": raw, "value": float(first.split("/")[0]) if first[:1].isdigit() else None, "decimals": 0}
+    clin = {"label": "Table 1", "page": 1, "note": "Values are n (%) unless otherwise indicated; age and body weight are "
+            "mean (SD), blood pressure mean ± SD.", "table": {
+        "classification": "descriptive", "layout": "columns",
+        "columns": ["Control (N = 200) n (%)", "Treatment (N = 180) n (%)"],
+        "rows": [{"label": "Female", "kind": "value", "values": [cell("97 (48.5)"), cell("140 (77.8)")]},
+                 {"label": "Age, years", "kind": "value", "values": [cell("54 (12)"), cell("55 (11)")]},
+                 {"label": "Systolic blood pressure, mmHg", "kind": "value", "values": [cell("128.4 ± 15.2"), cell("131.0 ± 16.1")]},
+                 {"label": "Body weight, kg", "kind": "value", "values": [cell("82 (10)"), cell("80 (11)")]},
+                 {"label": "Children", "kind": "value", "values": [cell("54 (12)"), cell("55 (11)")]}]}}
+    res = table_checks(clin, None, {}, None)
+    assert res["n_flags"] == 0 and res["n_checked"] == 4, res          # Female, and Children (as notes)
+    assert any("printed under an “n (%)” column heading" in x for x in res["skipped"])
+    # A count found only through the heading is never a sure flag ("Children 54 (12)" is 27% of 200).
+    no_note = {**clin, "note": ""}
+    kids = [f for f in table_checks(no_note, None, {}, None)["flags"] if f["row"] == "Children"]
+    assert kids and all(f["severity"] == "note" for f in kids) and "column heading" in kids[0]["text"]
+
+    legend = " * p<0.1, ** p<0.05, *** p<0.01."
+    ors = {"label": "Table 1", "page": 2, "title": "Logistic regression of employment", "note": "Standard errors in "
+           "parentheses." + legend, "table": {"classification": "regression", "layout": "columns", "columns": ["(1)"],
+                                               "rows": [_row("Training", "0.100***", se=["(0.040)"]) | {"group": "Odds ratios"}]}}
+    assert table_checks(ors, None, None, None)["flags"] == []
+    text = {"sentences": [{"page": 2, "text": "We report odds ratios from logistic models in Table 1."}]}
+    plain = {**ors, "table": {**ors["table"], "rows": [_row("Training", "0.100***", se=["(0.040)"])]}}
+    assert table_checks(plain, text, None, None)["flags"] == [] and table_checks(plain, None, None, None)["n_flags"] == 1
+    for note in ("*, ** and *** denote significance at the 1%, 5% and 10% levels respectively.",
+                 "Significance levels: * 1%, ** 5%, *** 10%."):
+        rev = {**plain, "note": "Standard errors in parentheses. " + note,
+               "table": {**plain["table"], "rows": [_row("Training", "0.170***", se=["(0.100)"])]}}
+        res = table_checks(rev, None, None, None)
+        assert res["n_flags"] == 0 and any("weaker levels" in x for x in res["skipped"]), (note, res)
+
+    female = {"columns": [{"name": "female", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}}]}
+    wt = {"variables": [{"name": "female", "label": "female"}]}
+
+    def share_table(**kw) -> dict:
+        t = {"label": "Table 1", "page": 1, "note": "", "title": "Sample characteristics", "table": {
+            "classification": "descriptive", "layout": "columns", "columns": ["Men (N = 20)"],
+            "rows": [_row("Female (%)", "52.0")]}}
+        t.update({k: v for k, v in kw.items() if k != "columns"})
+        if "columns" in kw:
+            t["table"]["columns"] = kw["columns"]
+        return t
+    assert table_checks(share_table(), None, wt, female)["n_flags"] == 1          # planted: 52.0% of 20 is impossible
+    for t in (share_table(title="Weighted sample characteristics"), share_table(columns=["Men (N = 20) weighted %"]),
+              share_table(note="Percentages are population estimates using the survey design."),
+              share_table(note="Ns vary due to missing data."), share_table(note="Item non-response varies.")):
+        assert table_checks(t, None, wt, female)["n_flags"] == 0, t
+    bw = {"label": "Table 2", "page": 1, "note": "Body weight is the mean in kilograms.", "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["All (N = 180)"],
+        "rows": [{"label": "Low birth weight, n (%)", "kind": "value", "values": [cell("30 (16.7)")]}]}}
+    res = table_checks(bw, None, {}, None)
+    assert res["n_checked"] == 1 and not any("weighted" in x for x in res["skipped"])   # not weighting
+
+    rowpct = {"label": "Table 2", "page": 1, "note": "Row percentages; each row sums to 100%.", "table": {
+        "classification": "descriptive", "layout": "columns", "columns": ["T2DM (N = 207) n (%)", "Other (N = 5259) n (%)"],
+        "rows": [{"label": "Employed", "kind": "value", "values": [cell("195 (3.8)"), cell("4952 (96.2)")]}]}}
+    res = table_checks(rowpct, None, {}, None)
+    assert res["flags"] == [] and any("row percentages" in x for x in res["skipped"])
+    slash = {"label": "Table 2", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+             "columns": ["Control", "Treatment"], "rows": [
+                 {"label": "Smoker, n/N (%)", "kind": "value", "values": [cell("30/190 (15.8)"), cell("27/180 (15.0)")]},
+                 {"label": "Readmitted, n/N (%)", "kind": "value", "values": [cell("20/200 (10.0)"), cell("18/180 (12.0)")]}]}}
+    res = table_checks(slash, None, {}, None)
+    assert res["n_checked"] == 4 and [(f["row"], f["col_index"], f["severity"]) for f in res["flags"]] == [
+        ("Readmitted, n/N (%)", 1, "flag")]                                      # 18/180 is 10.0%, not 12.0
+    inner = {"label": "Table 6", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+             "columns": ["T2DM (n = 207) men (N = 5,466)"],
+             "rows": [{"label": "Married, n (%)", "kind": "value", "values": [cell("157 (75.8)")]}]}}
+    assert table_checks(inner, None, {}, None)["flags"] == []                   # 157 of 207, the inner group

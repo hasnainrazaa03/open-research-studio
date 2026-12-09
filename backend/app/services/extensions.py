@@ -9,6 +9,8 @@ The paper project is never changed: its coverage and verdicts ignore extensions,
 """
 from __future__ import annotations
 
+import re
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -126,12 +128,16 @@ def extend(db: Session, run: Run) -> Project:
     if sf is None or not file_path(sf).exists():
         raise ExtendError("The data file this reproduction ran on is no longer stored.")
     rows = (run.comparison or {}).get("rows") or []
-    provenance = {"project_id": run.project_id, "run_id": run.id, "paper_title": paper_title, "n_rows": len(rows),
+    provenance = {"project_id": run.project_id, "run_id": run.id, "run_created_at": iso(run.created_at),
+                  "run_title": run.title, "paper_title": paper_title, "n_rows": len(rows),
                   "target_label": target.get("label"), "target_title": target.get("title"), "verdict": verdict,
                   "n_matched": (run.comparison or {}).get("n_matched"), "n_checked": (run.comparison or {}).get("n_checked"),
                   "created_at": iso(utcnow()), "is_sample": bool(paper and paper.is_sample)}
-    k = len(extensions_of(db, run.project_id, run.id))  # a second extension of the same run is told apart
-    title = f"Extension{f' {k + 1}' if k else ''} of {target.get('label') or 'a result'}: {paper_title}"[:200]
+    # Extensions of the same result of the paper are numbered, never reusing the number of one that still exists.
+    same = [e for e in extensions_of(db, run.project_id) if e.get("target_label") == target.get("label")]
+    nums = [int(m.group(1)) if (m := re.match(r"Extension (\d+) of", e.get("title") or "")) else 1 for e in same]
+    k = max(nums) + 1 if nums else 1
+    title = f"Extension{f' {k}' if k > 1 else ''} of {target.get('label') or 'a result'}: {paper_title}"[:200]
     proj = Project(kind="dataset", title=title, is_sample=bool(paper and paper.is_sample),
                    description=(f"An extension of the reproduction of {target.get('label')} in “{paper_title}” "
                                 f"(run {run.id}, {VERDICT_WORD[verdict]}). Results here go beyond the paper and are "
@@ -149,7 +155,7 @@ def extend(db: Session, run: Run) -> Project:
 def create_pending_plan(project_id: str) -> None:
     """After an extension's data is profiled: its draft plan, built from the reproduced plan."""
     from ..db import session_scope
-    from .common import current_profile, file_ref, latest_file, set_state
+    from .common import current_profile, file_ref, latest_file, set_state, update_state
     from .datasets.overrides import column_overrides, effective_profile, override_notes
     from .datasets.questions import draft_plan
 
@@ -178,12 +184,14 @@ def create_pending_plan(project_id: str) -> None:
             if spec.get("model") == "ols" and out_col and out_col.get("kind") == "binary":
                 # The reproduction fitted a linear probability model (OLS); a 0/1 outcome would be fitted as a logit
                 # here, so it is analysed as a number to keep the same estimator.
-                overrides = {**column_overrides(proj), v["outcome"]: "numeric"}
-                notes = {**override_notes(proj), v["outcome"]: (
-                    "Set by the app when this extension was made: analysed as a number so that the model stays a "
-                    "linear probability model (OLS), as in the reproduction.")}
-                set_state(project_id, column_overrides=overrides, column_override_notes=notes)
-                profile = effective_profile(prof.data, overrides)
+                why = ("Set by the app when this extension was made: analysed as a number so that the model stays a "
+                       "linear probability model (OLS), as in the reproduction.")
+                y = v["outcome"]
+                # Merged under the state lock with whatever the researcher changed meanwhile.
+                update_state(project_id, lambda st: {
+                    "column_overrides": {**(st.get("column_overrides") or {}), y: "numeric"},
+                    "column_override_notes": {**(st.get("column_override_notes") or {}), y: why}})
+                profile = effective_profile(prof.data, {**column_overrides(proj), y: "numeric"})
                 ext["differences"] = (ext.get("differences") or []) + [
                     f"{v['outcome']} is 0/1; it is analysed as a number so that the model stays a linear "
                     "probability model (OLS), as in the reproduction (its type is set in the Profile)."]

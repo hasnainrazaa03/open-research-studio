@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Plan
-from ..services.common import current_profile, file_ref, latest_artifact, latest_file, save_artifact, set_state
+from ..services.common import update_state, current_profile, file_ref, latest_artifact, latest_file, save_artifact, set_state
 from ..services.datasets.overrides import check_override, column_overrides, effective_profile
 from ..services.datasets.questions import assess
 from ..services.datasets.repairs import decide, repair_state
@@ -72,26 +72,25 @@ def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(g
     prof = current_profile(db, project_id)
     if prof is None:
         raise HTTPException(409, {"message": "The dataset has not been profiled yet.", "hint": "Wait for profiling to finish on the project page; if it failed, upload the file again or retry there."})
-    overrides = column_overrides(project)
     in_data = any(c["name"] == body.column for c in prof.data["columns"])
-    if body.kind is None and not in_data and body.column in overrides:
-        # A correction left over from an earlier data version whose column is gone: allow removing it.
-        overrides.pop(body.column, None)
-        db.close()
-        set_state(project_id, column_overrides=overrides)
-        return {"column_overrides": overrides}
-    err = check_override(prof.data, body.column, body.kind)
-    if err:
-        raise HTTPException(400, err)
-    inferred = next(c["kind"] for c in prof.data["columns"] if c["name"] == body.column)
-    if body.kind is None or body.kind == inferred:
-        overrides.pop(body.column, None)
-    else:
-        overrides[body.column] = body.kind
-    notes = {k: v for k, v in ((project.state or {}).get("column_override_notes") or {}).items() if k != body.column}
-    db.close()  # set_state opens its own session
-    set_state(project_id, column_overrides=overrides, column_override_notes=notes)  # the type is yours from now on
-    return {"column_overrides": overrides}
+    if not (body.kind is None and not in_data and body.column in column_overrides(project)):
+        err = check_override(prof.data, body.column, body.kind)
+        if err:
+            raise HTTPException(400, err)
+    inferred = next((c["kind"] for c in prof.data["columns"] if c["name"] == body.column), None)
+    db.close()  # update_state opens its own session
+
+    def change(state: dict) -> dict:
+        # Read and written under the state lock: simultaneous changes to other columns are all kept.
+        overrides = {str(k): str(v) for k, v in (state.get("column_overrides") or {}).items()}
+        if body.kind is None or body.kind == inferred or not in_data:
+            overrides.pop(body.column, None)  # (a correction left over from an earlier data version is just removed)
+        else:
+            overrides[body.column] = body.kind
+        notes = {k: v for k, v in (state.get("column_override_notes") or {}).items() if k != body.column}
+        return {"column_overrides": overrides, "column_override_notes": notes}  # the type is yours from now on
+    updates = update_state(project_id, change) or {}
+    return {"column_overrides": updates.get("column_overrides", {})}
 
 
 class RepairIn(BaseModel):
@@ -115,11 +114,14 @@ def set_repair(project_id: str, body: RepairIn, db: Session = Depends(get_db)) -
                                              "replaced, so it now covers other values).",
                                   "hint": "Reload the page and decide on the repair as it is now.", "code": "stale"})
     try:
-        stored = decide(project, profile, body.id, body.decision)
+        decide(project, profile, body.id, body.decision)  # refused here, with its reason, if it cannot be decided
     except ValueError as exc:
         raise HTTPException(400, {"message": str(exc), "hint": "Reload the page: the proposed repairs may have changed with a new data version."})
-    db.close()  # set_state opens its own session
-    set_state(project_id, data_repairs=stored)
+    db.close()  # update_state opens its own session
+    from types import SimpleNamespace
+
+    # Decided again on the state as it is under the lock, so simultaneous decisions on other repairs are all kept.
+    update_state(project_id, lambda st: {"data_repairs": decide(SimpleNamespace(state=st), profile, body.id, body.decision)})
     from ..db import session_scope
     from ..models import Project
 

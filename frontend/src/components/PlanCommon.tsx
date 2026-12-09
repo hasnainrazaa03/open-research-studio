@@ -59,12 +59,29 @@ export function ExposureList({ e }: { e: Exposure }) {
   );
 }
 
+/** What a commit panel hands to the panel of the newer version it loads ("Load the latest version"), which may be
+ *  a new component: the expectation typed so far, and that it should open with focus on its commit button. */
+let carried: { expect: string } | null = null;
+
 /** Commit an approved plan before its first run: a local record of the plan and of what had been seen. */
 export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChanged: (p: PlanRec) => void; dirty: boolean }) {
   const act = useAsyncAction();
-  const [expect, setExpect] = useState("");
+  const [expect, setExpect] = useState(() => carried?.expect ?? "");
+  const [reopened] = useState(() => carried !== null);
   const doneRef = useRef<HTMLDivElement>(null);
   const commitRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!reopened) return;
+    carried = null;
+    requestAnimationFrame(() => commitRef.current?.focus());
+  }, [reopened]);
+  const loadLatest = () => act.run(async () => {
+    carried = { expect };
+    onChanged(await api.get<PlanRec>(`/api/plans/${String((act.error as ApiError).data.latest_id ?? plan.id)}`));
+    requestAnimationFrame(() => {  // the same panel, kept: focus here (a new panel focuses itself on mount)
+      if (commitRef.current?.isConnected) { carried = null; commitRef.current.focus(); }
+    });
+  });
   const c = plan.commitment;
   const stale = isStale(act.error);
   if (c) {
@@ -77,7 +94,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   }
   if (plan.status !== "approved" || plan.commit_block || !plan.exposure_preview || dirty) return null;
   return (
-    <Disclosure summary="Commit this plan before running it (optional)">
+    <Disclosure summary="Commit this plan before running it (optional)" open={reopened}>
       <div className="stack tight commit-panel">
         <div className="small muted">A commitment keeps this exact plan and a record of what you had already seen. The report then lists its runs as pre-committed and every other run of this analysis as exploratory, with how its plan deviates. It is kept on this computer with this computer's clock, so it is not proof of time; share its fingerprint with someone if you need that.</div>
         <label className="small" htmlFor={`expect-${plan.id}`}><strong>What do you expect to find, and what would change your mind?</strong> (optional)</label>
@@ -85,7 +102,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
         <div className="small"><strong>Recorded as already seen:</strong></div>
         <ExposureList e={plan.exposure_preview} />
         <ErrorBox error={act.error} />
-        {stale && <div><button className="btn sm" onClick={() => act.run(async () => { onChanged(await api.get<PlanRec>(`/api/plans/${String((act.error as ApiError).data.latest_id ?? plan.id)}`)); requestAnimationFrame(() => commitRef.current?.focus()); })}>
+        {stale && <div><button className="btn sm" onClick={() => void loadLatest()}>
           <Icon name="refresh" size={13} />Load the latest version</button></div>}
         <div><button ref={commitRef} className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
           {act.busy && <Spinner />}<Icon name="lock" size={13} />Commit plan v{plan.version}</button></div>

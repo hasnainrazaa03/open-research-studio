@@ -213,8 +213,11 @@ def paper_report(db: Session, project: Project) -> dict:
             if not cons["n_checked"]:
                 value = "Nothing could be checked in this table." + (" " + " ".join(cons["skipped"]) if cons["skipped"] else "")
             else:
-                value = ((f"{len(flags)} flag{'s' if len(flags) != 1 else ''}" if flags else "No flags")
+                value = ((f"{len(flags)} flag{'s' if len(flags) != 1 else ''}" if flags else
+                          "No open flags" if gone else "No flags")
                          + (f" and {len(cnotes)} note{'s' if len(cnotes) != 1 else ''}" if cnotes else "")
+                         + (f" ({len(gone)} finding{'s' if len(gone) != 1 else ''} marked not applicable by the "
+                            "researcher, listed below)" if gone else "")
                          + f" on the printed numbers ({cons['n_checked']} value{'s' if cons['n_checked'] != 1 else ''} "
                          "checked: " + "; ".join(cons["checks"]) + ")."
                          + (" Not checked: " + " ".join(cons["skipped"]) if cons["skipped"] else ""))
@@ -499,7 +502,7 @@ def dataset_report(db: Session, project: Project) -> dict:
         d_in = _data_of(r)
         from .datasets.questions import METHODS
 
-        facts = [{"label": "Method", "value": _method_text(r, snap, METHODS, override_notes(project))},
+        facts = [{"label": "Method", "value": _method_text(r, snap, METHODS, profile)},
                  {"label": "Run", "value": f"{r.id} · {_when(r.created_at)} · plan v{_plan_v(r)}"},
                  {"label": "Data", "value": (f"{d_in.get('path', '').removeprefix('inputs/')} · version {d_in.get('version')}"
                                              f" · sha256 {str(d_in.get('sha256', ''))[:12]}…"
@@ -590,7 +593,7 @@ def dataset_report(db: Session, project: Project) -> dict:
     return _wrap(project, file_name, headline, sections)
 
 
-def _method_text(r: Run, snap: dict, methods: dict, notes: dict | None = None) -> str:
+def _method_text(r: Run, snap: dict, methods: dict, profile: dict | None = None) -> str:
     """The method as run: which regression estimator, and how its standard errors were computed."""
     label = (methods.get(snap.get("method")) or {}).get("label") or r.title.split(":")[0]
     if snap.get("method") != "regression":
@@ -602,7 +605,8 @@ def _method_text(r: Run, snap: dict, methods: dict, notes: dict | None = None) -
         return f"Logistic regression, {se}"
     if model == "ols":
         y = (snap.get("variables") or {}).get("outcome")
-        lpm = bool(y and "linear probability" in (notes or {}).get(y, ""))  # a 0/1 outcome kept as a number
+        col = next((c for c in (profile or {}).get("columns", []) if c["name"] == y), {})
+        lpm = col.get("n_unique") == 2  # OLS on a 0/1 outcome analysed as a number
         return f"OLS regression{' (a linear probability model)' if lpm else ''}, {se}"
     return label
 

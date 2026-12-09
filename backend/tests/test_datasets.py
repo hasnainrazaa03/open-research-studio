@@ -462,5 +462,21 @@ def test_malformed_plans_are_refused_before_saving_and_opposite_filters_do_not_a
         data["preprocessing"]["filters"] = [{"column": "grad_rate", "op": ">", "value": "1e999"}]
         view = client.put(f"/api/plans/{plan['id']}", json={"data": data}).json()
         assert any("finite number" in e for e in view["errors"])
+        for value in (None, ""):
+            data["preprocessing"]["filters"] = [{"column": "grad_rate", "op": "==", "value": value}]
+            view = client.put(f"/api/plans/{view['id']}", json={"data": data}).json()
+            assert any("needs a value" in e for e in view["errors"]), (value, view["errors"])
+
+        # Simultaneous corrections of different columns are all kept (read and written under the state lock).
+        from concurrent.futures import ThreadPoolExecutor
+
+        cols = [c["name"] for c in client.get(f"/api/datasets/{p['id']}").json()["profile"]["columns"]
+                if c["kind"] == "numeric"][:6]
+        with ThreadPoolExecutor(6) as ex:
+            codes = list(ex.map(lambda c: client.put(f"/api/datasets/{p['id']}/column-types",
+                                                     json={"column": c, "kind": "categorical"}).status_code, cols))
+        assert codes == [200] * len(cols)
+        kept = client.get(f"/api/datasets/{p['id']}").json()["project"]["state"]["column_overrides"]
+        assert set(cols) <= set(kept), (cols, kept)
     finally:
         client.delete(f"/api/projects/{p['id']}")

@@ -69,10 +69,15 @@ def test_a_matched_reproduction_extends_into_a_labelled_dataset_project(client):
         assert prev[0]["id"] == main["id"] and prev[0]["same_analysis"] is False
         again = client.post(f"/api/runs/{main['id']}/extend?again=true").json()["project_id"]
         assert client.get(f"/api/datasets/{again}").json()["project"]["title"].startswith("Extension 2 of")
+        third = client.post(f"/api/runs/{main['id']}/extend?again=true").json()["project_id"]
+        client.delete(f"/api/projects/{again}")                                  # numbers are not reused
+        fourth = client.post(f"/api/runs/{main['id']}/extend?again=true").json()["project_id"]
+        assert client.get(f"/api/datasets/{fourth}").json()["project"]["title"].startswith("Extension 4 of"), third
         # Once the paper project is deleted, the extension still records the reproduction it started from.
         client.delete(f"/api/projects/{paper_id}")
         prev = client.get(f"/api/plans/{other['plan']['id']}").json()["exposure_preview"]["earlier_runs"]
         assert prev[0]["id"] == main["id"] and "has since been deleted" in prev[0]["title"]
+        assert prev[0]["created_at"] == main["created_at"]                        # the reproduction's own date
         assert client.get(f"/api/runs/{run['id']}").json()["extension_source_exists"] is False
     finally:
         for p in client.get("/api/workspace").json()["projects"]:

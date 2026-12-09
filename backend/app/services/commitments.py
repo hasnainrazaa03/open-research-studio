@@ -112,7 +112,7 @@ def exposure(db: Session, project: Project, plan: Plan) -> dict:
                                "title": f"Reproduction of {ext.get('target_label') or 'a result'} in "
                                         f"“{ext.get('paper_title') or 'the paper'}” (the reproduction this extends; its "
                                         "paper project has since been deleted)",
-                               "created_at": ext.get("created_at"), "status": "succeeded",
+                               "created_at": ext.get("run_created_at"), "status": "succeeded",
                                "result": f"{word}{counts}", "same_analysis": same,
                                "shared_variables": sorted(mine & _variables(start.data if start else {}))})
     questions = [a.data.get("question") for a in db.scalars(
@@ -258,6 +258,19 @@ def deviations(c: dict, snap: dict, run: Run) -> list[dict]:
                 continue
         if d["path"] == "approach":
             d = {**d, "a": APPROACH.get(d["a"], d["a"]), "b": APPROACH.get(d["b"], d["b"])}
+        if d["path"] == "preprocessing.sentinels" or d["path"].startswith("preprocessing.sentinels."):
+            # Per column, in words: codes such as 999 treated as missing, or analysed as numbers.
+            ca = (committed.get("preprocessing") or {}).get("sentinels") or {}
+            cb = (mine.get("preprocessing") or {}).get("sentinels") or {}
+
+            def words(x) -> str:
+                return f"treated as missing ({', '.join(map(str, x))})" if x else "analysed as numbers"
+            for col in sorted(set(ca) | set(cb)):
+                key = f"preprocessing.sentinels.{col}"
+                if ca.get(col) != cb.get(col) and (both is None or col in both) and not any(x["path"] == key for x in devs):
+                    devs.append({"path": key, "label": f"Missing-data codes in {col}", "a": words(ca.get(col)),
+                                 "b": words(cb.get(col))})
+            continue
         whole = next((k for k in GROUPED if d["path"] == k or d["path"].startswith(k + ".")), None)
         if whole:
             # One choice (extreme values, one row per unit), not one deviation per field of it.

@@ -94,15 +94,18 @@ def legend_from(texts: list[str]) -> dict | None:
                 levels[_level(sym)] = p
         keys = sorted(levels)
         ps = [levels[k] for k in keys]
+        reordered = False
         if len(ps) > 1 and len(set(ps)) == len(ps) and ps == sorted(ps):
-            # "*, ** and *** denote significance at 1%, 5% and 10%": more stars always mark a smaller p
+            # "*, ** and *** denote significance at 1%, 5% and 10%": read with more stars for a smaller p, as almost
+            # every paper means, but marked: it may mean what it says, so nothing is decided on it alone.
             levels = dict(zip(keys, sorted(ps, reverse=True)))
+            reordered = True
         if any(k >= 1 for k in levels):
             lo, hi = span or (0, len(text))
             quote = text[max(0, lo - 60):hi + 20].strip()
             return {"levels": [{"stars": k, "p": levels[k]} for k in sorted(levels)],
                     "source": ("…" if lo > 60 else "") + quote + ("…" if hi + 20 < len(text) else ""),
-                    "assumed": False, "unsupported": "‡" in text}
+                    "assumed": False, "unsupported": "‡" in text, "reordered": reordered}
     return None
 
 
@@ -187,6 +190,9 @@ def value_checks(row: dict, values: dict, legend: dict, table_has_stars: bool = 
         # conclusion different.
         unclear.append(f"{star_text(paper_stars)} in the paper, {star_text(computed_stars)} in this run with the "
                        "conventional levels, but the paper's own legend was not found")
+    elif band == "different" and legend.get("reordered"):
+        unclear.append(f"{star_text(paper_stars)} in the paper, {star_text(computed_stars)} in this run, but the "
+                       "paper's legend lists more stars beside weaker levels, so it was read in the usual order")
     elif band == "different":
         reasons.append(f"{star_text(paper_stars)} in the paper, {star_text(computed_stars)} in this run")
     if sign == "n/a":

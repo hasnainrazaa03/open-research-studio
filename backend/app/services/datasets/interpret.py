@@ -94,9 +94,15 @@ def interpret(plan: dict, result: dict | None) -> dict:
             else:
                 step = ("A one-standard-deviation higher" if (plan.get("options") or {}).get("standardize")
                         else "A one-unit higher")
-                findings.append(f"{step} {t} is associated with {_f(abs(c), 3)} "
-                                f"{'higher' if c > 0 else 'lower'} {unit}{hold} "
-                                f"({_p(pvals.get(t))}).")
+                if model == "ols" and v.get("outcome_01"):
+                    # A linear probability model: the coefficient is a change in the probability that the outcome is 1.
+                    findings.append(f"{step} {t} is associated with a {_f(abs(c) * 100, 3)} percentage-point "
+                                    f"{'higher' if c > 0 else 'lower'} probability that {v.get('outcome')} is 1{hold} "
+                                    f"({_p(pvals.get(t))}).")
+                else:
+                    findings.append(f"{step} {t} is associated with {_f(abs(c), 3)} "
+                                    f"{'higher' if c > 0 else 'lower'} {unit}{hold} "
+                                    f"({_p(pvals.get(t))}).")
         not_shown.append("Causal effects. Coefficients are adjusted associations; variables not in the model can "
                          "still explain them.")
     elif m == "prediction":

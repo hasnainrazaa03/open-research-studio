@@ -39,7 +39,7 @@ function ConsistencyPanel({ c, label, projectId, targetId, onChanged }: { c: Con
   return (
     <section className={`cons-panel${c.n_flags ? "" : " quiet"}`} aria-label={`Consistency checks on ${label}`}>
       <div className="small"><strong>Consistency checks: {[c.n_flags ? `${c.n_flags} flag${c.n_flags === 1 ? "" : "s"}` : "", notes ? `${notes} note${notes === 1 ? "" : "s"}` : "", c.n_dismissed ? `${c.n_dismissed} marked not applicable` : ""].filter(Boolean).join(", ")}</strong>
-        <span className="muted"> on {c.n_checked} printed values. Arithmetic on the numbers as printed, before anything runs: a flag is something to check, not a verdict on the paper. Mark one “not applicable” if it does not fit this table; the report keeps that on the record.</span></div>
+        <span className="muted"> on {c.n_checked} printed value{c.n_checked === 1 ? "" : "s"}. Arithmetic on the numbers as printed, before anything runs: a flag is something to check, not a verdict on the paper. Mark one “not applicable” if it does not fit this table; the report keeps that on the record.</span></div>
       <ErrorBox error={act.error} />
       <ul className="clean small cons-list">
         {c.flags.map((f, i) => (

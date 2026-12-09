@@ -853,6 +853,14 @@ def filter_issue(f: dict, c: dict) -> tuple[str, str] | None:
         if rng and (hi < lo_d or lo > hi_d):
             return "warning", f"The filter on '{col}' ({lo:g}–{hi:g}) is outside the data ({rng}), so it would keep no rows."
         return None
+    if op in {"==", "!=", ">", ">=", "<", "<="} and (not vals or any(x is None or str(x).strip() == "" for x in vals)):
+        return "error", f"The filter on '{col}' ({op}) needs a value."
+    if op == "in" and (not vals or all(x is None or str(x).strip() == "" for x in vals)):
+        return "error", f"The filter on '{col}' needs at least one value to keep."
+    if op in {"==", "!=", "in"} and not numeric and any(
+            re.fullmatch(r"\s*[-+]?(nan|inf(inity)?)\s*", str(x), re.I) for x in vals if x is not None):
+        return "error", (f"The filter on '{col}' compares with “nan” or “inf”, which is not a value of the data: missing "
+                         "values are dropped by the analysis anyway.")
     if op in {">", ">=", "<", "<=", "between"} or (op in {"==", "!=", "in"} and numeric):
         bad = [x for x in vals if x not in (None, "") and num(x) is None
                and re.fullmatch(r"\s*[-+]?(nan|inf(inity)?|\d[\d.e+-]*)\s*", str(x), re.I)]

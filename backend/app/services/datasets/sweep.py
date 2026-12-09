@@ -140,8 +140,10 @@ def run_sweep(db: Session, plan: Plan, profile: dict) -> list[str]:
             data = variant_data(plan.data, ch, profile)
             data["variant_of"] = plan.id
             # Not a version of the primary (no parent): the variant is its own plan, linked by data["variant_of"].
+            q = (plan.data.get("question") or "").strip()  # which analysis it varies, in run lists
             p = Plan(project_id=plan.project_id, kind="analysis",
-                     title=f"Variant · {ch['label']}: {ch['variant']}"[:300], status="draft", data=data)
+                     title=(f"Variant · {ch['label']}: {ch['variant']}" + (f" — {q}" if q else ""))[:300],
+                     status="draft", data=data)
             db.add(p)
             db.flush()
             approve(db, p)
@@ -244,5 +246,7 @@ def summary(db: Session, plan: Plan, profile: dict | None) -> dict:
                                                                                    for k in signed_keys) else "")
                      + " as the primary result." + (" Effect sizes such as eta² have no direction: their change is "
                                                     "shown, not judged." if len(signed_keys) < len(base) else ""))
-            if signed_keys else "Values are shown side by side with the size of the change; no direction is judged "
-                                "for this result (an effect size or a fit statistic has no sign to keep)."}
+            if signed_keys else "Values are shown side by side with the size of the change; no direction is judged, "
+                                + {"descriptive": "since a mean or another summary has no direction to keep.",
+                                   "prediction": "since a fit statistic such as R² or accuracy has no direction to keep."
+                                   }.get(method, "since an effect size such as eta² has no direction to keep.")}

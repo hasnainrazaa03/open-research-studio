@@ -14,7 +14,7 @@ interface SweepRec {
 }
 
 function show(vals: Vals, names: string[]) {
-  const parts = names.filter((k) => vals[k]).map((k) => `${k}: ${fmtNum(vals[k].value ?? NaN, 3)}${vals[k].p != null ? ` (p ${vals[k].p! < 0.001 ? "< 0.001" : vals[k].p!.toFixed(3)})` : ""}`);
+  const parts = names.filter((k) => vals[k]).map((k) => `${k}: ${fmtNum(vals[k].value ?? NaN, 3)}${vals[k].p != null ? ` (p ${vals[k].p! < 0.001 ? "< 0.001" : `= ${vals[k].p!.toFixed(3)}`})` : ""}`);
   return parts.length ? parts.join("; ") : "—";
 }
 
@@ -72,7 +72,7 @@ export function SweepPanel({ run }: { run: Run }) {
                   <td className="small" data-label="As planned">{v.choice.primary}</td>
                   <td className="num" data-label="Rows used">{v.running ? <Spinner /> : v.n_used?.toLocaleString() ?? "—"}</td>
                   <td className="small" data-label="Result">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
-                  <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <span className="subtle">not judged</span>}
+                  <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <><span className="subtle">not judged</span>{Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}</>}
                     {!v.running && (() => { const ch = Object.values(v.change ?? {}).find(Boolean); return ch ? <div className="tiny subtle">change {fmtNum(ch.diff, 3)}{ch.relative != null ? ` (${ch.relative >= 0 ? "+" : ""}${Math.round(ch.relative * 100)}%)` : ""}</div> : null; })()}</td>
                 </tr>
               );

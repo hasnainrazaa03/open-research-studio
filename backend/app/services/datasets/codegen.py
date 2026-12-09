@@ -441,6 +441,7 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
     else:
         L += [f"fit = smf.ols(FORMULA, data=df).fit({cov})",
               "RESULT['values']['model'] = 'ols'",
+              "RESULT['values']['outcome_01'] = bool(set(df[Y].dropna().unique()) <= {0, 1})  # a linear probability model",
               "add_metric('R²', fit.rsquared, 'Share of variation in the outcome explained by the model')",
               "add_metric('Adjusted R²', fit.rsquared_adj)"]
     if cl:
@@ -450,6 +451,10 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
               f"    RESULT['warnings'].append(f'Only {{n_clusters}} clusters of ' + {lit(o['cluster'])} + ': clustered "
               "standard errors can be too small with fewer than about 20 to 50 clusters, so treat the p-values with "
               "caution (a wild cluster bootstrap would be safer).')"]
+        if o.get("cluster") in (v.get("predictors") or []):
+            L += [f"RESULT['warnings'].append({lit(o['cluster'])} + ' is both a predictor and the variable the standard "
+                  "errors are clustered by: the standard errors of its own coefficients rest on very few clusters and are "
+                  "not reliable.')"]
     L += ["add_metric('Observations', int(fit.nobs))",
           "add_metric('AIC', fit.aic)",
           "def pretty(term):",

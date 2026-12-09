@@ -60,6 +60,21 @@ def set_state(project_id: str, **updates) -> None:
         p.updated_at = utcnow()
 
 
+def update_state(project_id: str, change) -> dict | None:
+    """Read project.state, apply ``change(state) -> dict of updates`` and write it back, all under the state lock, so
+    two simultaneous edits of the same key (column types, notes) cannot overwrite each other. Returns the updates."""
+    with _state_lock, session_scope() as db:
+        p = db.get(Project, project_id)
+        if p is None:
+            return None
+        st = dict(p.state or {})
+        updates = change(st)
+        st.update(updates)
+        p.state = st
+        p.updated_at = utcnow()
+        return updates
+
+
 def set_processing(project_id: str, status: str, stage: str = "", error: dict | None = None,
                    detail: str = "") -> None:
     set_state(project_id, processing={"status": status, "stage": stage, "error": error or {}, "detail": detail,
