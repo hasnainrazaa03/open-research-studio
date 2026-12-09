@@ -9,21 +9,24 @@ interface Choice { id: string; label: string; primary: string; variant: string }
 interface Vals { [name: string]: { value: number | null; p: number | null } }
 interface SweepRec {
   primary: { plan_id: string; run: RunLite | null; running: boolean; n_used: number | null; values: Vals };
-  variants: { plan_id: string; choice: Choice; run: RunLite | null; running: boolean; n_used: number | null; error?: string | null; values: Vals; holds: Record<string, boolean | null>; change: Record<string, { diff: number; relative: number | null } | null> }[];
+  variants: { plan_id: string; choice: Choice; run: RunLite | null; running: boolean; n_used: number | null; error?: string | null; values: Vals; holds: Record<string, boolean | null>; unchanged?: boolean; change: Record<string, { diff: number; relative: number | null } | null> }[];
   proposed: Choice[]; max: number; rule: string;
 }
 
 function show(vals: Vals, names: string[]) {
-  const parts = names.filter((k) => vals[k]).map((k) => `${k}: ${fmtNum(vals[k].value ?? NaN, 3)}${vals[k].p != null ? ` (p ${vals[k].p! < 0.001 ? "< 0.001" : `= ${vals[k].p!.toFixed(3)}`})` : ""}`);
+  const parts = names.filter((k) => vals[k]).map((k) => `${k}: ${minus(fmtNum(vals[k].value ?? NaN, 3))}${vals[k].p != null ? ` (p ${vals[k].p! < 0.001 ? "< 0.001" : `= ${vals[k].p!.toFixed(3)}`})` : ""}`);
   return parts.length ? keepWhole(parts.join("; ")) : "—";
 }
+
+/** Typographic minus signs in a number, the exponent's included. */
+const minus = (t: string) => t.replace(/-/g, "−");
 
 /** How a variant moved the primary's value, in words: "sign reversed" when it crossed zero, a plain relative change
  *  for fit statistics (R², accuracy), otherwise the change in magnitude (−0.190 → −0.173 is 9% weaker, not "+9%"). */
 export function changeWords(key: string, a: number | null | undefined, b: number | null | undefined): string | null {
   if (a == null || b == null || a === 0) return null;
-  if (a * b < 0) return "sign reversed";
   const fit = /R²|accuracy|AUC|R2\b/i.test(key);
+  if (a * b < 0 && !fit) return "sign reversed";  // (a fit statistic below 0 is worse, not reversed)
   const r = fit ? (b - a) / Math.abs(a) : (Math.abs(b) - Math.abs(a)) / Math.abs(a);
   const pct = Math.round(r * 100);
   return `${fit ? "relative change" : "magnitude"} ${pct === 0 ? "0" : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}`}%`;
@@ -79,19 +82,20 @@ export function SweepPanel({ run }: { run: Run }) {
               const held = Object.values(v.holds).filter((x) => x !== null) as boolean[];
               return (
                 <tr key={v.plan_id}>
-                  <th scope="row">{v.choice.label}: {v.choice.variant}{v.run && <div className="tiny"><Link to={`/runs/${v.run.id}`}>run {v.run.id}</Link></div>}</th>
+                  <th scope="row">{keepWhole(`${v.choice.label}: ${v.choice.variant}`)}{v.run && <div className="tiny"><Link to={`/runs/${v.run.id}`}>run {v.run.id}</Link></div>}</th>
                   <td className="small" data-label="As planned">{v.choice.primary}</td>
                   <td className="num" data-label="Rows used">{v.running ? <Spinner /> : v.n_used?.toLocaleString() ?? "—"}</td>
                   <td className="small" data-label="Result">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
                   <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <><span className="subtle">not judged</span>{Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}</>}
                     {!v.running && (() => {
                       const changes = Object.entries(v.change ?? {}).filter(([, c]) => c);
+                      if (v.unchanged) return <div className="tiny subtle">changed nothing: the same rows, estimates and p-values, so it says nothing about robustness</div>;
                       if (changes.length && changes.every(([, c]) => c!.diff === 0)) return <div className="tiny subtle">estimates unchanged (only the standard errors differ)</div>;
                       // The largest change, named, in words.
                       const [key, ch] = changes.sort(([, a], [, b]) => Math.abs(b!.relative ?? 0) - Math.abs(a!.relative ?? 0))[0] ?? [];
                       if (!ch || !key) return null;
                       const words = changeWords(key, d.primary.values[key]?.value, v.values[key]?.value);
-                      return <div className="tiny subtle">{keepWhole(`${changes.length > 1 ? `${key}: ` : ""}change ${fmtNum(ch.diff, 3).replace("-", "−")}${words ? ` (${words})` : ""}`)}</div>;
+                      return <div className="tiny subtle">{keepWhole(`${changes.length > 1 ? `${key}: ` : ""}change ${minus(fmtNum(ch.diff, 3))}${words ? ` (${words})` : ""}`)}</div>;
                     })()}</td>
                 </tr>
               );

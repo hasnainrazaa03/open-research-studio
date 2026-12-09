@@ -9,7 +9,7 @@ import { DataTable } from "./DataTable";
 import { EvidenceBadge, Sources } from "./Evidence";
 import { Icon } from "./Icon";
 import { SweepPanel, SweepVariantCallout } from "./Sweep";
-import { Callout, ErrorBox, fmtDate, fmtNum, Spinner, Tabs } from "./ui";
+import { Callout, ErrorBox, fmtDate, fmtNum, keepWhole, Spinner, Tabs } from "./ui";
 
 export const VERDICT: Record<Verdict, { label: string; cls: string; icon: string; help: string }> = {
   matched: { label: "Matched", cls: "ok", icon: "check", help: "Every compared value matches the paper within the stated tolerance." },
@@ -280,7 +280,7 @@ function InterpretationPanel({ run }: { run: Run }) {
         </span>
       </div>
       <div className="headline">{it.headline}</div>
-      {!!it.findings?.length && <ul className="clean">{it.findings.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+      {!!it.findings?.length && <ul className="clean">{it.findings.map((f, i) => <li key={i}>{keepWhole(f)}</li>)}</ul>}
       {!!it.not_shown?.length && (
         <div className="callout neutral"><Icon name="info" className="ic" /><div><strong>What this does not show: </strong>{it.not_shown.join(" ")}</div></div>
       )}

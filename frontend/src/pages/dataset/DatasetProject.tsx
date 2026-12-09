@@ -292,16 +292,20 @@ export default function DatasetProject() {
                     return words(x.title, 18) + " " + words(x.title.slice(from).trim(), 28);
                   };
                   const firsts = shown.map(first_label);
-                  // Still the same for different titles (or for different plans with one title): number them by
-                  // title, alphabetically, so every version of one plan keeps its number and no two plans read alike.
+                  // Still the same: number the plans (not the versions) by when each was first drafted, oldest first,
+                  // so every version of a plan keeps its number, a new plan never renumbers older ones, and two plans
+                  // asking one question are told apart.
+                  const byId = new Map(s.plans.map((y) => [y.id, y]));
+                  const rootOf = (y: PlanRec): PlanRec => {
+                    let r = y; const seen = new Set<string>();
+                    while (r.parent_id && byId.has(r.parent_id) && !seen.has(r.id)) { seen.add(r.id); r = byId.get(r.parent_id)!; }
+                    return r;
+                  };
                   const label = (x: PlanRec) => {
                     const i = shown.indexOf(x);
-                    const group = shown.filter((_, j) => firsts[j] === firsts[i]);
-                    const titles = [...new Set(group.map((y) => y.title))].sort();
-                    const sameTitle = group.filter((y) => y.title === x.title && y.version === x.version);
-                    if (titles.length > 1) return `${firsts[i]} (${titles.indexOf(x.title) + 1})`;
-                    if (sameTitle.length > 1) return `${firsts[i]} (${sameTitle.indexOf(x) + 1})`;  // two plans, one question
-                    return firsts[i];
+                    const roots = [...new Set(shown.filter((_, j) => firsts[j] === firsts[i]).map((y) => rootOf(y)))]
+                      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+                    return roots.length > 1 ? `${firsts[i]} (${roots.indexOf(rootOf(x)) + 1})` : firsts[i];
                   };
                   return <>{shown.map((x) => (
                     <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>

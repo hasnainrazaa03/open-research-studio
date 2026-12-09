@@ -39,6 +39,11 @@ def _fmt(v, digits: int = 5) -> str:
     return str(v)
 
 
+def _minus(text: str) -> str:
+    """Typographic minus signs in a number, the exponent's included ("-7.48e-05" → "−7.48e−05")."""
+    return text.replace("-", "−")
+
+
 def _when(dt) -> str:
     return iso(dt)[:16].replace("T", " ") + " UTC" if dt else ""
 
@@ -527,7 +532,7 @@ def dataset_report(db: Session, project: Project) -> dict:
             names = list(sw["primary"]["values"])[:3]
 
             def fmt(vals: dict) -> str:
-                return "; ".join(f"{k}: {_fmt(vals[k]['value'], 4)}" + (
+                return "; ".join(f"{k}: {_minus(_fmt(vals[k]['value'], 4))}" + (
                     (" (p < 0.001)" if vals[k]["p"] < 0.001 else f" (p = {vals[k]['p']:.3f})")
                     if vals[k].get("p") is not None else "")
                                  for k in names if k in vals) or "—"
@@ -544,18 +549,20 @@ def dataset_report(db: Session, project: Project) -> dict:
                 b = (v["values"].get(key) or {}).get("value") if key else None
                 words = None
                 if a not in (None, 0) and b is not None:
-                    if a * b < 0:
+                    fit = bool(re.search(r"R²|accuracy|AUC|R2\b", key or "", re.I))
+                    if a * b < 0 and not fit:  # (a fit statistic below 0 is worse, not reversed)
                         words = "sign reversed"
                     else:
-                        fit = bool(re.search(r"R²|accuracy|AUC|R2\b", key or "", re.I))
                         r_ = (b - a) / abs(a) if fit else (abs(b) - abs(a)) / abs(a)
                         pct = round(r_ * 100)
                         words = f"{'relative change' if fit else 'magnitude'} " + ("0%" if pct == 0 else
                                                                                    f"{'+' if pct > 0 else '−'}{abs(pct)}%")
-                if chs and all(c["diff"] == 0 for _, c in chs):
+                if v.get("unchanged"):
+                    change = "changed nothing: the same rows, estimates and p-values, so it says nothing about robustness"
+                elif chs and all(c["diff"] == 0 for _, c in chs):
                     change = "estimates unchanged (only the standard errors differ)"
                 else:
-                    change = ((f"{key}: " if len(chs) > 1 else "") + f"change {_fmt(ch['diff'], 3).replace('-', '−')}"
+                    change = ((f"{key}: " if len(chs) > 1 else "") + f"change {_minus(_fmt(ch['diff'], 3))}"
                               + (f" ({words})" if words else "")) if ch else ""
                 if ch and not held and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5:
                     change += " — a large change"

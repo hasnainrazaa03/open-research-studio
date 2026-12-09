@@ -27,13 +27,13 @@ const TONE: Record<string, string> = { matched: "ok", partial: "warn", not_match
 function BlockView({ b }: { b: Block }) {
   switch (b.type) {
     case "heading": return <h3 className="rep-h3">{b.text}</h3>;
-    case "paragraph": return <p className="rep-p">{b.text}</p>;
-    case "callout": return <div className={`callout ${b.tone === "warn" ? "warn" : "neutral"} rep-callout`}><Icon name="info" className="ic" /><div className="small">{b.text}</div></div>;
+    case "paragraph": return <p className="rep-p">{keepWhole(b.text)}</p>;
+    case "callout": return <div className={`callout ${b.tone === "warn" ? "warn" : "neutral"} rep-callout`}><Icon name="info" className="ic" /><div className="small">{keepWhole(b.text)}</div></div>;
     case "facts": return (
       <dl className="kv rep-facts">{b.items.map((i, k) => (
         <div key={k} style={{ display: "contents" }}>
           <dt>{i.label}</dt>
-          <dd>{i.tone !== undefined ? <span className={`badge ${TONE[i.tone] ?? ""}`}>{i.value}</span> : i.value}{i.evidence && <> <EvidenceBadge ev={i.evidence} compact /></>}</dd>
+          <dd>{i.tone !== undefined ? <span className={`badge ${TONE[i.tone] ?? ""}`}>{i.value}</span> : keepWhole(String(i.value))}{i.evidence && <> <EvidenceBadge ev={i.evidence} compact /></>}</dd>
         </div>))}
       </dl>);
     case "list": return (
@@ -52,7 +52,7 @@ function BlockView({ b }: { b: Block }) {
           <thead><tr>{b.columns.map((c, j) => <th key={j}>{c}</th>)}</tr></thead>
           <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : String(c).length <= 22 ? "nowrap" : undefined}>{keepWhole(String(c))}</td>)}</tr>)}</tbody>
         </table></div>
-        {b.note && <div className="footnote">{b.note}</div>}
+        {b.note && <div className="footnote">{keepWhole(b.note)}</div>}
       </div>);
   }
 }

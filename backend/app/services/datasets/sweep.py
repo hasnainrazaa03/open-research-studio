@@ -229,8 +229,16 @@ def summary(db: Session, plan: Plan, profile: dict | None) -> dict:
         r, busy = latest(p)
         kv = key_values(r)
         checks = {k: _holds(base[k], kv[k], k in signed_keys) for k in base if k in kv}
+        n_new = ((r.outputs or {}).get("values") or {}).get("n_used") if r else None
+        n_old = ((primary_run.outputs or {}).get("values") or {}).get("n_used") if primary_run else None
+        # A variant that changed nothing (trimming a 1–5 outcome at its own minimum and maximum): not evidence that
+        # the result is robust, so nothing is judged.
+        noop = bool(kv) and n_new == n_old and all(k in kv and kv[k][0] == base[k][0] and kv[k][1] == base[k][1]
+                                                   for k in base)
+        if noop:
+            checks = {k: None for k in checks}
         rows.append({"plan_id": p.id, "choice": p.data.get("sweep_choice"), "run": r.to_dict(full=False) if r else None,
-                     "running": busy, "n_used": ((r.outputs or {}).get("values") or {}).get("n_used") if r else None,
+                     "running": busy, "n_used": n_new, "unchanged": noop,
                      "error": ((r.error or {}).get("message") if r and r.status == "failed" else None),
                      "values": {k: {"value": v[0], "p": v[1]} for k, v in kv.items()}, "holds": checks,
                      "change": {k: _change(base[k], kv[k]) for k in base if k in kv}})
