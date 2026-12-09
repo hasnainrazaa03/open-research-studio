@@ -780,3 +780,35 @@ def test_tenth_round_the_subject_decides_what_is_under_the_coefficients():
                  "Percentages are of those with complete data."):
         res = table_checks({**nn, "note": note}, None, {}, None)
         assert res["n_flags"] == 0 and not _typo(res), note                      # weighted skip, or a note quoting it
+
+
+def test_eleventh_round_mixed_statements_are_ambiguous():
+    """The tenth re-check: a note naming standard errors and t statistics for the parentheses is ambiguous (notes at
+    most); t-statistic wording in captions and headings counts; a time index "(t)" does not; interval legends are read;
+    a star level the legend does not define is a note."""
+    def reg(note, rows, title="Estimates", cols=("(1)", "(2)")) -> dict:
+        return {"label": "Table 1", "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": list(cols), "rows": rows}}
+    legend = " * p<0.10, ** p<0.05, *** p<0.01."
+    tstats = [_row("Size", "0.120***", "2.639**", se=["(4.50)", "(2.25)"])]
+    for note in ("Standard errors are clustered by firm and t-statistics are reported in parentheses.",
+                 "Using standard errors clustered by firm, t-statistics are reported in parentheses.",
+                 "Standard errors clustered by firm, t-statistics in parentheses.",
+                 "With standard errors clustered by firm, the numbers in parentheses are t-statistics.",
+                 "With clustered standard errors, t-values in parentheses."):
+        assert table_checks(reg(note + legend, tstats), None, None, None)["n_flags"] == 0, note
+    for title in ("OLS estimates (t-statistics clustered by firm)", "OLS estimates (t-stat.)", "OLS estimates (|t|)",
+                  "OLS estimates with t-statistics", "Coefficients and t-statistics", "Probit (z-scores)"):
+        assert table_checks(reg("* p<0.10.", tstats, title=title), None, None, None)["n_flags"] == 0, title
+    planted = [_row("Wage", "0.100***", "0.090", se=["(0.100)", "(0.080)"])]
+    for kw in ({"title": "Wages at time (t)"}, {"cols": ("log wage (t)", "log wage (t)")}, {"title": "Exports (SE Asia sample)"},
+               {"title": "Returns to schooling (z-scores of earnings)"}, {"title": "Effects (t-test sample)"}):
+        t = reg("Standard errors in parentheses." + legend, planted, title=kw.get("title", "Estimates"),
+                cols=kw.get("cols", ("(1)", "(2)")))
+        assert table_checks(t, None, None, None)["n_flags"] == 1, kw            # still standard errors: checked
+    for lg in ("*0.01<p<0.05, **0.001<p<0.01, ***p<0.001.", "* 0.05 > p > 0.01; ** 0.01 > p > 0.001; *** p < 0.001."):
+        ok = [_row("x", "0.220*", "0.350***", se=["(0.100)", "(0.100)"])]
+        assert table_checks(reg("Standard errors in parentheses. " + lg, ok), None, None, None)["flags"] == [], lg
+    only3 = [_row("x", "0.220*", se=["(0.100)"])]
+    res = table_checks(reg("Standard errors in parentheses. *** p < 0.001.", only3, cols=("(1)",)), None, None, None)
+    assert res["n_flags"] == 0 and "defines no level" in res["flags"][0]["text"]

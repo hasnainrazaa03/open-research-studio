@@ -19,8 +19,8 @@ it came from, is part of every flag. Flags are never verdicts on the paper.
 
 What is a flag and what is a note. A flag is arithmetic that holds whoever was counted: a range a summary-statistics
 table cannot have, more stars than the estimate allows under the paper's own legend (and nothing says the tests are
-one-sided, adjusted or not normal-based, or the numbers below are not standard errors), an n/N cell whose percentage is
-and an n (%) row over 100% whose own label says n (%). Anything that depends on which N a share, percentage or mean is
+one-sided, adjusted or not normal-based, or the numbers below are not standard errors), and an n (%) row over 100%
+whose own label says n (%). Anything that depends on which N a share, percentage or mean is
 of (a subgroup, those who answered, weighted, imputed or adjusted figures), n/N cells included, is a note, with data
 attached or not.
 Percentages in a table whose N counts units (countries, firms, schools) are averages or rates of each unit's own
@@ -237,7 +237,7 @@ N_PCT_LABEL = re.compile(r"\b(n|no\.?|number|count|freq\.?)\s*\(\s*(weighted\s*)
                          r"n\s*/\s*%", re.I)
 DESIGN_WORDS = re.compile(r"survey design|sampling design|complex (survey|sampl\w*)|design[- ]based|design[- ]corrected|"
                           r"population estimates?|adjusted for the (complex )?(survey|sampling|sample) design|post-?stratif|"
-                          r"representative of (the )?(\w+ ){0,3}(population|adults|residents|households|children|people)|"
+                          r"(?<!not )representative of (the )?(\w+ ){0,3}(population|adults|residents|households|children|people)|"
                           r"population[- ]representative|sampling probabilit|selection probabilit|probabilit\w* of selection|"
                           r"\bsvy\w*|surveyfreq|surveymeans|\boversampl\w*|calibrated to", re.I)
 # Weighting, never a bare "weight" ("height and weight were measured", "BMI = weight/height²"): "weighted",
@@ -272,8 +272,18 @@ def _weighted(text: str) -> bool:
         return True
     for rx in (WEIGHTING, USE_WEIGHTS):
         for m in rx.finditer(text):
+            if re.search(r"(?i)\breweight", m.group(0)):
+                return True  # "Reweighted to the census"
             if re.search(r"(?i)weighted|weighting", m.group(0)):
-                return True  # "Percentages are weighted (birth weight from records)" is weighted
+                start = max(text.rfind(".", 0, m.start()), text.rfind(";", 0, m.start())) + 1
+                end = min([x for x in (text.find(".", m.end()), text.find(";", m.end())) if x != -1] or [len(text)])
+                sentence = text[start:end]
+                # "Percentages are weighted", "weighted estimates": about the figures (not "weighted blankets")
+                if re.search(r"(?i)percent|%|proportion|prevalence|estimat|figures|statistic|sample|data|results|"
+                             r"analys|means?\b|totals?|numbers|counts|frequenc|distribution", sentence) and \
+                        not re.search(r"(?i)\b(not|no|un)[- ]?weighted|\bnot\b[^.;]{0,30}weight", sentence):
+                    return True
+                continue
             around = text[max(0, m.start() - 25):m.end() + 30]
             if not PHYSICAL.search(around):
                 return True
@@ -321,12 +331,16 @@ def _qualifier(label: str, heading: str, title: str, note: str) -> str | None:
         for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z(])", text or ""):
             if not sentence.strip() or NOT_ABOUT_PERCENTAGES.search(sentence):
                 continue
+            if re.search(r"(?i)\b(no|not|never|none|without)\b[^.;]*\b(imput|weight|adjust|missing|estimat)", sentence) \
+                    or re.search(r"(?i)complete data were available|no (data|values) were missing", sentence):
+                continue  # "No values were imputed", "Missing values were not imputed": the opposite
             if _tables_named(sentence) and where == "note":
                 continue  # "… are shown in Table 3": about another table
             if _weighted(sentence) or QUALIFIERS.search(sentence) or re.search(
                     r"(?i)\b(model|regression)[- ]?(adjusted|based|estimated|derived)|mixed[- ]effects|multilevel", sentence) or (
                     where in {"title", "note"} and (_answered_match(sentence) or re.search(
-                        r"(?i)\b(answering|complete data|complete cases|with data)\b", sentence))):
+                        r"(?i)\banswering\b|(of|among) those with (complete|available|non-missing) data|complete[- ]cases?\b",
+                        sentence))):
                 return sentence.strip()
     return None
 
@@ -569,14 +583,13 @@ def _note_says_mean(note: str, label: str) -> bool:
     return False
 
 
-def _parentheses_hold(note: str, bracketed: bool = False) -> str | None:
-    """What the text says the numbers under the coefficients are ("standard errors", "t statistics" …), or None if it
-    does not say. ``bracketed``: the table prints them in brackets. Each container takes the statistic its clause is
-    about: the first one named before it ("t-statistics based on standard errors clustered by firm, in parentheses" is
-    t statistics), the one after "not … but" ("not standard errors but t-statistics"), else the one named after it.
-    "Below the estimates" is whatever the table uses."""
-    found: list[str] = []   # said of the table's own kind of bracket
-    below: list[str] = []   # said of "below the estimates" (weaker: a test statistic can be printed below too)
+def _said_of_brackets(note: str, bracketed: bool = False) -> tuple[set[str], set[str]]:
+    """What the text says the numbers under the coefficients are: (said of the table's own kind of bracket, said of
+    "below the estimates"). Every statistic named before a container in its clause counts ("Standard errors are
+    clustered by firm and t-statistics are reported in parentheses" names both), and one named right after it
+    ("… the numbers in parentheses are t-statistics"); a negated one ("not standard errors") does not."""
+    found: set[str] = set()
+    below: set[str] = set()
     for sentence in re.split(r"(?<=[.;])\s+", note):
         stats = sorted((m.start(), m.end(), name) for name, rx in STAT_NAMES for m in rx.finditer(sentence))
         conts = []
@@ -591,38 +604,69 @@ def _parentheses_hold(note: str, bracketed: bool = False) -> str | None:
             into = below if is_below else found
             prev_end = conts[i - 1][1] if i else 0
             next_start = conts[i + 1][0] if i + 1 < len(conts) else len(sentence)
-            before = [st for st in stats if prev_end <= st[0] and st[1] <= cs]
-            after = [st for st in stats if ce <= st[0] and st[1] <= next_start]
-            # a statistic negated ("not standard errors") is not what the container holds
-            negated = {st for st in before + after if re.search(r"(?i)\bnot\s+(the\s+)?$", sentence[max(0, st[0] - 8):st[0]])}
-            before = [st for st in before if st not in negated]
-            after = [st for st in after if st not in negated]
-            if before:
-                into.append(before[0][2])  # the clause's subject: the first statistic named
-            elif after:
-                into.append(after[0][2])
-    for said in (found, below):
-        if said:
-            return "standard errors" if "standard errors" in said else said[0]
-    return None
+            negated = {st for st in stats if re.search(r"(?i)\bnot\s+(the\s+)?$", sentence[max(0, st[0] - 8):st[0]])}
+            before = [st for st in stats if prev_end <= st[0] and st[1] <= cs and st not in negated]
+            after = [st for st in stats if ce <= st[0] and st[1] <= next_start and st not in negated]
+            into |= {st[2] for st in before}
+            if after and (not before or re.match(r"(?i)\s*(are|is|:|contain\w*|show\w*|report\w*|give\w*)\b",
+                                                 sentence[ce:after[0][0]] + " ")):
+                into.add(after[0][2])
+    return found, below
 
 
-# A caption or heading whose brackets hold only a statistic's name: "OLS estimates (t statistics)", "Coef. (t)".
-ALONE_IN_PARENS = [("t statistics", re.compile(r"^\s*(absolute\s+|robust\s+)?(t|t[- ]?(stat\w*|values?|ratios?|scores?))\s*$", re.I)),
-                   ("z statistics", re.compile(r"^\s*(absolute\s+)?(z|z[- ]?(stat\w*|values?|scores?))\s*$", re.I)),
-                   ("p-values", re.compile(r"^\s*(two-sided\s+)?p[- ]?values?\s*$", re.I)),
-                   ("standard errors", re.compile(r"^\s*((robust|clustered)\s+)?(standard errors?|std\.? ?err\w*|s\.e\.)\s*$|^\s*SEs?\s*$"))]
+def _parentheses_hold(note: str, bracketed: bool = False) -> str | None:
+    """One answer, for callers that need one: "standard errors" when only they are named, else another statistic."""
+    found, below = _said_of_brackets(note, bracketed)
+    said = found or below
+    if not said:
+        return None
+    return "standard errors" if said == {"standard errors"} else sorted(said - {"standard errors"})[0]
 
 
-def _named_in_parens(text: str, bracketed: bool = False) -> str | None:
-    """A statistic named alone in the table's kind of bracket, in a caption or heading: "(t statistics)", "(t-stat)",
-    "Coef. (t)". Not "(by SES group)", "(p-values in brackets)" or "(two-sided p-values < 0.05)"."""
-    pattern = r"\[([^\[\]]{1,30})\]" if bracketed else r"\(([^()]{1,30})\)"
-    for inner in re.findall(pattern, text or ""):
-        for name, rx in ALONE_IN_PARENS:
-            if rx.search(inner):
-                return name
-    return None
+# (not "z-scores of earnings" or a "t-test sample": an outcome or a sample, not what is under the coefficients)
+T_NAMES = re.compile(r"\bt[- ]?(stat\w*|values?|ratios?|scores?)\b(?!\s+(of|sample|group))|\|t\|", re.I)
+Z_NAMES = re.compile(r"\bz[- ]?(stat\w*|values?|scores?)\b(?!\s+(of|sample|group))|\|z\|", re.I)
+# ("SE" only as "(SE)", never "SE Asia" or "SE region")
+SE_NAMES = re.compile(r"standard errors?|std\.? ?err\w*|\bs\.e\.|[(\[]\s*(robust\s+)?SEs?\s*[)\]]", re.I)
+P_NAMES = re.compile(r"\bp[- ]?values?\b|probability values?", re.I)
+# "Coef. (t)", "b (t)", "Est. (z)": a bare t or z in brackets next to the estimate's name (not "log wage (t)", a time)
+COEF_T = re.compile(r"(?i)\b(coef\w*|estimates?|est|b|β|beta|effect)\.?\s*[(\[]\s*(t|z)\s*[)\]]")
+
+
+def _named_in_text(text: str, where: str, bracketed: bool = False) -> set[str]:
+    """Statistics a caption, heading or note names for the numbers under the coefficients without saying "in
+    parentheses": a caption or heading naming t statistics anywhere ("OLS estimates with t-statistics", "(|t|)",
+    "Estimate (SE)"); a parenthetical that is only a statistic's name, with modifiers ("(t-statistics clustered by
+    firm)", "(t-stat.)"); "Coef. (t)". Never in a sentence with a legend ("(two-sided p-values)" after "* p<0.1"),
+    and never a parenthetical that says something ("(t-statistics are similar)", "(p-value < 0.01)")."""
+    out: set[str] = set()
+    if not text:
+        return out
+    if COEF_T.search(text):
+        out.add("t statistics" if COEF_T.search(text).group(2).lower() == "t" else "z statistics")
+    if where in {"caption", "headings"}:
+        for rx, name in ((T_NAMES, "t statistics"), (Z_NAMES, "z statistics"), (SE_NAMES, "standard errors")):
+            if rx.search(text):
+                out.add(name)
+        if re.search(r"(?i)[(\[]\s*p[- ]?values?\s*[)\]]", text):
+            out.add("p-values")
+        return out
+    for sentence in re.split(r"(?<=[.;])\s+", text):
+        if re.search(r"p\s*[<>=≤]|\*", sentence):
+            continue  # a legend sentence
+        for inner in re.findall(r"[(\[]([^()\[\]]{1,40})[)\]]", sentence):
+            inner = inner.strip().rstrip(".")
+            if re.search(r"\d|[<>=]|\b(are|is|were|similar|of|in|below|from|for)\b", inner, re.I):
+                continue
+            for rx, name in ((T_NAMES, "t statistics"), (Z_NAMES, "z statistics"), (P_NAMES, "p-values")):
+                if rx.search(inner):
+                    out.add(name)
+    return out
+
+
+def _named_in_parens(text: str, bracketed: bool = False) -> str | None:  # kept for callers: a single answer
+    said = _named_in_text(text, "caption", bracketed)
+    return sorted(said)[0] if said else None
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -752,8 +796,8 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                         + (" (one in the last digit: perhaps another rounding rule)." if near else
                            f". The table says “{qual}”: if the percentages are weighted, adjusted, estimated or of "
                            "those who answered, they need not equal the count over N." if qual else
-                           ": unless the percentages are weighted, imputed or of those who answered, a typo or a different "
-                           "count."),
+                           ": unless the percentages are weighted, imputed or of those who answered, it is a typo or a "
+                           "different count."),
                         f"{k} / {nn} × 100 = {100 * k / nn:.{dp + 3}f}"))
             continue
         own_n_pct = bool(N_PCT_LABEL.search(label))  # the row's own label says n (%)
@@ -1175,20 +1219,36 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     me_ = _own_table_id(base_id)
     about = [x.get("text") or "" for x in (document or {}).get("sentences", [])
              if me_ and any(me_ in ids for _, ids in _tables_named(x.get("text") or ""))]
-    held = None
-    for where, text in (("note", " ".join([note] + list(table.get("notes") or []))), ("caption", target.get("title") or ""),
-                        ("headings", " ".join(list(table.get("header_lines") or []) + list(table.get("columns") or []))),
-                        ("text", " ".join(about))):
-        held = _parentheses_hold(text, bracketed) or (_named_in_parens(text, bracketed) if where in {"caption", "headings"}
-                                                      else None)
-        other = None if held else _parentheses_hold(text, not bracketed)
-        if other in {"t statistics", "z statistics"} and looks_like_t:
-            held = other  # said of the other kind of bracket, and the numbers are t statistics (≥ 1, above the estimates)
-        if held:
-            break
-    if held and held != "standard errors":
-        out["skipped"].append(f"The {where if where != 'text' else 'paper'} {'say' if where == 'headings' else 'says'} the numbers under the coefficients are "
-                              f"{held}, not standard errors, so stars were not checked against them.")
+    brk: set[str] = set()
+    brk_where: dict[str, str] = {}
+    below_brk: set[str] = set()
+    other_brk: set[str] = set()
+    sources = (("note", " ".join([note] + list(table.get("notes") or []))), ("caption", target.get("title") or ""),
+               ("headings", " ".join(list(table.get("header_lines") or []) + list(table.get("columns") or []))),
+               ("text", " ".join(about)))
+    for where, text in sources:
+        found, below = _said_of_brackets(text, bracketed)
+        named = _named_in_text(text, where, bracketed) if where != "text" else set()
+        for name in found | named:
+            brk.add(name)
+            brk_where.setdefault(name, where)
+        below_brk |= below
+        other_brk |= _said_of_brackets(text, not bracketed)[0]
+    if not brk:
+        brk = set(below_brk)  # "below the estimates", only when nothing is said of the brackets themselves
+        for name in brk:
+            brk_where.setdefault(name, "note")
+    if not brk and other_brk & {"t statistics", "z statistics"} and looks_like_t:
+        brk = other_brk & {"t statistics", "z statistics"}  # said of the other kind of bracket; t-like numbers
+        for name in brk:
+            brk_where.setdefault(name, "note")
+    held = ("standard errors" if brk == {"standard errors"} else
+            None if not brk else "ambiguous" if "standard errors" in brk else sorted(brk)[0])
+    if held and held not in {"standard errors", "ambiguous"}:
+        where = brk_where.get(held, "note")
+        out["skipped"].append(f"The {where if where != 'text' else 'paper'} {'say' if where == 'headings' else 'says'} the "
+                              f"numbers under the coefficients are {held}, not standard errors, so stars were not "
+                              "checked against them.")
         return
     panels = [r.get("panel") or "" for r in all_rows] + list(table.get("panels") or [])
     groups = [r.get("group") or "" for r in all_rows] + [r.get("label") or "" for r in all_rows if r.get("kind") != "value"]
@@ -1233,6 +1293,11 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
                for _, r in rows for ci, c in enumerate(r.get("values") or [])
                if c.get("value") is not None and (c.get("stars") or 0) > 0 and ci < len(r.get("se") or [])
                and ((r.get("se") or [])[ci] or {}).get("value")]
+    if held == "ambiguous":
+        # The table's text names standard errors and another statistic for the numbers under the coefficients.
+        named = ", ".join(sorted(brk))
+        table_test = table_test or (f"the table's text, which names {named} for the numbers under the coefficients, "
+                                    "so what they are is not certain")
     if len(starred) >= 2 and all(b < s_ for b, s_ in starred) and held != "standard errors":
         # Every starred estimate is smaller than the number under it: those numbers are probably t statistics or
         # p-values (said in words the checks do not know), not standard errors.
@@ -1272,6 +1337,13 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
             because = (f" See {other_test}: the stars may not rest on a two-sided test of the printed estimate."
                        if other_test else "")
             top = max((lv["stars"] for lv in levels), default=0)
+            defined = {lv["stars"] for lv in levels}
+            if 0 < printed <= top and printed not in defined and printed != 0.5:
+                out["flags"].append(_flag(
+                    "stars", "note", ri, ci, r.get("label", ""), col, c.get("raw") or "",
+                    f"{_cap(star_text(printed))} printed, but the legend defines no level for {star_text(printed)}: "
+                    "check the table's legend.", arith))
+                continue
             if printed > top and most >= top:
                 # The legend stops below the printed level (no *** where it ends at **) and the estimate reaches its
                 # top level: what *** means is not stated, so a note. (Below the top level, the stars are impossible
