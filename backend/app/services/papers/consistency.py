@@ -77,6 +77,21 @@ STAT_NAMES = [("standard errors", re.compile(r"standard errors?|std\.? ?err\w*|\
                                       r"\(\s*p\s*\)", re.I)),
               ("confidence intervals", re.compile(r"confidence intervals?|\bci\b", re.I))]
 # Where they are printed: in parentheses, in brackets, or "below/under the estimates" (whatever the table uses).
+# A note's sentences: split after "." or ";", but not after an abbreviation ("S.E. in parentheses", "Std. Err.").
+_ABBR_END = re.compile(r"(?i)(\bs\.\s?e\.|\bstd\.|\berrs?\.|\bcoef\.|\be\.g\.|\bi\.e\.|\bcf\.|\bvs\.|\bal\.|\bno\.|"
+                       r"\bcols?\.|\beq\.|\bfig\.)$")
+
+
+def _note_sentences(text: str) -> list[str]:
+    out: list[str] = []
+    for part in re.split(r"(?<=[.;])\s+", text or ""):
+        if out and _ABBR_END.search(out[-1]):
+            out[-1] += " " + part
+        else:
+            out.append(part)
+    return out
+
+
 CONTAINERS = re.compile(r"parenthes\w*|brackets?|\b(below|beneath|under(neath)?)\s+(the\s+)?(estimates?|coefficients?|"
                         r"point estimates?)", re.I)
 RATIOS = re.compile(r"odds ratios?|hazard ratios?|incidence[- ]rate ratios?|relative risks?|risk ratios?|"
@@ -597,7 +612,7 @@ def _said_of_brackets(note: str, bracketed: bool = False) -> tuple[set[str], set
     ("… the numbers in parentheses are t-statistics"); a negated one ("not standard errors") does not."""
     found: set[str] = set()
     below: set[str] = set()
-    for sentence in re.split(r"(?<=[.;])\s+", note):
+    for sentence in _note_sentences(note):
         stats = sorted((m.start(), m.end(), name) for name, rx in STAT_NAMES for m in rx.finditer(sentence))
         conts = []
         for m in CONTAINERS.finditer(sentence):
@@ -637,10 +652,10 @@ SE_NAMES = re.compile(r"standard errors?|std\.? ?err\w*|\bs\.e\.", re.I)
 P_NAMES = re.compile(r"\bp[- ]?values?\b|probability values?", re.I)
 # "Coef. (t)", "b (t)", "ME (z)", "Probit (z)", "OLS (t)": a bare t or z in brackets after an estimate or model word
 # (a bare "(z)" anywhere; "(t)" not after a variable, "log wage (t)" being a time)
-COEF_T = re.compile(r"(?i)\b(coef\w*|estimates?|est|b|β|beta|effects?|me|ame|dy/dx|marginal effects?|ols|iv|2sls|probit|"
+COEF_T = re.compile(r"(?i)(?<!panel )(?<!column )\b(coef\w*|estimates?|est|b|β|beta|effects?|me|ame|dy/dx|marginal effects?|ols|iv|2sls|probit|"
                     r"logit|tobit|poisson|regressions?|results|models?|\(\d\))\.?\s*[(\[]\s*(t|z)\s*[)\]]")
 BARE_Z = re.compile(r"[(\[]\s*z\s*[)\]]", re.I)
-COEF_SE = re.compile(r"(?i)\b(coef\w*|estimates?|est|b|β|beta|effects?|mean|me)\.?\s*[(\[]\s*(robust\s+)?(se|s\.e\.)\s*[)\]]")
+COEF_SE = re.compile(r"(?i)(?<!panel )(?<!column )\b(coef\w*|estimates?|est|b|β|beta|effects?|me)\.?\s*[(\[]\s*(robust\s+)?(se|s\.e\.)\s*[)\]]")
 NEGATED_MENTION = re.compile(r"(?i)\b(not|rather than|instead of|no|without)\s+(the\s+)?$")
 OMITTED_AFTER = re.compile(r"(?i)^\s*(are\s+|were\s+)?(available|omitted|not (shown|reported)|on request|in brackets)")
 
@@ -673,7 +688,7 @@ def _named_in_text(text: str, where: str, bracketed: bool = False) -> set[str]:
         # "(standard errors, not t-statistics)", "(robust standard errors)": a caption's brackets that name them
         for inner in re.findall(r"[(\[]([^()\[\]]{1,60})[)\]]", text):
             if re.match(r"(?i)\s*((robust|clustered|heteroskedasticity-robust|bootstrapped)\s+)*(standard errors?|"
-                        r"std\.? ?errors?|s\.e\.)(\W|$)", inner) or re.fullmatch(r"\s*((robust|Robust)\s+)?SEs?\s*", inner):
+                        r"std\.? ?errors?|s\.e\.)(\W|$)", inner) or re.fullmatch(r"\s*(robust|Robust)\s+SEs?\s*", inner):
                 out.add("standard errors")
         if CONTAINERS.search(text):
             return out  # a caption that says what is in which bracket: read by the bracket statement instead
@@ -683,7 +698,7 @@ def _named_in_text(text: str, where: str, bracketed: bool = False) -> set[str]:
         if re.search(r"(?i)[(\[]\s*p[- ]?values?\s*[)\]]", text):
             out.add("p-values")
         return out
-    for sentence in re.split(r"(?<=[.;])\s+", text):
+    for sentence in _note_sentences(text):
         legend = bool(re.search(r"p\s*[<>=≤]|\*", sentence))
         for inner in re.findall(r"[(\[]([^()\[\]]{1,40})[)\]]", sentence):
             inner = inner.strip().rstrip(".")
@@ -1411,9 +1426,8 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
             raw_c = c.get("raw") or ""
             half = "†" in raw_c or re.search(r"[\d)]\+$", raw_c)
             # A dagger or "+" is a significance mark only when the legend defines one ("† Coefficient × 100" is not)
-            printed = (0.5 if any(lv["stars"] == 0.5 for lv in levels) else 0) if half else (c.get("stars") or 0)
-            if half and not printed:
-                continue
+            dagger_level = any(lv["stars"] == 0.5 for lv in levels)
+            printed = (c.get("stars") or 0) or (0.5 if half and dagger_level else 0)
             out["n_checked"] += 1
             col = cols[ci] if ci < len(cols) else str(ci + 1)
             arith = (f"|coefficient| / SE = {b:g} / {s:g} = {b / s:.2f}; at any value they round from, z is "

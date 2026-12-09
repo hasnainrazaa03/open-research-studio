@@ -301,10 +301,11 @@ export default function DatasetProject() {
                     while (r.parent_id && byId.has(r.parent_id) && !seen.has(r.id)) { seen.add(r.id); r = byId.get(r.parent_id)!; }
                     return r;
                   };
-                  // Numbered over every plan of the project with the same shortened title (not only the chips shown),
-                  // so a number never depends on which plan is open or how many versions there are.
+                  // Numbered over every plan of the project asking the same question (the same whole title, not only
+                  // the chips shown), so a number means "another plan for this question" and never depends on which
+                  // plan is open or how many versions there are.
                   const label = (x: PlanRec) => {
-                    const roots = [...new Set(s.plans.filter((y) => cut(y.title) === cut(x.title)).map((y) => rootOf(y)))]
+                    const roots = [...new Set(s.plans.filter((y) => y.title === x.title).map((y) => rootOf(y)))]
                       .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
                     return roots.length > 1 ? `${firsts[shown.indexOf(x)]} (${roots.indexOf(rootOf(x)) + 1})` : firsts[shown.indexOf(x)];
                   };
