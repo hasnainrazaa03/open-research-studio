@@ -92,12 +92,29 @@ def exposure(db: Session, project: Project, plan: Plan) -> dict:
                         "shared_variables": shared})
     own_q = (plan.data.get("question") or "").strip()
     ext = (project.state or {}).get("extension_of") or {}
-    src = db.get(Run, ext["run_id"]) if ext.get("run_id") else None
-    if src is not None:
-        # An extension starts from a reproduction on the same data: that run was seen before anything here.
-        earlier.insert(0, {"id": src.id, "title": f"{src.title} (the reproduction this extends)",
-                           "created_at": iso(src.created_at), "status": src.status, "result": _summary(src),
-                           "same_analysis": True, "shared_variables": sorted(mine & _variables(src.plan_snapshot or {}))})
+    if ext.get("run_id"):
+        # An extension starts from a reproduction on the same data: that run was seen before anything here. It is
+        # the same analysis for the extension's starting plan (and plans asking the same thing), not for every plan.
+        start = db.get(Plan, ext["plan_id"]) if ext.get("plan_id") else None
+        same = bool(start and (lineage_root(db, start) == root
+                               or (key and analysis_key(start.data or {}) == key)))
+        src = db.get(Run, ext["run_id"])
+        if src is not None:
+            earlier.insert(0, {"id": src.id, "title": f"{src.title} (the reproduction this extends)",
+                               "created_at": iso(src.created_at), "status": src.status, "result": _summary(src),
+                               "same_analysis": same,
+                               "shared_variables": sorted(mine & _variables(src.plan_snapshot or {}))})
+        else:
+            # The paper project was deleted since: what the extension recorded about the run when it was made.
+            word = {"matched": "matched the paper", "partial": "partly matched"}.get(ext.get("verdict"), ext.get("verdict"))
+            counts = (f" ({ext['n_matched']} of {ext['n_checked']} values)" if ext.get("n_checked") else "")
+            earlier.insert(0, {"id": ext["run_id"],
+                               "title": f"Reproduction of {ext.get('target_label') or 'a result'} in "
+                                        f"“{ext.get('paper_title') or 'the paper'}” (the reproduction this extends; its "
+                                        "paper project has since been deleted)",
+                               "created_at": ext.get("created_at"), "status": "succeeded",
+                               "result": f"{word}{counts}", "same_analysis": same,
+                               "shared_variables": sorted(mine & _variables(start.data if start else {}))})
     questions = [a.data.get("question") for a in db.scalars(
         select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == "assessment")
         .order_by(Artifact.version)) if (a.data or {}).get("question") and a.data["question"].strip() != own_q]
@@ -108,8 +125,10 @@ def exposure(db: Session, project: Project, plan: Plan) -> dict:
             "earlier_runs": earlier, "questions": list(dict.fromkeys(questions))[:50]}
 
 
-FINGERPRINT_HOW = ("SHA-256 of the record without its \"fingerprint\" field, written as JSON with sorted keys "
-                   "(Python: hashlib.sha256(json.dumps(record_without_fingerprint, sort_keys=True).encode()).hexdigest())")
+FINGERPRINT_HOW = ("SHA-256 of the UTF-8 bytes of the record without its \"fingerprint\" field, written as JSON with "
+                   "sorted keys, non-ASCII characters escaped as \\uXXXX, and the separators \", \" and \": \" (Python: "
+                   "hashlib.sha256(json.dumps(record_without_fingerprint, sort_keys=True, ensure_ascii=True, "
+                   "separators=(', ', ': '), default=str).encode()).hexdigest())")
 
 
 def fingerprint(record: dict) -> str:
@@ -194,6 +213,27 @@ def _related(c: dict, plan: Plan | None, root: str | None, target: str | None, s
     return False
 
 
+def _ordinal(n: float) -> str:
+    n = int(round(n))
+    return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _outliers_words(o) -> str:
+    if not o:
+        return "kept as they are"
+    how = "dropped" if o.get("mode") == "trim" else "capped (winsorized)"
+    return (f"extreme values of {o.get('column')} {how} outside its {_ordinal(100 * (o.get('lower') or 0))}–"
+            f"{_ordinal(100 * (o.get('upper') or 1))} percentile")
+
+
+def _per_unit_words(u) -> str:
+    return f"one row per {u.get('unit')} (its latest {u.get('time')})" if u else "every row"
+
+
+GROUPED = {"preprocessing.outliers": ("Extreme values", _outliers_words),
+           "preprocessing.one_per_unit": ("Rows per unit", _per_unit_words)}
+
+
 def deviations(c: dict, snap: dict, run: Run) -> list[dict]:
     """How a run's plan differs from a commitment, field by field, including the data file it used."""
     from .compare import plan_diff
@@ -218,6 +258,15 @@ def deviations(c: dict, snap: dict, run: Run) -> list[dict]:
                 continue
         if d["path"] == "approach":
             d = {**d, "a": APPROACH.get(d["a"], d["a"]), "b": APPROACH.get(d["b"], d["b"])}
+        whole = next((k for k in GROUPED if d["path"] == k or d["path"].startswith(k + ".")), None)
+        if whole:
+            # One choice (extreme values, one row per unit), not one deviation per field of it.
+            if any(x["path"] == whole for x in devs):
+                continue
+            label, words = GROUPED[whole]
+            sec, key = whole.split(".")
+            d = {"path": whole, "label": label, "a": words((committed.get(sec) or {}).get(key)),
+                 "b": words((mine.get(sec) or {}).get(key))}
         devs.append(d)
     ref = (committed.get("data") or (committed.get("materials") or {}).get("data") or {})
     used = next((i for i in run.inputs or [] if i.get("role") == "data"), {})

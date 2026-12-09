@@ -105,6 +105,21 @@ def _consistency(targets, doc, wt, profile, dismissed: dict) -> dict:
     return out
 
 
+def current_finding_keys(db: Session, project_id: str, target_id: str) -> set[str]:
+    """The keys of the consistency findings a table has now (for marking one not applicable)."""
+    from .consistency import flag_key, table_checks
+
+    targets = latest_artifact(db, project_id, "paper_targets")
+    t = next((x for x in (targets.data.get("targets", []) if targets else []) if x.get("id") == target_id), None)
+    if t is None:
+        return set()
+    doc = latest_artifact(db, project_id, "paper_document")
+    wt = latest_artifact(db, project_id, "paper_walkthrough")
+    profile = current_profile(db, project_id)
+    res = table_checks(t, doc.data if doc else None, wt.data if wt else None, profile.data if profile else None)
+    return {flag_key(target_id, f) for f in (res or {}).get("flags", [])}
+
+
 def paper_state(db: Session, project: Project) -> dict:
     pid = project.id
     files = list(db.scalars(select(StoredFile).where(StoredFile.project_id == pid)

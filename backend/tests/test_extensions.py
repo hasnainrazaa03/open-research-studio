@@ -59,6 +59,21 @@ def test_a_matched_reproduction_extends_into_a_labelled_dataset_project(client):
         assert "Extensions (not part of the reproduction)" in rep
         drep = client.get(f"/api/projects/{ext_id}/report").json()
         assert "not part of the reproduction" in str(drep["sections"][0])
+        assert "linear probability model" in str(drep) and "Column types the app set" in str(drep)
+        assert "Column types you corrected" not in str(drep)                    # the app changed it, not you
+
+        # Another question in the extension is not "the same analysis" as the reproduction.
+        other = client.post(f"/api/datasets/{ext_id}/assess", json={"question": "How does age differ by region?"}).json()
+        client.post(f"/api/plans/{other['plan']['id']}/approve")
+        prev = client.get(f"/api/plans/{other['plan']['id']}").json()["exposure_preview"]["earlier_runs"]
+        assert prev[0]["id"] == main["id"] and prev[0]["same_analysis"] is False
+        again = client.post(f"/api/runs/{main['id']}/extend?again=true").json()["project_id"]
+        assert client.get(f"/api/datasets/{again}").json()["project"]["title"].startswith("Extension 2 of")
+        # Once the paper project is deleted, the extension still records the reproduction it started from.
+        client.delete(f"/api/projects/{paper_id}")
+        prev = client.get(f"/api/plans/{other['plan']['id']}").json()["exposure_preview"]["earlier_runs"]
+        assert prev[0]["id"] == main["id"] and "has since been deleted" in prev[0]["title"]
+        assert client.get(f"/api/runs/{run['id']}").json()["extension_source_exists"] is False
     finally:
         for p in client.get("/api/workspace").json()["projects"]:
             if p["id"] not in before:

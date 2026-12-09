@@ -1,6 +1,8 @@
 """Offering 1 API: Understand & Reproduce a Paper."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -184,6 +186,7 @@ class DismissIn(BaseModel):
     row_index: int = Field(ge=0, le=100000)
     col_index: int = Field(ge=0, le=1000)
     kind: str = Field(max_length=20)
+    severity: Literal["flag", "note"] = "flag"
     dismissed: bool = True
     reason: str = Field(default="", max_length=500)
 
@@ -196,8 +199,17 @@ def dismiss_flag(project_id: str, body: DismissIn, db: Session = Depends(get_db)
     from ..db import session_scope
     from ..models import Project
 
+    from ..services.papers.consistency import flag_key
+    from ..services.papers.service import current_finding_keys
+
     _paper(db, project_id)
-    key = f"{body.target_id}|{body.row_index}|{body.col_index}|{body.kind}"
+    key = flag_key(body.target_id, {"row_index": body.row_index, "col_index": body.col_index, "kind": body.kind,
+                                    "severity": body.severity})
+    if body.dismissed and key not in current_finding_keys(db, project_id, body.target_id):
+        raise HTTPException(422, {"message": "This table has no such consistency finding now.",
+                                  "hint": "Reload the page: the findings may have changed (for example after data was "
+                                          "attached)."})
+    db.close()  # give the request's connection back before waiting for the state lock
     with _state_lock, session_scope() as s:
         p = s.get(Project, project_id)
         st = dict(p.state or {})

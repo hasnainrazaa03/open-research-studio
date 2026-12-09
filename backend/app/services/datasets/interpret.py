@@ -92,7 +92,9 @@ def interpret(plan: dict, result: dict | None) -> dict:
                                 f"{'higher' if c > 0 else 'lower'} than the reference category{hold} "
                                 f"({_p(pvals.get(t))}).")
             else:
-                findings.append(f"A one-unit higher {t} is associated with {_f(abs(c), 3)} "
+                step = ("A one-standard-deviation higher" if (plan.get("options") or {}).get("standardize")
+                        else "A one-unit higher")
+                findings.append(f"{step} {t} is associated with {_f(abs(c), 3)} "
                                 f"{'higher' if c > 0 else 'lower'} {unit}{hold} "
                                 f"({_p(pvals.get(t))}).")
         not_shown.append("Causal effects. Coefficients are adjusted associations; variables not in the model can "

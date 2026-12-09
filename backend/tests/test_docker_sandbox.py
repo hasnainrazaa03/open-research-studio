@@ -6,6 +6,7 @@ The checks that need no Docker (the image recipe and its pins) always run.
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
 import subprocess
 import sys
@@ -183,7 +184,8 @@ def test_cleanup_removes_only_this_installations_leftovers():
         subprocess.run([docker, "create", "--pull", "never", "--name", name, *flags, image, "true"], check=True,
                        capture_output=True)
 
-    names = {"old": "ors-test-cleanup-old", "current": "ors-test-cleanup-current", "other": "ors-test-cleanup-other"}
+    tag = secrets.token_hex(3)  # its own names: two test runs at once (two checkouts) must not collide
+    names = {k: f"ors-test-cleanup-{k}-{tag}" for k in ("old", "current", "other")}
     subprocess.run([docker, "rm", "-f", *names.values()], capture_output=True)
     create(names["old"], {OWNER_LABEL: _owner_id(), SESSION_LABEL: "earlier"})
     create(names["current"], {OWNER_LABEL: _owner_id(), SESSION_LABEL: SESSION_ID})

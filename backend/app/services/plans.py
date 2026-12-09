@@ -284,9 +284,12 @@ def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -
     data = dict(data)
     data.pop("column_types", None)  # drafts follow the current profile; types are pinned again on approval
     _sync_repairs(db, plan, data)
-    if plan.data.get("variant_of"):  # an edited variant is the user's own plan from now on
+    if plan.data.get("variant_of") or plan.data.get("sweep_choice"):  # an edited variant is the user's own plan
         data.pop("variant_of", None)
         data.pop("variant", None)
+        data.pop("sweep_choice", None)
+        if title is None and (plan.title or "").startswith("Variant · "):
+            title = plan.title[len("Variant · "):] + " (edited from a sweep variant)"
     if plan.kind == "reproduction":
         old = {d["id"]: d for d in plan.data.get("sample", {}).get("decisions", [])}
         for d in data.get("sample", {}).get("decisions", []):
@@ -335,32 +338,46 @@ def approve(db: Session, plan: Plan) -> Plan:
 
 
 def shape_errors(kind: str, data) -> list[str]:
-    """Structural problems in an edited plan (the editor never makes them; a hand-made API request can)."""
+    """Structural problems in an edited plan (the editor never makes them; a hand-made API request can). Refused before
+    anything is saved, so code generation and validation never meet a null where an object or list belongs."""
     if not isinstance(data, dict):
         return ["The plan must be an object."]
-    errs = []
+    errs: list[str] = []
 
-    def must(obj, key, typ, where):
-        if key in obj and obj[key] is not None and not isinstance(obj[key], typ):
+    def must(obj: dict, key: str, typ: type, where: str) -> None:
+        if key in obj and not isinstance(obj[key], typ):
             errs.append(f"{where}{key} must be {'a list' if typ is list else 'an object'}.")
+
+    def items(obj: dict, key: str, where: str, what: str) -> None:
+        v = obj.get(key)
+        if isinstance(v, list) and not all(isinstance(x, dict) for x in v):
+            errs.append(f"Each item of {where}{key} must be an object ({what}).")
     if kind == "analysis":
         for k in ("variables", "options", "preprocessing", "data"):
             must(data, k, dict, "")
         pre = data.get("preprocessing")
         if isinstance(pre, dict):
             must(pre, "filters", list, "preprocessing.")
-            if isinstance(pre.get("filters"), list) and not all(isinstance(f, dict) for f in pre["filters"]):
-                errs.append("Each filter must be an object with a column, an operator and a value.")
-            if "filters" in pre and pre["filters"] is None:
-                errs.append("preprocessing.filters must be a list.")
+            items(pre, "filters", "preprocessing.", "a column, an operator and a value")
     else:
         for k in ("sample", "analysis", "materials", "target"):
             must(data, k, dict, "")
         must(data, "comparisons", list, "")
+        items(data, "comparisons", "", "a reported value to compare")
         sample = data.get("sample")
         if isinstance(sample, dict):
-            for k in ("filters", "transforms", "decisions"):
+            for k, what in (("filters", "a column, an operator and a value"), ("transforms", "a column and an operation"),
+                            ("decisions", "a decision and its choice")):
                 must(sample, k, list, "sample.")
+                items(sample, k, "sample.", what)
+            for k in ("dropna", "standard_errors"):
+                must(sample, k, dict, "sample.")
+        a = data.get("analysis")
+        if isinstance(a, dict):
+            must(a, "models", list, "analysis.")
+            items(a, "models", "analysis.", "a name and its terms")
+            must(a, "rows", list, "analysis.")
+            items(a, "rows", "analysis.", "a variable and a statistic")
     return errs
 
 

@@ -61,7 +61,10 @@ def choices(data: dict, profile: dict) -> list[dict]:
                         "primary": "treated as missing" if on else "analysed as numbers",
                         "variant": "analysed as numbers" if on else "treated as missing", "codes": codes})
     y = _outcome(data)
-    if y and _col(profile, y).get("kind") == "numeric" and method != "prediction" and not pre.get("outliers"):
+    yc = _col(profile, y)
+    # (not for a 0/1 outcome analysed as a number: dropping or capping its extremes changes nothing)
+    if y and yc.get("kind") == "numeric" and (yc.get("n_unique") or 3) > 2 and method != "prediction" \
+            and not pre.get("outliers"):
         out.append({"id": "trim", "label": f"Extreme values of {y}", "primary": "kept as they are",
                     "variant": "dropped (outside its 1st–99th percentile)"})
         out.append({"id": "winsorize", "label": f"Extreme values of {y}", "primary": "kept as they are",
@@ -181,6 +184,14 @@ def key_values(run: Run | None) -> dict:
     return out
 
 
+def _signed(method: str | None, key: str) -> bool:
+    """Whether a quantity has a direction a variant can keep or reverse: coefficients, correlations, slopes and a
+    two-group difference in means. Effect sizes (eta², Cramér's V), means and fit statistics have none."""
+    if method in {"regression", "correlation", "time_trend"}:
+        return True
+    return method == "group_comparison" and key == "difference in means"
+
+
 def _holds(primary: tuple, other: tuple, signed: bool) -> bool | None:
     """Same sign (and side of p = 0.05 where there is a p-value); None where no direction is judged."""
     a, pa = primary
@@ -208,12 +219,13 @@ def summary(db: Session, plan: Plan, profile: dict | None) -> dict:
         return next((r for r in runs if r.status not in {"queued", "running"}), None), busy
     primary_run, primary_busy = latest(plan)
     base = key_values(primary_run)
-    signed = plan.data.get("method") in {"regression", "correlation", "group_comparison", "time_trend"}
+    method = plan.data.get("method")
+    signed_keys = {k for k in base if _signed(method, k)}
     rows = []
     for p in sorted(members(db, plan), key=lambda x: x.created_at):
         r, busy = latest(p)
         kv = key_values(r)
-        checks = {k: _holds(base[k], kv[k], signed) for k in base if k in kv}
+        checks = {k: _holds(base[k], kv[k], k in signed_keys) for k in base if k in kv}
         rows.append({"plan_id": p.id, "choice": p.data.get("sweep_choice"), "run": r.to_dict(full=False) if r else None,
                      "running": busy, "n_used": ((r.outputs or {}).get("values") or {}).get("n_used") if r else None,
                      "error": ((r.error or {}).get("message") if r and r.status == "failed" else None),
@@ -228,6 +240,9 @@ def summary(db: Session, plan: Plan, profile: dict | None) -> dict:
                         "n_used": ((primary_run.outputs or {}).get("values") or {}).get("n_used") if primary_run else None,
                         "values": {k: {"value": v[0], "p": v[1]} for k, v in base.items()}},
             "variants": rows, "proposed": proposed, "max": MAX_VARIANTS,
-            "rule": ("Holds: the same sign" + (" and the same side of p = 0.05" if plan.data.get("method") in
-                                               {"regression", "group_comparison"} else "") + " as the primary result.")
-            if signed else "Values are shown side by side; no direction is judged for this method."}
+            "rule": ("Holds: the same sign" + (" and the same side of p = 0.05" if any(base[k][1] is not None
+                                                                                   for k in signed_keys) else "")
+                     + " as the primary result." + (" Effect sizes such as eta² have no direction: their change is "
+                                                    "shown, not judged." if len(signed_keys) < len(base) else ""))
+            if signed_keys else "Values are shown side by side with the size of the change; no direction is judged "
+                                "for this result (an effect size or a fit statistic has no sign to keep)."}

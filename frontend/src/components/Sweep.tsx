@@ -63,16 +63,16 @@ export function SweepPanel({ run }: { run: Run }) {
           <caption className="sr-only">The planned result beside each variant</caption>
           <thead><tr><th scope="col">Analysis</th><th scope="col">As planned</th><th scope="col" className="num">Rows used</th><th scope="col">Result</th><th scope="col">Same conclusion</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Primary (as planned)</th><td className="small">—</td><td className="num">{d.primary.n_used?.toLocaleString() ?? "—"}</td><td className="small">{show(d.primary.values, names)}</td><td className="small subtle">—</td></tr>
+            <tr><th scope="row">Primary (as planned)</th><td className="small" data-label="As planned">—</td><td className="num" data-label="Rows used">{d.primary.n_used?.toLocaleString() ?? "—"}</td><td className="small" data-label="Result">{show(d.primary.values, names)}</td><td className="small subtle" data-label="Same conclusion">—</td></tr>
             {d.variants.map((v) => {
               const held = Object.values(v.holds).filter((x) => x !== null) as boolean[];
               return (
                 <tr key={v.plan_id}>
                   <th scope="row">{v.choice.label}: {v.choice.variant}{v.run && <div className="tiny"><Link to={`/runs/${v.run.id}`}>run {v.run.id}</Link></div>}</th>
-                  <td className="small">{v.choice.primary}</td>
-                  <td className="num">{v.running ? <Spinner /> : v.n_used?.toLocaleString() ?? "—"}</td>
-                  <td className="small">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
-                  <td className="small">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <span className="subtle">not judged</span>}
+                  <td className="small" data-label="As planned">{v.choice.primary}</td>
+                  <td className="num" data-label="Rows used">{v.running ? <Spinner /> : v.n_used?.toLocaleString() ?? "—"}</td>
+                  <td className="small" data-label="Result">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
+                  <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <span className="subtle">not judged</span>}
                     {!v.running && (() => { const ch = Object.values(v.change ?? {}).find(Boolean); return ch ? <div className="tiny subtle">change {fmtNum(ch.diff, 3)}{ch.relative != null ? ` (${ch.relative >= 0 ? "+" : ""}${Math.round(ch.relative * 100)}%)` : ""}</div> : null; })()}</td>
                 </tr>
               );

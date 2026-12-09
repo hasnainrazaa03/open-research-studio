@@ -628,6 +628,15 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
         except (TypeError, ValueError):
             return False
 
+    def numberish(x) -> bool:
+        if isinstance(x, bool):
+            return False
+        try:
+            float(x)
+            return True
+        except (TypeError, ValueError):
+            return False
+
     filters = (plan.get("sample") or {}).get("filters", [])
     if not isinstance(filters, list) or not all(isinstance(f, dict) for f in filters):
         return errors + ["The plan's filters must be a list of filters, each with a column, an operator and a value."]
@@ -643,6 +652,14 @@ def validate_plan(plan: dict, profile: dict | None) -> list[str]:
             errors.append(f"The 'between' filter on '{f.get('column')}' needs a lower and an upper number.")
         elif op in {">=", "<=", ">", "<"} and not number(v):
             errors.append(f"The filter on '{f.get('column')}' ({op}) needs a number.")
+        elif op in {"==", "!="}:
+            if v is None or (isinstance(v, str) and not v.strip()):
+                errors.append(f"The filter on '{f.get('column')}' ({op}) needs a value.")
+            elif not isinstance(v, (int, float, str)) or isinstance(v, bool):
+                errors.append(f"The filter on '{f.get('column')}' ({op}) needs a number or a text value.")
+            elif numberish(v) and not number(v):  # "nan", "inf", NaN
+                errors.append(f"The filter on '{f.get('column')}' ({op}) needs a finite number or a text value; "
+                              f"“{v}” is not one.")
     for t in plan.get("sample", {}).get("transforms", []):
         need(t.get("column"), "Transformed column")
     w = weight_column(plan.get("sample", {}))

@@ -95,7 +95,7 @@ function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; pla
   const pr = s.profile;
   const crit = pr.warnings.filter((w) => w.severity === "critical").length;
   const warn = pr.warnings.filter((w) => w.severity === "warning").length;
-  const corrected = pr.columns.filter((c) => c.kind_source === "user").length;
+  const corrected = pr.columns.filter((c) => c.kind_source === "user" && !c.kind_note).length;
   const approved = s.plans.filter((p) => p.status === "approved").length;
   const done = s.runs.filter((r) => r.status === "succeeded").length;
   const facts: Fact[] = [{ label: `${pr.overview.n_rows.toLocaleString()} rows · ${pr.overview.n_columns} columns` }];
@@ -129,7 +129,7 @@ function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; pla
     return <NextStep facts={facts} title="Run the approved plan" action={btn("Open the plan", "plan", { plan: latest.id })}>
       It runs in the sandbox with no network access; results appear here in a few seconds.</NextStep>;
   }
-  if (!s.assessments.length) {
+  if (!s.assessments.length && !ownRuns.length) {
     return <NextStep facts={facts} title="Ask your first question" action={<>{step !== "profile" && btn("Review the profile", "profile", undefined, false)}{btn("Ask a question", "question")}</>}>
       {crit + warn ? "Look over the data-quality findings first: they decide which analyses are safe. " : ""}Check the column types too — you can correct any the profiler got wrong.</NextStep>;
   }

@@ -317,6 +317,9 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
     out = {**r.to_dict(full=True), "project": p.to_dict() if p else None, "commitment": commitment_status(db, r),
            "extensions": extensions_of(db, r.project_id, r.id) if r.kind == "reproduction" else [],
            "current_data": file_ref(latest_file(db, r.project_id, "data")), "paper_compared": paper_of(db, r)}
+    ext = (r.plan_snapshot or {}).get("extension_of") or {}
+    if ext.get("run_id"):  # whether the reproduction it extends still exists (its paper project may be deleted)
+        out["extension_source_exists"] = db.get(Run, ext["run_id"]) is not None
     if r.kind == "reproduction" and r.status not in {"queued", "running"} and "sample_flow" not in (r.comparison or {}):
         # Runs made before the sample-flow ledger existed: computed from what they recorded (not stored), and only
         # against the paper they were made with.

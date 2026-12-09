@@ -64,6 +64,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   const act = useAsyncAction();
   const [expect, setExpect] = useState("");
   const doneRef = useRef<HTMLDivElement>(null);
+  const commitRef = useRef<HTMLButtonElement>(null);
   const c = plan.commitment;
   const stale = isStale(act.error);
   if (c) {
@@ -84,9 +85,9 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
         <div className="small"><strong>Recorded as already seen:</strong></div>
         <ExposureList e={plan.exposure_preview} />
         <ErrorBox error={act.error} />
-        {stale && <div><button className="btn sm" onClick={() => act.run(async () => onChanged(await api.get<PlanRec>(`/api/plans/${String((act.error as ApiError).data.latest_id ?? plan.id)}`)))}>
+        {stale && <div><button className="btn sm" onClick={() => act.run(async () => { onChanged(await api.get<PlanRec>(`/api/plans/${String((act.error as ApiError).data.latest_id ?? plan.id)}`)); requestAnimationFrame(() => commitRef.current?.focus()); })}>
           <Icon name="refresh" size={13} />Load the latest version</button></div>}
-        <div><button className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
+        <div><button ref={commitRef} className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
           {act.busy && <Spinner />}<Icon name="lock" size={13} />Commit plan v{plan.version}</button></div>
       </div>
     </Disclosure>

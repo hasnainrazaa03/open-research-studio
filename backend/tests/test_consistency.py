@@ -45,7 +45,8 @@ def test_shares_and_whole_number_means_against_the_column_n():
     flag = next(f for f in res["flags"] if f["row"] == "Female (%)")
     # Without data showing a yes/no variable, the share may be an average of percentages: only a note.
     assert flag["severity"] == "note" and "4/12" in flag["arithmetic"] and "if it is a share" in flag["text"]
-    yes_no = {"columns": profile["columns"] + [{"name": "female", "kind": "binary", "n_unique": 2, "stats": {}}]}
+    yes_no = {"columns": profile["columns"] + [{"name": "female", "kind": "binary", "n_unique": 2, "n_missing": 0,
+                                                "stats": {}}]}
     wt = {"variables": walkthrough["variables"] + [{"name": "female", "label": "female", "role": "control"}]}
     flag = next(f for f in table_checks(target, None, wt, yes_no)["flags"] if f["row"] == "Female (%)")
     assert flag["severity"] == "flag" and "missing values" in flag["text"]
@@ -77,7 +78,7 @@ def test_stars_against_coefficient_and_standard_error():
     res = table_checks(target, None, None, None)
     flagged = {(f["row"], f["column"], f["severity"]) for f in res["flags"]}
     assert ("Treatment", "(2)", "flag") in flagged      # z ≈ 1.3: *** is impossible
-    assert ("Age", "(1)", "flag") in flagged            # z ≈ 7.5 yet no star, with N = 1,500
+    assert ("Age", "(1)", "note") in flagged            # z ≈ 7.5 yet no star: fewer stars is always a note
     assert not any(r == "Treatment" and c == "(1)" for r, c, _ in flagged)   # z ≈ 3.7: *** is right
     assert "legend from the note under Table 2" in res["checks"][0]
     # Numbers in parentheses that are t statistics, or a table without stars: nothing checked, and why.
@@ -113,9 +114,9 @@ def test_no_false_flags_on_ordinary_tables():
     npct = {"label": "Table 1", "page": 2, "table": {
         "classification": "descriptive", "layout": "columns", "columns": ["All (N = 180)"],
         "rows": [{"label": "Female, n (%)", "kind": "value", "values": [{"raw": "140 (77.8)", "value": 140.0, "decimals": 0}]},
-                 {"label": "Smoker, n (%)", "kind": "value", "values": [{"raw": "30 (20.0)", "value": 30.0, "decimals": 0}]}]}}
+                 {"label": "Smoker, n (%)", "kind": "value", "values": [{"raw": "30 (12.0)", "value": 30.0, "decimals": 0}]}]}}
     res = table_checks(npct, None, {}, None)
-    assert [f["row"] for f in res["flags"]] == ["Smoker, n (%)"]          # 30/180 is 16.7 %, not 20.0
+    assert [(f["row"], f["severity"]) for f in res["flags"]] == [("Smoker, n (%)", "flag")]   # 30/180 is 16.7 %, not 12.0
     assert "16.667" in res["flags"][0]["text"] and "the column header" in res["flags"][0]["text"]
 
     note = "Odds ratios reported. Robust standard errors in parentheses. * p<0.10, ** p<0.05, *** p<0.01."
@@ -181,3 +182,122 @@ def test_second_round_of_false_flags_stays_quiet():
     one_sided = {**means, "note": "One-sided tests. * p<0.10, ** p<0.05, *** p<0.01.",
                  "table": {**means["table"], "rows": [_row("Treatment", "0.040***", se=["(0.020)"])]}}
     assert table_checks(one_sided, None, None, None)["n_flags"] == 0
+
+
+def test_third_round_of_false_flags_stays_quiet():
+    """The second re-check's correct tables: adjusted or one-sided tests stated anywhere, shares of those who
+    answered, loosely matched columns, odds ratios named in a panel heading, means in other units, rates in tables of
+    countries or firms, European thousands, and standard errors beside p-values in brackets."""
+    legend = " * p<0.1, ** p<0.05, *** p<0.01."
+
+    def reg(note: str, *rows, title: str = "OLS", panel: str | None = None) -> dict:
+        rr = list(rows) or [_row("Cash transfer", "0.500**", "0.600*", se=["(0.100)", "(0.120)"])]
+        if panel:
+            rr = [r | {"panel": panel} for r in rr]
+        return {"label": "Table 5", "page": 3, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": ["(1)", "(2)"], "rows": rr}}
+    for words in ("Stars reflect p-values adjusted for multiple hypothesis testing (Benjamini-Hochberg).",
+                  "P-values are corrected for multiple comparisons (Šidák).", "Family-wise error rate corrected p-values.",
+                  "Fisher exact p-values.", "Jackknife standard errors in parentheses."):
+        res = reg("Standard errors in parentheses. " + words + legend)
+        assert res and table_checks(res, None, None, None)["n_flags"] == 0, words
+    more = _row("Cash transfer", "0.180**", "0.170**", se=["(0.100)", "(0.095)"])      # z = 1.8: at most *
+    assert table_checks(reg("Standard errors in parentheses." + legend, more), None, None, None)["n_flags"] == 2
+    doc = {"sentences": [{"page": 1, "text": "All hypothesis tests in this paper are one-tailed, because each "
+                                              "hypothesis is directional."}]}
+    res = table_checks(reg("Standard errors in parentheses." + legend, more), doc, None, None)
+    assert res["n_flags"] == 0 and "one-tailed" in res["flags"][0]["text"] and "p. 1" in res["skipped"][0]
+    capt = reg("Standard errors in parentheses." + legend, more, title="One-sided tests of the transfer")
+    assert table_checks(capt, None, None, None)["n_flags"] == 0
+    odds = reg("Standard errors in parentheses." + legend, _row("Cash transfer", "1.523**", "1.498**",
+                                                                 se=["(0.287)", "(0.281)"]),
+               title="Logistic regression of employment", panel="Panel A: Odds ratios")
+    assert table_checks(odds, None, None, None)["flags"] == []
+    brackets = reg("Standard errors in parentheses, p-values in brackets." + legend, more)
+    assert table_checks(brackets, None, None, None)["n_checked"] == 2           # parentheses are standard errors
+    ci = reg("Standard errors in parentheses; 95% confidence intervals in brackets." + legend, more)
+    assert table_checks(ci, None, None, None)["n_checked"] == 2
+    tstat = reg("Absolute t statistics in parentheses." + legend, more)
+    assert "t statistics, not standard errors" in table_checks(tstat, None, None, None)["skipped"][0]
+
+    # Shares: missing values in the column, a note saying "who answered", a column matched by one shared word.
+    people = {"label": "Table 1", "page": 2, "note": "Smoker (%) is the share among heads who answered the question.",
+              "table": {"classification": "descriptive", "layout": "columns", "columns": ["Control", "Treatment"],
+                        "rows": [_row("Households (N)", "20", "20"), _row("Female (%)", "60.0", "55.0"),
+                                 _row("Smoker (%)", "11.1", "27.8"), _row("Time employed (%)", "55.8", "47.9")]}}
+    prof = {"columns": [{"name": "female", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}},
+                        {"name": "smoker", "kind": "binary", "n_unique": 2, "n_missing": 4, "stats": {}},
+                        {"name": "employed", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}}]}
+    wt = {"variables": [{"name": c, "label": c, "role": "control"} for c in ("female", "smoker", "employed")]}
+    res = table_checks(people, None, wt, prof)
+    assert res["n_flags"] == 0 and res["n_notes"] == 4, res["flags"]
+    smoker = next(f for f in res["flags"] if f["row"] == "Smoker (%)")
+    assert "2 out of 18" in smoker["text"] and "who answered the question" in smoker["text"]
+    assert "matched to employed only by a shared word" in next(
+        f for f in res["flags"] if f["row"] == "Time employed (%)")["text"]
+    no_note = {**people, "note": ""}
+    smoker = next(f for f in table_checks(no_note, None, wt, prof)["flags"] if f["row"] == "Smoker (%)")
+    assert smoker["severity"] == "note" and "4 missing values" in smoker["text"]
+    sure = {"columns": [dict(c, n_missing=0) for c in prof["columns"]]}
+    assert table_checks(no_note, None, wt, sure)["n_flags"] == 2                # smoker, no missing values: a flag
+    npct = {"label": "Table 2", "page": 2, "table": {"classification": "descriptive", "layout": "columns",
+            "columns": ["Control", "Treatment"], "rows": [
+                _row("Patients (N)", "200", "180"),
+                {"label": "Smoker, n (%)", "kind": "value", "values": [{"raw": "30 (15.8)", "value": 30.0, "decimals": 0},
+                                                                     {"raw": "27 (15.0)", "value": 27.0, "decimals": 0}]}]}}
+    f = table_checks(npct, None, {}, None)["flags"]
+    assert [(x["severity"], x["col_index"]) for x in f] == [("note", 0)] and "10 of the 200 did not answer" in f[0]["text"]
+
+    # Units, rates and thousands.
+    summ = {"label": "Table 1", "page": 1, "table": {
+        "classification": "descriptive", "layout": "statistics_in_columns", "columns": ["Mean", "SD", "Min", "Max", "N"],
+        "column_stats": ["mean", "sd", "min", "max", "count"],
+        "rows": [_row("Log of household income", "10.82", "0.49", "9.74", "11.39", "20"),
+                 _row("Household income (thousands)", "55.10", "22.75", "16.97", "88.37", "20"),
+                 _row("Income per capita", "18.37", "7.58", "5.66", "29.46", "20")]}}
+    inc = {"columns": [{"name": "income", "kind": "numeric", "n_missing": 0, "stats": {"is_integer": True, "mean": 55100}}]}
+    res = table_checks(summ, None, {"variables": [{"name": "income", "label": "household income"}]}, inc)
+    assert res["flags"] == [] and any("other units" in x for x in res["skipped"])
+    countries = {"label": "Table 1", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+                 "columns": ["OECD", "Non-OECD"], "rows": [
+                     _row("Countries (N)", "30", "25"), _row("Inflation (%)", "1.4", "-0.4"),
+                     _row("Current account balance (%)", "0.8", "-2.3"), _row("Urban population (%)", "78.2", "55.1")]}}
+    firms = {"label": "Table 2", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+             "columns": ["Manufacturing", "Services"], "rows": [
+                 _row("Firms (N)", "120", "85"), _row("Profit margin (%)", "-1.8", "6.2")]}}
+    for t in (countries, firms):
+        res = table_checks(t, None, {}, None)
+        assert res["flags"] == [] and res["skipped"], (t["label"], res)
+    assert any("1 row is a rate" in x and "as a share." in x for x in table_checks(firms, None, {}, None)["skipped"])
+    euro = {"label": "Table 3", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+            "columns": ["Men (N = 1.234)", "Men (N = 1.234)", "Women (N = 2.001)", "Women (N = 2.001)"],
+            "rows": [_row("Employed, n (%)", "598", "(48.5)", "", "(52.2)")]}}
+    euro["table"]["rows"][0]["values"][2] = {"raw": "1.044", "value": 1.044, "decimals": 3}
+    res = table_checks(euro, None, {}, None)
+    assert res["n_checked"] == 2 and res["flags"] == [], res
+
+    # Rows checked now, or skipped with a reason; standard deviations beside a percentage are not shares.
+    misc = {"label": "Table 4", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+            "columns": ["All (N = 25)"], "rows": [
+                _row("Share female", "0.48"), _row("% of students passing", "64.0"),
+                {"label": "Employed, n (weighted %)", "kind": "value",
+                 "values": [{"raw": "30 (58.1)", "value": 30.0, "decimals": 0}]},
+                _row("Region", "3")]}}
+    res = table_checks(misc, None, {}, None)
+    assert res["n_checked"] == 2 and res["flags"] == []
+    assert any("weighted" in x for x in res["skipped"]) and any("1 row had nothing" in x for x in res["skipped"])
+    sd = {"label": "Table 3", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
+          "columns": ["Cases", "Cases (N = 45)"], "rows": [_row("Adherence (%)", "55", "(10)")]}}
+    res = table_checks(sd, None, {}, None)
+    assert res["flags"] == [] and any("standard deviation" in x for x in res["skipped"])
+
+
+def test_dismissals_hold_for_one_severity():
+    from app.services.papers.consistency import apply_dismissals, flag_key
+
+    res = {"flags": [{"kind": "grim", "severity": "note", "row_index": 2, "col_index": 0}], "n_flags": 0, "n_notes": 1}
+    dismissed = {flag_key("t1", res["flags"][0]): {"reason": "", "at": "now"}}
+    assert apply_dismissals(res, "t1", dismissed)["n_dismissed"] == 1
+    became_flag = {"flags": [{"kind": "grim", "severity": "flag", "row_index": 2, "col_index": 0}]}
+    out = apply_dismissals(became_flag, "t1", dismissed)
+    assert out["n_dismissed"] == 0 and out["n_flags"] == 1                    # shown again once it is a flag

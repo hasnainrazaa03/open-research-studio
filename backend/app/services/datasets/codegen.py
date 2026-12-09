@@ -431,7 +431,8 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
     L += [f"FORMULA = {lit(formula)}"]
     cl = ident.get(o.get("cluster")) if o.get("cluster") else None
     cov = (f"cov_type='cluster', cov_kwds={{'groups': pd.factorize(df[{lit(cl)}])[0]}}" if cl else "cov_type='HC1'")
-    se_note = (f"Standard errors clustered by {o['cluster']}. " if cl else "Robust (HC1) standard errors. ")
+    se_note = (f"Standard errors clustered by {o['cluster']}. " if cl else "Robust (HC1) standard errors. ") + (
+        "Numeric predictors standardized (mean 0, SD 1), so their coefficients are per 1 SD. " if o.get("standardize") else "")
     if binary:
         L += [f"fit = smf.logit(FORMULA, data=df).fit(disp=0, {cov})",
               "margeff = fit.get_margeff().summary_frame()",
@@ -442,6 +443,13 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
               "RESULT['values']['model'] = 'ols'",
               "add_metric('R²', fit.rsquared, 'Share of variation in the outcome explained by the model')",
               "add_metric('Adjusted R²', fit.rsquared_adj)"]
+    if cl:
+        L += [f"n_clusters = int(df[{lit(cl)}].nunique())",
+              "RESULT['values']['n_clusters'] = n_clusters",
+              "if n_clusters < 20:",
+              f"    RESULT['warnings'].append(f'Only {{n_clusters}} clusters of ' + {lit(o['cluster'])} + ': clustered "
+              "standard errors can be too small with fewer than about 20 to 50 clusters, so treat the p-values with "
+              "caution (a wild cluster bootstrap would be safer).')"]
     L += ["add_metric('Observations', int(fit.nobs))",
           "add_metric('AIC', fit.aic)",
           "def pretty(term):",
@@ -464,7 +472,7 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
           f"note = {lit(se_note)} + ('Categorical predictors are compared with their first category '",
           "       '(reference): ' + ', '.join(f'{LABEL[c]} = {sorted(df[c].unique())[0]}' for c in CATEGORICAL) if CATEGORICAL else '')",
           "add_table('coefficients', 'Model coefficients' + (' (log-odds)' if RESULT['values']['model'] == 'logit' else ''),",
-          "          coef.round(5), note=note)",
+          "          round_sig(coef), note=note)",
           "plot = coef[coef.term != 'Intercept']",
           "add_chart({'type': 'coef', 'id': 'coefplot', 'title': 'Estimated associations (95% CI)',",
           "           'x_label': 'Coefficient' + (' (log-odds)' if RESULT['values']['model'] == 'logit' else ''),",

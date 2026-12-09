@@ -31,7 +31,7 @@ function TypeField({ col, editing }: { col: ColumnProfile; editing: TypeEditing 
         {act.busy && <Spinner />}
         {col.kind_source === "user" && !act.busy && (
           <>
-            <span className="badge user-set"><Icon name="edit" size={11} />Corrected by you</span>
+            <span className="badge user-set" title={col.kind_note}><Icon name="edit" size={11} />{col.kind_note ? "Set by the app" : "Corrected by you"}</span>
             <button className="btn xs ghost" onClick={() => void set(null)}>Reset to inferred ({KIND_HELP[inferred]?.toLowerCase() ?? inferred})</button>
           </>
         )}
@@ -159,7 +159,8 @@ export function ProfileView({ profile, editing, repairs, onRowsSeen }: { profile
   const [colName, setColName] = useState<string | null>(null);
   const col = colName ? profile.columns.find((c) => c.name === colName) ?? null : null;
   const setCol = (c: ColumnProfile | null) => setColName(c?.name ?? null);
-  const corrected = profile.columns.filter((c) => c.kind_source === "user").length;
+  const corrected = profile.columns.filter((c) => c.kind_source === "user" && !c.kind_note).length;
+  const byApp = profile.columns.filter((c) => c.kind_note).length;
   const [openRows, setOpenRows] = useState<number | null>(null);
   const o = profile.overview;
   const sev = { critical: "bad", warning: "warn", info: "info" } as const;
@@ -212,7 +213,7 @@ export function ProfileView({ profile, editing, repairs, onRowsSeen }: { profile
       </div>
 
       <div className="stack tight">
-        <div className="row between wrap"><h3>Columns</h3><span className="small subtle">{corrected ? `${corrected} type${corrected > 1 ? "s" : ""} corrected by you. ` : ""}Types are inferred — click a column to check its details{editing ? " or correct its type" : ""}.</span></div>
+        <div className="row between wrap"><h3>Columns</h3><span className="small subtle">{corrected ? `${corrected} type${corrected > 1 ? "s" : ""} corrected by you. ` : ""}{byApp ? `${byApp} type${byApp > 1 ? "s" : ""} set by the app. ` : ""}Types are inferred — click a column to check its details{editing ? " or correct its type" : ""}.</span></div>
         <div className="table-wrap">
           <table className="table">
             <thead><tr><th>Column</th><th>Type</th><th>Role</th><th>Missing</th><th className="num">Distinct</th><th>Distribution / top values</th><th className="num">Median / mode</th></tr></thead>
@@ -220,7 +221,7 @@ export function ProfileView({ profile, editing, repairs, onRowsSeen }: { profile
               {profile.columns.map((c) => (
                 <tr key={c.name} className="col-row clickable" onClick={() => setCol(c)}>
                   <td className="mono" style={{ fontWeight: 600 }}><button type="button" className="linklike mono col-open" onClick={(e) => { e.stopPropagation(); setCol(c); }} aria-label={`Details of column ${c.name}`}>{c.name}</button></td>
-                  <td><span className={`kind-tag${c.kind_source === "user" ? " user-set" : ""}`} title={c.kind_source === "user" ? `Corrected by you (inferred: ${c.kind_inferred})` : KIND_HELP[c.kind]}>{c.kind}{c.kind_source === "user" && <Icon name="edit" size={10} />}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
+                  <td><span className={`kind-tag${c.kind_source === "user" ? " user-set" : ""}`} title={c.kind_source === "user" ? (c.kind_note ? `${c.kind_note} (inferred: ${c.kind_inferred})` : `Corrected by you (inferred: ${c.kind_inferred})`) : KIND_HELP[c.kind]}>{c.kind}{c.kind_source === "user" && <Icon name="edit" size={10} />}</span>{c.notes?.numbers_stored_as_text ? <span className="badge warn" style={{ marginLeft: 4 }}>as text</span> : null}</td>
                   <td>{c.roles.map((r) => <span key={r} className="badge sq" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
                   <td className="nowrap"><span className="miss-bar"><span style={{ width: `${Math.min(100, c.pct_missing)}%` }} /></span><span className="num small">{c.pct_missing}%</span>{c.n_coded_missing ? <span className="tiny" style={{ color: "var(--warn)" }} title="Values that look like missing-data codes, left out of the statistics"> +{c.n_coded_missing.toLocaleString()} coded</span> : null}</td>
                   <td className="num">{c.n_unique.toLocaleString()}</td>

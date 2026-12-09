@@ -28,6 +28,12 @@ def column_overrides(project) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items() if v in KINDS}
 
 
+def override_notes(project) -> dict[str, str]:
+    """Type changes the app made itself (an extension keeping its reproduction's estimator), with why; a change the
+    researcher makes to that column replaces the note."""
+    return dict((project.state or {}).get("column_override_notes") or {})
+
+
 def check_override(profile: dict, column: str, kind: str | None) -> str | None:
     """Return an error message, or None if the override is acceptable."""
     col = next((c for c in profile.get("columns", []) if c["name"] == column), None)
@@ -75,8 +81,9 @@ def _roles(col: dict, kind: str, original_roles: list[str]) -> list[str]:
     return roles
 
 
-def effective_profile(profile: dict | None, overrides: dict[str, str]) -> dict | None:
-    """The stored profile with the user's type corrections applied (a copy; the stored one is untouched)."""
+def effective_profile(profile: dict | None, overrides: dict[str, str], notes: dict[str, str] | None = None) -> dict | None:
+    """The stored profile with the user's type corrections applied (a copy; the stored one is untouched). ``notes``
+    marks the changes the app made itself (``kind_note``: why)."""
     if profile is None or not overrides:
         return profile
     out = copy.deepcopy(profile)
@@ -96,6 +103,8 @@ def effective_profile(profile: dict | None, overrides: dict[str, str]) -> dict |
         col["kind_inferred"] = col["kind"]
         col["kind"] = kind
         col["kind_source"] = "user"
+        if (notes or {}).get(col["name"]):
+            col["kind_note"] = notes[col["name"]]
         col["roles"] = _roles(col, kind, col.get("roles") or [])
     kinds: dict[str, int] = {}
     for col in out.get("columns", []):

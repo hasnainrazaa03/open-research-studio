@@ -130,7 +130,8 @@ def extend(db: Session, run: Run) -> Project:
                   "target_label": target.get("label"), "target_title": target.get("title"), "verdict": verdict,
                   "n_matched": (run.comparison or {}).get("n_matched"), "n_checked": (run.comparison or {}).get("n_checked"),
                   "created_at": iso(utcnow()), "is_sample": bool(paper and paper.is_sample)}
-    title = f"Extension of {target.get('label') or 'a result'}: {paper_title}"[:200]
+    k = len(extensions_of(db, run.project_id, run.id))  # a second extension of the same run is told apart
+    title = f"Extension{f' {k + 1}' if k else ''} of {target.get('label') or 'a result'}: {paper_title}"[:200]
     proj = Project(kind="dataset", title=title, is_sample=bool(paper and paper.is_sample),
                    description=(f"An extension of the reproduction of {target.get('label')} in “{paper_title}” "
                                 f"(run {run.id}, {VERDICT_WORD[verdict]}). Results here go beyond the paper and are "
@@ -149,7 +150,7 @@ def create_pending_plan(project_id: str) -> None:
     """After an extension's data is profiled: its draft plan, built from the reproduced plan."""
     from ..db import session_scope
     from .common import current_profile, file_ref, latest_file, set_state
-    from .datasets.overrides import column_overrides, effective_profile
+    from .datasets.overrides import column_overrides, effective_profile, override_notes
     from .datasets.questions import draft_plan
 
     with session_scope() as db:
@@ -178,7 +179,10 @@ def create_pending_plan(project_id: str) -> None:
                 # The reproduction fitted a linear probability model (OLS); a 0/1 outcome would be fitted as a logit
                 # here, so it is analysed as a number to keep the same estimator.
                 overrides = {**column_overrides(proj), v["outcome"]: "numeric"}
-                set_state(project_id, column_overrides=overrides)
+                notes = {**override_notes(proj), v["outcome"]: (
+                    "Set by the app when this extension was made: analysed as a number so that the model stays a "
+                    "linear probability model (OLS), as in the reproduction.")}
+                set_state(project_id, column_overrides=overrides, column_override_notes=notes)
                 profile = effective_profile(prof.data, overrides)
                 ext["differences"] = (ext.get("differences") or []) + [
                     f"{v['outcome']} is 0/1; it is analysed as a number so that the model stays a linear "

@@ -403,7 +403,7 @@ def _lineage_root(plan: Plan, plans: dict[str, Plan]) -> str:
 
 
 def dataset_report(db: Session, project: Project) -> dict:
-    from .datasets.overrides import column_overrides, effective_profile
+    from .datasets.overrides import column_overrides, effective_profile, override_notes
 
     prof = current_profile(db, project.id)
     if prof is None:
@@ -411,7 +411,7 @@ def dataset_report(db: Session, project: Project) -> dict:
         sections = [{"id": "summary", "title": "Summary", "blocks": [{"type": "callout", "tone": "warn", "text": status}]}]
         notes = _notes_section(db, project)
         return _wrap(project, "", status, sections + ([notes] if notes else []))
-    profile = effective_profile(prof.data, column_overrides(project))
+    profile = effective_profile(prof.data, column_overrides(project), override_notes(project))
     plans = {p.id: p for p in db.scalars(select(Plan).where(Plan.project_id == project.id))}
     runs = list(db.scalars(select(Run).where(Run.project_id == project.id).order_by(Run.created_at.desc())))
     assessments = list(db.scalars(select(Artifact).where(Artifact.project_id == project.id, Artifact.kind == "assessment")
@@ -464,10 +464,15 @@ def dataset_report(db: Session, project: Project) -> dict:
              {"label": "Structure", "value": f"Panel ({st.get('unit_column')} × {st.get('time_column')})" if st.get("type") == "panel" else "Cross-section"},
              {"label": "Duplicate rows", "value": f"{o['n_duplicate_rows']:,}"}]
     data_blocks: list[dict] = [{"type": "facts", "items": facts}]
-    corrected = [c for c in profile["columns"] if c.get("kind_source") == "user"]
+    corrected = [c for c in profile["columns"] if c.get("kind_source") == "user" and not c.get("kind_note")]
+    by_app = [c for c in profile["columns"] if c.get("kind_source") == "user" and c.get("kind_note")]
     if corrected:
         data_blocks.append({"type": "list", "title": "Column types you corrected", "items": [
             {"text": f"{c['name']}: {c['kind_inferred']} → {c['kind']}", "evidence": "user"} for c in corrected]})
+    if by_app:
+        data_blocks.append({"type": "list", "title": "Column types the app set", "items": [
+            {"text": f"{c['name']}: {c['kind_inferred']} → {c['kind']}. {c['kind_note']}", "evidence": "inferred"}
+            for c in by_app]})
     from .datasets.repairs import repair_state
 
     repairs = repair_state(project, profile)
@@ -494,7 +499,7 @@ def dataset_report(db: Session, project: Project) -> dict:
         d_in = _data_of(r)
         from .datasets.questions import METHODS
 
-        facts = [{"label": "Method", "value": (METHODS.get(snap.get("method")) or {}).get("label") or r.title.split(":")[0]},
+        facts = [{"label": "Method", "value": _method_text(r, snap, METHODS, override_notes(project))},
                  {"label": "Run", "value": f"{r.id} · {_when(r.created_at)} · plan v{_plan_v(r)}"},
                  {"label": "Data", "value": (f"{d_in.get('path', '').removeprefix('inputs/')} · version {d_in.get('version')}"
                                              f" · sha256 {str(d_in.get('sha256', ''))[:12]}…"
@@ -583,6 +588,23 @@ def dataset_report(db: Session, project: Project) -> dict:
                                       "environment and logs. Export a run (Everything .zip) and run python analysis.py "
                                       "with the data in the inputs folder. The uploaded file is never modified."}] + ([env] if env else [])})
     return _wrap(project, file_name, headline, sections)
+
+
+def _method_text(r: Run, snap: dict, methods: dict, notes: dict | None = None) -> str:
+    """The method as run: which regression estimator, and how its standard errors were computed."""
+    label = (methods.get(snap.get("method")) or {}).get("label") or r.title.split(":")[0]
+    if snap.get("method") != "regression":
+        return label
+    model = ((r.outputs or {}).get("values") or {}).get("model")
+    cluster = (snap.get("options") or {}).get("cluster")
+    se = f"standard errors clustered by {cluster}" if cluster else "robust (HC1) standard errors"
+    if model == "logit":
+        return f"Logistic regression, {se}"
+    if model == "ols":
+        y = (snap.get("variables") or {}).get("outcome")
+        lpm = bool(y and "linear probability" in (notes or {}).get(y, ""))  # a 0/1 outcome kept as a number
+        return f"OLS regression{' (a linear probability model)' if lpm else ''}, {se}"
+    return label
 
 
 def _wrap(project: Project, subtitle: str, headline: str, sections: list[dict]) -> dict:

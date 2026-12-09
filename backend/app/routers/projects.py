@@ -240,9 +240,10 @@ def record_seen(project_id: str, body: SeenIn, db: Session = Depends(get_db)) ->
     """Note that raw rows were shown, for the record a pre-commitment keeps of what had been seen."""
     from ..services.commitments import CommitError, record_seen as note
 
-    p = get_project(db, project_id)
+    pid = get_project(db, project_id).id
+    db.close()  # give the request's connection back before waiting for the state lock (which opens its own session)
     try:
-        note(p.id, body.what)
+        note(pid, body.what)
     except CommitError as exc:
         raise HTTPException(400, {"message": str(exc)}) from exc
     return {"ok": True}

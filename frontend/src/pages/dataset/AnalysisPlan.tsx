@@ -8,6 +8,12 @@ import { useAsyncAction } from "../../hooks";
 import { NewDataBanner } from "../../components/PlanCommon";
 import type { DatasetState, PlanRec, RunLite } from "../../types";
 
+/** 1st, 2nd, 3rd, 11th, 99th … */
+function ordinal(n: number): string {
+  const t = n % 100;
+  return `${n}${t >= 11 && t <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
+}
+
 type Cols = DatasetState["profile"] extends infer P ? P extends { columns: infer C } ? C : never : never;
 
 function ColumnSelect({ label, value, onChange, columns, kinds, allowEmpty }: {
@@ -226,7 +232,7 @@ export default function AnalysisPlanEditor({ initial, state, onChanged, onRun }:
         ))}
         {pre.outliers && (
           <label className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.outliers; })} />
-            Extreme values of <code>{pre.outliers.column}</code> beyond its {Math.round((pre.outliers.lower ?? 0.01) * 100)}th–{Math.round((pre.outliers.upper ?? 0.99) * 100)}th percentile are {pre.outliers.mode === "trim" ? "dropped" : "capped (winsorized)"}</label>
+            Extreme values of <code>{pre.outliers.column}</code> beyond its {ordinal(Math.round((pre.outliers.lower ?? 0.01) * 100))}–{ordinal(Math.round((pre.outliers.upper ?? 0.99) * 100))} percentile are {pre.outliers.mode === "trim" ? "dropped" : "capped (winsorized)"}</label>
         )}
         {pre.one_per_unit && (
           <label className="checkbox"><input type="checkbox" checked onChange={() => change((d) => { delete d.preprocessing.one_per_unit; })} />

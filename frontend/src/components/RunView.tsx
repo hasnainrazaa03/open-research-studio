@@ -368,7 +368,7 @@ function NextActions({ run, showLogs }: { run: Run; showLogs: () => void }) {
         })}
         {run.kind === "reproduction" && run.code_origin === "template" && (run.verdict === "matched" || run.verdict === "partial") && <ExtendButton run={run} />}
       </div>
-      {!!run.extensions?.length && <div className="small muted" style={{ flexBasis: "100%" }}>Extended in: {run.extensions.map((e, i) => <span key={e.project_id}>{i ? ", " : ""}<Link to={`/datasets/${e.project_id}`}>{e.title}</Link></span>)} (not part of the reproduction).</div>}
+      {!!run.extensions?.length && <div className="small muted" style={{ flexBasis: "100%" }}>Extended in: {run.extensions.map((e, i) => <span key={e.project_id}>{i ? ", " : ""}<Link to={`/datasets/${e.project_id}`}>{e.title}</Link>{e.created_at ? <span className="subtle"> ({fmtDate(e.created_at)})</span> : null}</span>)} (not part of the reproduction).</div>}
     </div>
   );
 }
@@ -509,7 +509,9 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
           {tab === "results" && run.kind === "analysis" && <SweepVariantCallout run={run} />}
           {tab === "results" && run.kind === "analysis" && run.plan_snapshot?.extension_of && (
             <Callout tone="warn" icon="explore" title={`An extension of the reproduction of ${run.plan_snapshot.extension_of.target_label ?? "a result"} in “${run.plan_snapshot.extension_of.paper_title ?? "the paper"}”`}>
-              <div className="small">It starts from reproduction run <Link to={`/runs/${run.plan_snapshot.extension_of.run_id}`}>{run.plan_snapshot.extension_of.run_id}</Link>. Its results go beyond the paper and are not part of the reproduction.</div>
+              <div className="small">It starts from reproduction run {run.extension_source_exists === false
+                ? <><span className="mono">{run.plan_snapshot.extension_of.run_id}</span> (its paper project has since been deleted)</>
+                : <Link to={`/runs/${run.plan_snapshot.extension_of.run_id}`}>{run.plan_snapshot.extension_of.run_id}</Link>}. Its results go beyond the paper and are not part of the reproduction.</div>
             </Callout>
           )}
           {tab === "results" && (run.status === "succeeded" ? <ResultsBody run={run} /> : run.kind === "reproduction" ? <ComparisonPanel run={run} /> :

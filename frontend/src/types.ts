@@ -175,6 +175,7 @@ export interface Run extends RunLite {
   commitment?: CommitmentStanding | null;
   /** Reproductions: the paper file the run was compared with, and whether the project still uses it. */
   paper_compared?: { file_id: string; name: string | null; current: boolean; current_name: string | null } | null;
+  extension_source_exists?: boolean;
   inputs: { file_id: string; name: string; role: string; version: number; sha256: string; size_bytes: number; path: string }[];
   plan_snapshot: any;
   plan_hash: string;
@@ -422,7 +423,7 @@ export interface ResultStatus {
 }
 
 /** Arithmetic on a table's printed numbers, before anything runs (services/papers/consistency.py). */
-export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row_index: number; col_index: number; row: string; column: string; raw: string; text: string; arithmetic: string; dismissed?: { reason: string; at: string } }
+export interface ConsistencyFlag { kind: "percent" | "grim" | "range" | "stars"; severity: "flag" | "note"; row_index: number; col_index: number; row: string; group?: string | null; column: string; raw: string; text: string; arithmetic: string; dismissed?: { reason: string; at: string } }
 export interface Consistency { flags: ConsistencyFlag[]; n_checked: number; n_flags: number; n_notes: number; n_dismissed?: number; checks: string[]; skipped: string[] }
 
 /** A dataset project that extends a reproduction (services/extensions.py). */
@@ -459,6 +460,8 @@ export interface ColumnProfile {
   /** Set when the user corrected the inferred type. */
   kind_inferred?: string;
   kind_source?: "user";
+  /** Set by the app, not by you (an extension keeping its reproduction's estimator): why. */
+  kind_note?: string;
   dtype: string;
   n_missing: number;
   /** Values that look like missing-data codes (e.g. 999); excluded from the statistics. */

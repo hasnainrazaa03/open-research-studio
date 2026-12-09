@@ -11,7 +11,7 @@ from ..common import current_profile, file_ref, latest_artifact, latest_file, sa
 from ..execution.runner import run_system_script
 from ..llm import provider_info
 from .methods import method_catalog
-from .overrides import KINDS, column_overrides, effective_profile
+from .overrides import KINDS, column_overrides, override_notes, effective_profile
 from .questions import suggestions
 from .repairs import repair_state
 
@@ -51,7 +51,7 @@ def dataset_state(db: Session, project: Project) -> dict:
     plans = list(db.scalars(select(Plan).where(Plan.project_id == pid).order_by(Plan.created_at.desc())))
     runs = list(db.scalars(select(Run).where(Run.project_id == pid).order_by(Run.created_at.desc())))
     data = latest_file(db, pid, "data")
-    profile = effective_profile(prof.data, column_overrides(project)) if prof else None
+    profile = effective_profile(prof.data, column_overrides(project), override_notes(project)) if prof else None
     ext = (project.state or {}).get("extension_of") or {}
     return {
         "project": project.to_dict(),

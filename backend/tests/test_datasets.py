@@ -420,9 +420,11 @@ def test_a_hand_added_filter_covers_the_suggestion_and_a_removed_one_is_said():
     from app.services.datasets.questions import unapplied_suggestions
 
     sug = [{"column": "state", "op": "==", "value": "Texas", "source": "in Texas"}]
-    hand = {"suggested_filters": sug, "preprocessing": {"filters": [{"column": "state", "op": "in",
-                                                                      "value": ["Texas", "Ohio"]}]}}
+    hand = {"suggested_filters": sug, "preprocessing": {"filters": [{"column": "state", "op": "in", "value": ["Texas"]}]}}
     assert unapplied_suggestions(hand) == ([], [])
+    wider = {"suggested_filters": sug, "preprocessing": {"filters": [{"column": "state", "op": "in",
+                                                                       "value": ["Texas", "Ohio"]}]}}
+    assert unapplied_suggestions(wider)[0]      # Texas and Ohio is not the subset "in Texas" names
     pending, set_aside = unapplied_suggestions({"suggested_filters": [{**sug[0], "added": True}],
                                                 "preprocessing": {"filters": []}})
     assert not pending and set_aside            # added, then its filter removed: said in the caveat
@@ -451,7 +453,8 @@ def test_malformed_plans_are_refused_before_saving_and_opposite_filters_do_not_a
                                                                                  "locale?"}).json()["plan"]
         for bad in ({**plan["data"], "preprocessing": "x"},
                     {**plan["data"], "preprocessing": {**plan["data"]["preprocessing"], "filters": "abc"}},
-                    {**plan["data"], "preprocessing": {**plan["data"]["preprocessing"], "filters": [1, 2]}}):
+                    {**plan["data"], "preprocessing": {**plan["data"]["preprocessing"], "filters": [1, 2]}},
+                    {**plan["data"], "preprocessing": None}, {**plan["data"], "variables": None}):
             r = client.put(f"/api/plans/{plan['id']}", json={"data": bad})
             assert r.status_code == 422, r.text
         assert client.get(f"/api/plans/{plan['id']}").status_code == 200   # nothing was saved

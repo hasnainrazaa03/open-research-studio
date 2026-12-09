@@ -197,6 +197,21 @@ def run_bundle(db: Session, run: Run, include_inputs: bool = False) -> bytes:
     return buf.getvalue()
 
 
+VERIFY_FINGERPRINT = '''"""Recompute the fingerprint of every commitment record in this folder."""
+import glob
+import hashlib
+import json
+
+for path in sorted(glob.glob("commitment_*.json")):
+    with open(path, encoding="utf-8") as f:
+        record = json.load(f)["record"]
+    body = {k: v for k, v in record.items() if k != "fingerprint"}
+    got = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=True, separators=(", ", ": "),
+                                    default=str).encode()).hexdigest()
+    print(path, "unchanged" if got == record.get("fingerprint") else "CHANGED since it was committed")
+'''
+
+
 def _write_run(z: zipfile.ZipFile, db: Session, run: Run, project: Project, prefix: str,
                include_inputs: bool) -> None:
     if run.code_origin == "uploaded":
@@ -270,7 +285,9 @@ def project_bundle(db: Session, project: Project, include_files: bool = True) ->
             z.writestr(f"commitments/commitment_{c['id']}.json", json.dumps(full_record(c), indent=1, default=str))
         if cs:
             z.writestr("commitments/README.txt", "Pre-commitment records of this project. Each fingerprint is the "
-                       + FINGERPRINT_HOW + ", taken over the \"record\" object.\n\n" + NOT_PROOF + "\n")
+                       + FINGERPRINT_HOW + ", taken over the \"record\" object. To check them all: "
+                       "python verify_fingerprint.py (in this folder).\n\n" + NOT_PROOF + "\n")
+            z.writestr("commitments/verify_fingerprint.py", VERIFY_FINGERPRINT)
         notes = list(db.scalars(select(Note).where(Note.project_id == project.id).order_by(Note.created_at)))
         if notes:
             z.writestr("notes.md", notes_markdown(notes, project.title))

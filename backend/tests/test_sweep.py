@@ -96,6 +96,7 @@ def test_sweep_judges_only_directions_keeps_the_latest_dated_row_and_never_repla
         data = vplan["data"]
         data["options"] = {**data.get("options", {}), "standardize": True}
         edited = client.put(f"/api/plans/{vplan['id']}", json={"data": data}).json()
+        assert not edited["data"].get("sweep_choice") and not edited["title"].startswith("Variant ·")   # yours now
         client.post(f"/api/plans/{edited['id']}/approve")
         er = client.post(f"/api/plans/{edited['id']}/run").json()
         _wait(client, f"/api/runs/{er['id']}", lambda r: r["status"] not in {"queued", "running"})
@@ -113,3 +114,24 @@ def test_sweep_judges_only_directions_keeps_the_latest_dated_row_and_never_repla
         assert any(c for v in sw["variants"] for c in v["change"].values())
     finally:
         client.delete(f"/api/projects/{p['id']}")
+
+
+def test_only_directions_are_judged_and_one_choice_is_one_deviation():
+    from app.services.commitments import deviations
+    from app.services.datasets.sweep import _holds, _signed, choices
+
+    assert _signed("group_comparison", "difference in means") and not _signed("group_comparison", "eta²")
+    assert _holds((0.067, 0.01), (0.005, 0.4), _signed("group_comparison", "eta²")) is None   # shown, not judged
+    profile = {"overview": {"n_duplicate_rows": 0},
+               "columns": [{"name": "employed", "kind": "numeric", "n_unique": 2, "stats": {}},
+                           {"name": "age", "kind": "numeric", "n_unique": 40, "stats": {}}]}
+    plan = {"method": "regression", "variables": {"outcome": "employed", "predictors": ["age"]}, "preprocessing": {}}
+    assert not [c for c in choices(plan, profile) if c["id"] in {"trim", "winsorize"}]   # a 0/1 outcome: no change
+
+    class Run:
+        inputs: list = []
+    committed = {"plan_data": {"method": "regression", "variables": plan["variables"], "preprocessing": {"filters": []}}}
+    snap = {**committed["plan_data"], "preprocessing": {"filters": [], "outliers": {"column": "employed", "mode": "trim",
+                                                                                  "lower": 0.01, "upper": 0.99}}}
+    devs = deviations(committed, snap, Run())
+    assert [d["label"] for d in devs] == ["Extreme values"] and "1st–99th percentile" in devs[0]["b"]

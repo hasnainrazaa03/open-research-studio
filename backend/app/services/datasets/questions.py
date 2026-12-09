@@ -173,20 +173,40 @@ def _acronyms(c: dict, short: dict[str, list[str]]) -> list[str]:
             if (m := re.search(rf"(?<![A-Za-z]){re.escape(w)}(?![A-Za-z])", c["name"], re.I)) and m.group().isupper()]
 
 
+def _token_matches(alias: str, tokens: list[str]) -> list[int]:
+    """Every question token index where the alias matches (as in _token_match)."""
+    n = len(alias.split())
+    out, i = [], 0
+    while i <= len(tokens) - n:
+        j = _token_match(alias, tokens[i:])
+        if j < 0:
+            break
+        out.append(i + j)
+        i += j + 1
+    return out
+
+
 def map_columns(question: str, profile: dict) -> list[tuple[int, dict]]:
     tokens = _tokens(question)
     distinct = _distinctive_words(profile)
     short = _short_words(profile)
     hits: dict[str, tuple[int, dict]] = {}
+    occ: dict[str, list[tuple[int, int]]] = {}
     for c in _cols(profile):
-        aliases = _aliases(c) + distinct.get(c["name"], [])
-        best = -1
-        for a in aliases:
-            i = _token_match(a, tokens)
-            if i >= 0 and (best < 0 or i < best):
-                best = i
-        if best >= 0:
-            hits[c["name"]] = (best, c)
+        for a in _aliases(c) + distinct.get(c["name"], []):
+            n = len(a.split())
+            occ.setdefault(c["name"], []).extend((i, i + n) for i in _token_matches(a, tokens))
+
+    def inside_longer(name: str, span: tuple[int, int]) -> bool:
+        """Matched only as part of another column's longer name ("employed" in "months employed")."""
+        return any(o[0] <= span[0] and span[1] <= o[1] and o[1] - o[0] > span[1] - span[0]
+                   for other, spans in occ.items() if other != name for o in spans)
+    for c in _cols(profile):
+        free = [sp for sp in occ.get(c["name"], []) if not inside_longer(c["name"], sp)]
+        if free:
+            hits[c["name"]] = (min(sp[0] for sp in free), c)
+        elif occ.get(c["name"]):
+            continue  # named only inside another column's name
         else:
             for tv in (c.get("categories") or {}).get("top_values", [])[:25]:
                 found = value_hits(str(tv["value"]), tokens)
@@ -194,12 +214,27 @@ def map_columns(question: str, profile: dict) -> list[tuple[int, dict]]:
                     hits[c["name"]] = (found[0][0], c)
                     break
             else:
+                sex_at = _sex_word_at(c, tokens)
+                if sex_at is not None:  # "women" for a 0/1 column named female
+                    hits[c["name"]] = (sex_at, c)
+                    continue
                 # An acronym only this column's name has ("GDP" in "GDP per capita", "BMI"), named on its own.
                 for w in _acronyms(c, short):
                     if w in tokens:
                         hits[c["name"]] = (tokens.index(w), c)
                         break
     return sorted(hits.values(), key=lambda x: x[0])
+
+
+def _sex_word_at(c: dict, tokens: list[str]) -> int | None:
+    """Where the question says women / men (or girls, boys …) about a 0/1 column named female or male."""
+    if c.get("kind") != "binary":
+        return None
+    ct = set(_tokens(c["name"]))
+    if not ct & ({"female", "females", "male", "males"} | VALUE_SYNONYMS["female"] | VALUE_SYNONYMS["male"]):
+        return None
+    words = VALUE_SYNONYMS["female"] | VALUE_SYNONYMS["male"] | {"female", "females", "male", "males"}
+    return next((i for i, t in enumerate(tokens) if t in words), None)
 
 
 # Category values that are ordinary English words ("Other", "Fair", "Yes"): matching them in a question would turn
@@ -335,6 +370,20 @@ def _role_from_patterns(question: str, mentioned: list[dict]) -> dict:
     return {k: v for k, v in res.items() if v}
 
 
+def _without_names(question: str, mentioned: list[dict]) -> str:
+    """The question with the names of the columns it mentions blanked out, so a time word inside a column's name
+    ("months employed", "annual income") is not read as asking about change over time. Date and year columns keep
+    their names ("by year" asks for a trend)."""
+    out = question
+    for c in mentioned:
+        if c.get("kind") in {"year", "datetime", "date"} or "time" in (c.get("roles") or []):
+            continue
+        for a in _aliases(c):
+            pat = r"\b" + r"[\s_\-]+".join(re.escape(w) for w in a.split()) + r"\w*"
+            out = re.sub(pat, " ", out, flags=re.I)
+    return out
+
+
 def assess(question: str, profile: dict, data_file: dict, repairs: dict | None = None) -> tuple[dict, dict]:
     """Return (assessment, provider_stamp). The assessment contains a draft plan."""
     question = question.strip()[:500]
@@ -357,7 +406,7 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
         intent = "cluster"
     elif PREDICT.search(question):
         intent = "predict"
-    elif TIME.search(question):
+    elif TIME.search(_without_names(question, mentioned)):
         intent = "trend"
     elif re.search(r"\b(relationship|associat\w*|correlat\w*|link(ed)?) (between|with|of)\b", question, re.I):
         intent = "associate"
@@ -844,7 +893,7 @@ def unapplied_suggestions(plan: dict) -> tuple[list[dict], list[dict]]:
         return " ".join(str(x).split()).lower()
 
     def covers(s: dict) -> bool:
-        """A filter on the same column that keeps what the suggestion keeps (not, say, its opposite)."""
+        """A filter on the same column that keeps only what the suggestion keeps (not, say, its opposite or more)."""
         mine = [f for f in filters if f.get("column") == s.get("column")]
         if not mine:
             return False
@@ -853,9 +902,11 @@ def unapplied_suggestions(plan: dict) -> tuple[list[dict], list[dict]]:
         want = {norm(v) for v in (s["value"] if isinstance(s.get("value"), list) else [s.get("value")])}
         for f in mine:
             vals = {norm(v) for v in (f["value"] if isinstance(f.get("value"), list) else [f.get("value")])}
-            if s["op"] in {"==", "in"} and f.get("op") in {"==", "in"} and vals & want:
+            # It keeps only suggested values ("in [Urban, Rural]" does not apply "rural districts"), or leaves out at
+            # least what the suggestion leaves out.
+            if s["op"] in {"==", "in"} and f.get("op") in {"==", "in"} and vals and vals <= want:
                 return True
-            if s["op"] == "!=" and ((f.get("op") == "!=" and vals & want) or (f.get("op") in {"==", "in"} and not vals & want)):
+            if s["op"] == "!=" and ((f.get("op") == "!=" and want <= vals) or (f.get("op") in {"==", "in"} and vals and not vals & want)):
                 return True
             if f.get("op") not in {"==", "in", "!="}:
                 return True
@@ -1014,9 +1065,14 @@ def validate(plan: dict, profile: dict) -> tuple[list[str], list[str]]:
         if issue:
             warnings.append("Suggested from your question: " + issue[1][0].lower() + issue[1][1:])
     if pending:
+        applied = [f for f in (pre.get("filters") or []) if isinstance(f, dict) and f.get("column")]
+        same_col = [f for f in applied if any(f.get("column") == p.get("column") for p in pending)]
+        rows_now = ("every row" if not applied else
+                    "only the rows where " + " and ".join(describe(f) for f in applied)
+                    + (", which is not the subset the question names" if same_col else ""))
         warnings.append("Your question names a subset that this plan does not apply: "
                         + "; ".join(subset_words(f) for f in pending)
-                        + ". As it stands the analysis uses every row. Add the suggested filter, or choose “Use every "
+                        + f". As it stands the analysis uses {rows_now}. Add the suggested filter, or choose “Use every "
                           "row” to keep it out; the result will say which.")
     if plan.get("causal_language") and plan.get("result_type") != "predictive":
         warnings.append("Results will be reported as associations, not causal effects.")
@@ -1209,6 +1265,26 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
             for lo, hi in hits:
                 spans.append({"lo": lo, "hi": hi, "column": c["name"], "how": "value", "strength": 2,
                               "value": tv["value"]})
+    # "women" / "men" for a 0/1 column named female or male (its values are 0 and 1, not words).
+    for c in _cols(profile):
+        if c["kind"] != "binary":
+            continue
+        ct = set(_tokens(c["name"]))
+        sex = "female" if ct & ({"female", "females"} | VALUE_SYNONYMS["female"]) else \
+            "male" if ct & ({"male", "males"} | VALUE_SYNONYMS["male"]) else None
+        if not sex:
+            continue
+        tops = [tv["value"] for tv in (c.get("categories") or {}).get("top_values", [])]
+        yes = next((v for v in tops if str(v).strip().lower() in {"1", "1.0", "true", "yes", "y"}), None)
+        no = next((v for v in tops if str(v).strip().lower() in {"0", "0.0", "false", "no", "n"}), None)
+        other = "male" if sex == "female" else "female"
+        for i, w in enumerate(words):
+            if (c["name"], i) in name_at:
+                continue
+            val = yes if (w in VALUE_SYNONYMS[sex] or w in {sex, sex + "s"}) else \
+                no if (w in VALUE_SYNONYMS[other] or w in {other, other + "s"}) else None
+            if val is not None:
+                spans.append({"lo": i, "hi": i + 1, "column": c["name"], "how": "value", "strength": 2, "value": val})
     tcol = _time_column(profile)
     used_years: set[int] = set()
     for i, w in enumerate(words):
@@ -1289,9 +1365,11 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
 
     # 2. Chunks: runs of words that are not function words, broken at punctuation.
     chunks: list[list[int]] = []
+    span_of = {k: n for n, sp in enumerate(kept) for k in range(sp["lo"], sp["hi"])}
     for i, w in enumerate(words):
         content = (w not in FUNCTION_WORDS and w not in COMMON_VALUE_WORDS) or i in taken
-        if content and chunks and chunks[-1][-1] == i - 1 and not gap_has_break(i - 1, i):
+        same_span = i in span_of and span_of.get(i - 1) == span_of[i]  # a list of years stays one part
+        if content and chunks and chunks[-1][-1] == i - 1 and (same_span or not gap_has_break(i - 1, i)):
             chunks[-1].append(i)
         elif content:
             chunks.append([i])
@@ -1454,6 +1532,25 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
             vp["suggestion"] = f
 
     # 4. Describe every part.
+    last_excluded: dict = {}
+
+    def excluded_here(part: dict) -> bool:
+        """A column named right after "not" (across "with", "to", "by", articles), or listed after one ("not with age
+        or sex"): left out, as asked."""
+        j = part["lo"] - 1
+        while j >= 0 and words[j] in {"with", "to", "by", "on", "for", "about", "of", "the", "a", "an", "its", "their"} \
+                and not gap_has_break(j, j + 1):
+            j -= 1
+        if j >= 0 and words[j] in {"not", "excluding", "except", "nor"} and not gap_has_break(j, j + 1):
+            part["neg_at"] = j
+            last_excluded["part"] = part
+            return True
+        prev = last_excluded.get("part")
+        if prev and prev["phi"] <= part["plo"] and all(words[k] in LIST_JOIN for k in range(prev["phi"], part["plo"])):
+            part["neg_at"] = prev["neg_at"]
+            last_excluded["part"] = part
+            return True
+        return False
     out_parts, missing_groups, missing_restrictions, unused_named = [], [], [], []
     candidates = {" ".join(_tokens(n)): n for n, c in cols.items() if c["kind"] != "identifier"}
     values_of = {" ".join(_tokens(str(tv["value"]))): (n, tv["value"]) for n, c in cols.items()
@@ -1508,10 +1605,10 @@ def question_coverage(question: str, profile: dict, method: str | None, variable
                                "filter in the plan.")
         elif name in roles:
             res["role"] = roles[name]
-        elif part["lo"] > 0 and words[part["lo"] - 1] == "not":
-            # "income, not age": named to be left out, as asked
+        elif excluded_here(part):
+            # "income, not age", "and not with age", "not with age or sex": named to be left out, as asked
             res["status"] = "excluded"
-            res["note"] = f"Named to be left out (“not {text}”), so the analysis does not use {name}."
+            res["note"] = f"Named to be left out (“{question[toks[part['neg_at']][0]:res['end']]}”), so the analysis does not use {name}."
         else:
             res["status"] = "unused"
             unused_named.append(name)

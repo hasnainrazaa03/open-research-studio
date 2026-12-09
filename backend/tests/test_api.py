@@ -418,3 +418,39 @@ def test_plan_options_and_type_corrections_are_checked_up_front():
     assert not any("random seed" in e for e in validate(plan, prof)[0])
     msg = check_override(prof, "school", "numeric")
     assert msg and "can be read as numbers" in msg and "school_0" in msg
+
+
+def test_malformed_reproduction_plans_and_unknown_findings_are_refused(client, assets):
+    """Hand-made requests: a null or wrongly shaped part of a reproduction plan is refused before anything is saved; a
+    filter on a non-finite number gets an error; a consistency finding that does not exist cannot be dismissed."""
+    p = client.post("/api/projects", json={"kind": "paper"}).json()
+    try:
+        for role, name in [("paper", "rural_broadband_paper.pdf"), ("data", "rural_broadband_survey.csv")]:
+            with (assets / name).open("rb") as f:
+                client.post(f"/api/projects/{p['id']}/files", data={"role": role, "process": "false"},
+                            files={"file": (name, f)})
+        client.post(f"/api/projects/{p['id']}/process")
+        _wait(client, f"/api/papers/{p['id']}", lambda s: (s["project"]["state"].get("processing") or {}).get(
+            "status") in {"done", "error"})
+        plan = client.post(f"/api/papers/{p['id']}/plans", json={"target_id": "table-2"}).json()
+        d = plan["data"]
+        for bad in ({**d, "sample": None}, {**d, "sample": []}, {**d, "sample": "x"}, {**d, "analysis": None},
+                    {**d, "sample": {**d["sample"], "filters": [1, 2]}}, {**d, "sample": {**d["sample"], "filters": None}},
+                    {**d, "sample": {**d["sample"], "filters": ["s"]}}, {**d, "sample": {**d["sample"], "filters": [None]}},
+                    {**d, "comparisons": [1]}):
+            r = client.put(f"/api/plans/{plan['id']}", json={"data": bad})
+            assert r.status_code == 422, (bad.get("sample"), r.status_code, r.text)
+        assert client.get(f"/api/plans/{plan['id']}").json()["data"]["sample"] == d["sample"]   # nothing saved
+        for value in ("nan", "inf", None):
+            bad = {**d, "sample": {**d["sample"], "filters": [{"id": "fx", "column": "age", "op": "==", "value": value}]}}
+            view = client.put(f"/api/plans/{plan['id']}", json={"data": bad}).json()
+            assert any("filter on 'age'" in e for e in view["errors"]), (value, view["errors"])
+            assert client.post(f"/api/plans/{plan['id']}/approve").status_code in {409, 422}
+        r = client.post(f"/api/papers/{p['id']}/consistency/dismiss",
+                        json={"target_id": "nope", "row_index": 99, "col_index": 99, "kind": "zzz"})
+        assert r.status_code == 422
+        r = client.post(f"/api/papers/{p['id']}/consistency/dismiss",
+                        json={"target_id": "nope", "row_index": 99, "col_index": 99, "kind": "zzz", "dismissed": False})
+        assert r.status_code == 200                                     # undoing is always allowed
+    finally:
+        client.delete(f"/api/projects/{p['id']}")

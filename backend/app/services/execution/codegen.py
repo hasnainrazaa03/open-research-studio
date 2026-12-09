@@ -117,6 +117,19 @@ def to_number(series):
     return pd.to_numeric(cleaned, errors="coerce").replace([np.inf, -np.inf], np.nan)
 
 
+def round_sig(frame, decimals=5, digits=4):
+    """Round numbers to ``decimals`` places, but keep ``digits`` significant digits of small ones (a coefficient of
+    3.66e-07 per dollar must not print as 0)."""
+    def one(x):
+        if isinstance(x, (bool, np.bool_, int, np.integer)) or not isinstance(x, (float, np.floating)):
+            return x
+        x = float(x)
+        if x == 0 or not np.isfinite(x):
+            return x
+        return round(x, max(decimals, digits - 1 - int(np.floor(np.log10(abs(x))))))
+    return frame.apply(lambda col: col.map(one) if col.dtype.kind == "f" else col)
+
+
 def log_step(description, frame):
     RESULT["steps"].append({"step": description, "rows": int(len(frame))})
     print(f"[{len(frame):>8,} rows] {description}")

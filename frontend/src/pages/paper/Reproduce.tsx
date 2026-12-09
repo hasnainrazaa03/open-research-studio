@@ -22,7 +22,7 @@ function ConsistencyPanel({ c, label, projectId, targetId, onChanged }: { c: Con
   const notes = c.n_notes;
   const act = useAsyncAction();
   const mark = (f: Consistency["flags"][number], dismissed: boolean) => act.run(async () => {
-    await api.post(`/api/papers/${projectId}/consistency/dismiss`, { target_id: targetId, row_index: f.row_index, col_index: f.col_index, kind: f.kind, dismissed });
+    await api.post(`/api/papers/${projectId}/consistency/dismiss`, { target_id: targetId, row_index: f.row_index, col_index: f.col_index, kind: f.kind, severity: f.severity, dismissed });
     onChanged();
   });
   if (!c.n_checked) {
@@ -34,8 +34,10 @@ function ConsistencyPanel({ c, label, projectId, targetId, onChanged }: { c: Con
         {c.skipped.length > 0 && <span className="muted"> Not checked: {c.skipped.join(" ")}</span>}</div>
     );
   }
+  // Names that tell findings apart for screen readers: the row's group, its cell and the printed value.
+  const where = (f: Consistency["flags"][number]) => `${CHECK_WORD[f.kind] ?? f.kind} ${f.severity}, ${f.group ? `${f.group}: ` : ""}${f.row}, ${f.column}, ${f.raw}`;
   return (
-    <section className="cons-panel" aria-label={`Consistency checks on ${label}`}>
+    <section className={`cons-panel${c.n_flags ? "" : " quiet"}`} aria-label={`Consistency checks on ${label}`}>
       <div className="small"><strong>Consistency checks: {[c.n_flags ? `${c.n_flags} flag${c.n_flags === 1 ? "" : "s"}` : "", notes ? `${notes} note${notes === 1 ? "" : "s"}` : "", c.n_dismissed ? `${c.n_dismissed} marked not applicable` : ""].filter(Boolean).join(", ")}</strong>
         <span className="muted"> on {c.n_checked} printed values. Arithmetic on the numbers as printed, before anything runs: a flag is something to check, not a verdict on the paper. Mark one “not applicable” if it does not fit this table; the report keeps that on the record.</span></div>
       <ErrorBox error={act.error} />
@@ -43,10 +45,10 @@ function ConsistencyPanel({ c, label, projectId, targetId, onChanged }: { c: Con
         {c.flags.map((f, i) => (
           <li key={i} className={f.dismissed ? "cons-dismissed" : undefined}>
             <span className={`badge ${f.severity === "flag" && !f.dismissed ? "warn" : ""}`}>{CHECK_WORD[f.kind] ?? f.kind}{f.severity === "note" ? " · note" : ""}{f.dismissed ? " · not applicable" : ""}</span>{" "}
-            <strong>{f.row}, {f.column}</strong> ({f.raw}): {f.text}{" "}
+            <strong>{f.group ? `${f.group}: ` : ""}{f.row}, {f.column}</strong> ({f.raw}): {f.text}{" "}
             <button className="btn xs ghost" aria-disabled={act.busy} onClick={() => { if (!act.busy) void mark(f, !f.dismissed); }}
-              aria-label={`${f.dismissed ? "Undo not applicable" : "Mark not applicable"}: ${f.row}, ${f.column}`}>{f.dismissed ? "Undo" : "Not applicable"}</button>
-            {f.arithmetic && <details className="flow-quote"><summary aria-label={`Show the arithmetic for ${f.row}, ${f.column}`}>Show the arithmetic</summary><span className="mono tiny">{f.arithmetic}</span></details>}
+              aria-label={`${f.dismissed ? "Undo not applicable" : "Mark not applicable"}: ${where(f)}`}>{f.dismissed ? "Undo" : "Not applicable"}</button>
+            {f.arithmetic && <details className="flow-quote"><summary aria-label={`Show the arithmetic: ${where(f)}`}>Show the arithmetic</summary><span className="mono tiny">{f.arithmetic}</span></details>}
           </li>))}
       </ul>
       <div className="tiny muted">Checked: {c.checks.join("; ")}.{c.skipped.length > 0 ? ` Not checked: ${c.skipped.join(" ")}` : ""}</div>
@@ -87,7 +89,7 @@ function TargetCard({ t, state, onPlan, busy, onChanged }: { t: Target; state: P
             <tbody>{rows.map((r, i) => {
               const under = r.se ?? r.sd ?? r.stat;
               const beside = (col: string) => Object.entries(r.printed_alongside ?? {}).filter(([k]) => k.endsWith(`:${col}`)).map(([, v]) => v).join("  ");
-              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => { const fl = flagAt(r._i, j); return <td key={j} className={`num${fl ? (fl.severity === "flag" ? " cell-flag" : " cell-note") : ""}`}>{r.values[j]?.raw ?? ""}{fl && <span className={fl.severity === "flag" ? "cell-flag-mark" : "cell-note-mark"} title={fl.text}><Icon name={fl.severity === "flag" ? "alert" : "info"} size={11} /><span className="sr-only">consistency {fl.severity}: {fl.text}</span></span>}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>; })}</tr>;
+              return <tr key={i}><td>{r.group && <div className="tiny subtle">{r.group}</div>}{r.label}{r.unplaced && <div className="tiny t-warn-text" title={r.printed}>values not lined up: see the page</div>}</td>{t.table!.columns.map((c, j) => { const fl = flagAt(r._i, j); const live = fl && !fl.dismissed; return <td key={j} className={`num${live ? (fl.severity === "flag" ? " cell-flag" : " cell-note") : ""}`}>{r.values[j]?.raw ?? ""}{fl && <span className={!live ? "cell-na-mark" : fl.severity === "flag" ? "cell-flag-mark" : "cell-note-mark"} title={fl.dismissed ? `Marked not applicable: ${fl.text}` : fl.text}><Icon name={!live ? "check" : fl.severity === "flag" ? "alert" : "info"} size={11} /><span className="sr-only">{fl.dismissed ? `consistency ${fl.severity} marked not applicable: ${fl.text}` : `consistency ${fl.severity}: ${fl.text}`}</span></span>}{under?.[j]?.raw ? <div className="tiny subtle">{under[j].raw}</div> : null}{beside(c) ? <div className="tiny subtle" title="Printed beside the coefficient; not compared">{beside(c)}</div> : null}</td>; })}</tr>;
             })}</tbody>
           </table></div>
         )}

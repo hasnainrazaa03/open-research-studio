@@ -88,8 +88,9 @@ def set_column_type(project_id: str, body: ColumnTypeIn, db: Session = Depends(g
         overrides.pop(body.column, None)
     else:
         overrides[body.column] = body.kind
+    notes = {k: v for k, v in ((project.state or {}).get("column_override_notes") or {}).items() if k != body.column}
     db.close()  # set_state opens its own session
-    set_state(project_id, column_overrides=overrides)
+    set_state(project_id, column_overrides=overrides, column_override_notes=notes)  # the type is yours from now on
     return {"column_overrides": overrides}
 
 
