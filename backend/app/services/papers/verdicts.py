@@ -34,7 +34,7 @@ PAIR_WORDS = re.compile(_SYM + r"\s*(?:(?:is|are|denotes?|indicates?|=|:)\s+)?(?
                         r"(?:at\s+)?(?:the\s+)?" + _NUM + r"\s*(?:%|percent)", re.I)
 PAIR_TIGHT = re.compile(_SYM + r"\s*" + _NUM + r"\s*(%|percent)", re.I)
 # "significant at the 5% (*), 1% (**) and 0.1% (***) levels"
-PAIR_AFTER = re.compile(_NUM + r"\s*(%|percent)?\s*\(\s*(\*{1,4}|†|\+)\s*\)", re.I)
+PAIR_AFTER = re.compile(_NUM + r"\s*(%|percent)?\s*(?:level|confidence(?:\s+level)?)?\s*\(\s*(\*{1,4}|†|\+)\s*\)", re.I)
 # "***, ** and * denote significance at the 1%, 5% and 10% levels"; "***, **, * Significant at the 1, 5, and 10
 # percent levels"; "… at the 0.01, 0.05 and 0.10 levels"
 LISTED = re.compile(r"((?:(?:\*{1,4}|†|\+)\s*,?\s*(?:and|&)?\s*){2,})(?:(?:indicate|denote|represent|mark|show)\w*\s+"
@@ -77,8 +77,13 @@ def _pairs(text: str) -> tuple[list[tuple[str, float]], tuple[int, int] | None]:
     if ms and (len(ms) >= 2 or ms is cands[0]):
         return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
     ms = list(PAIR_AFTER.finditer(text))
-    if len(ms) >= 2 and re.search(r"significan", text, re.I):
+    if len(ms) >= 2 and re.search(r"significan|\bstars?\b|\blevels?\b|confidence", text, re.I):
         return [(m.group(3), _as_p(float(m.group(1)), bool(m.group(2)))) for m in ms], (ms[0].start(), ms[-1].end())
+    # Plain decimals after the marks, "Levels of significance: *** 0.01, ** 0.05, * 0.10"
+    plain = list(re.finditer(r"(\*{1,4}|†)\s*[:=]?\s*(0?\.\d+)\b(?!\s*%)", text))
+    if len(plain) >= 2 and len({m.group(1) for m in plain}) == len(plain) and re.search(r"significan|p-?values?|levels?",
+                                                                                       text, re.I):
+        return [(m.group(1), float(m.group(2))) for m in plain], (plain[0].start(), plain[-1].end())
     ms = list(PAIR_TIGHT.finditer(text))
     if ms and re.search(r"significan|p-?values?", text, re.I):
         return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())

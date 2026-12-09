@@ -5,6 +5,11 @@ from __future__ import annotations
 from app.services.papers.consistency import grim_possible, table_checks
 
 
+def _typo(res: dict) -> bool:
+    """An n/N mismatch: a note (never a flag) that names a typo or a different count."""
+    return res["n_flags"] == 0 and any("a typo or a different" in f["text"] for f in res["flags"])
+
+
 def _cell(raw: str) -> dict:
     if not raw:
         return {"raw": "", "value": None, "decimals": 0, "stars": 0}
@@ -386,7 +391,7 @@ def test_fourth_round_of_false_flags_stays_quiet():
                  {"label": "Readmitted, n/N (%)", "kind": "value", "values": [cell("20/200 (10.0)"), cell("18/180 (12.0)")]}]}}
     res = table_checks(slash, None, {}, None)
     assert res["n_checked"] == 4 and [(f["row"], f["col_index"], f["severity"]) for f in res["flags"]] == [
-        ("Readmitted, n/N (%)", 1, "flag")]                                      # 18/180 is 10.0%, not 12.0
+        ("Readmitted, n/N (%)", 1, "note")]                                      # 18/180 is 10.0%, not 12.0
     inner = {"label": "Table 6", "page": 1, "table": {"classification": "descriptive", "layout": "columns",
              "columns": ["T2DM (n = 207) men (N = 5,466)"],
              "rows": [{"label": "Married, n (%)", "kind": "value", "values": [cell("157 (75.8)")]}]}}
@@ -514,13 +519,13 @@ def test_sixth_round_identifiers_physical_weight_and_rates_in_notes():
                  "The index weights items equally."):
         assert len(table_checks(npct(note=note), None, wt, female)["flags"]) == 1, note   # not weighting
     slash = npct(rows=(("Readmitted, n/N (%)", ("30/190 (12.0)",)),), cols=("Treatment",))
-    assert table_checks(slash, None, {}, None)["n_flags"] == 1                     # planted: 30/190 is 15.8%
+    assert _typo(table_checks(slash, None, {}, None))                     # planted: 30/190 is 15.8%
     for note in ("P values were adjusted for multiple comparisons.", "Estimated with chi-square tests.",
-                 "Income was imputed for 12 respondents.", "Response probability was low."):
-        assert table_checks({**slash, "note": note}, None, {}, None)["n_flags"] == 1, note
+                 "Response probability was low."):
+        assert _typo(table_checks({**slash, "note": note}, None, {}, None)), note
     for label in ("Response rate, n/N (%)", "Changed job, n/N (%)"):
         t = npct(rows=((label, ("30/190 (12.0)",)),), cols=("Treatment",))
-        assert table_checks(t, None, {}, None)["n_flags"] == 1, label              # still k / N
+        assert _typo(table_checks(t, None, {}, None)), label              # still k / N
     km = {**slash, "note": "Percentages are Kaplan–Meier estimates."}
     assert table_checks(km, None, {}, None)["flags"] == []
     over = npct(rows=(("Smoker, n (%)", ("30 (112.0)",)),))
@@ -660,7 +665,7 @@ def test_eighth_round_what_is_under_the_coefficients_and_measurements_under_n_pc
                {"rows": [("Estimated GFR < 60, n/N (%)", ("30/190 (12.0)",))]},
                {"note": "Percentages are of patients with a recorded weight."}):
         t = tab(**{"rows": [("Readmitted, n/N (%)", ("30/190 (12.0)",))], "cols": ("Treatment",), **kw})
-        assert table_checks(t, None, {}, None)["n_flags"] == 1, kw              # planted, not weighting
+        assert _typo(table_checks(t, None, {}, None)), kw              # planted, not weighting
     for note in ("Numbers are unweighted.", "All estimates use MEC examination weights.", "Valid percentages are shown.",
                  "Percentages exclude missing values.", "Estimates account for oversampling."):
         res = table_checks({**slash, "note": note}, None, {}, None)
@@ -700,18 +705,18 @@ def test_ninth_round_physical_weight_explicit_wording_and_level_legends():
             "rows": [{"label": label, "kind": "value", "values": [cell(x) for x in cells]}]}}
     for note in ("Patients with body weights over 150 kg were excluded.", "Weight data were missing for 12 participants.",
                  "Infants with birth weights below 500 g were excluded.", "Children with weights below the 3rd centile were referred."):
-        assert table_checks(nn(note=note), None, {}, None)["n_flags"] == 1, note        # planted, and not weighted
-    assert table_checks(nn(title="Characteristics of infants with birth weights under 1500 g"), None, {}, None)["n_flags"] == 1
+        assert _typo(table_checks(nn(note=note), None, {}, None)), note        # planted, and not weighted
+    assert _typo(table_checks(nn(title="Characteristics of infants with birth weights under 1500 g"), None, {}, None))
     for label in ("Responded, n/N (%)", "Answered all items, n/N (%)", "Non-response at 12 months, n/N (%)"):
-        assert table_checks(nn(label=label), None, {}, None)["n_flags"] == 1, label
+        assert _typo(table_checks(nn(label=label), None, {}, None)), label
     for note in ("There were no missing values.", "P values are age-adjusted.", "Data are n/N (% of patients).",
-                 "Multivariable-adjusted hazard ratios are shown in Table 3.", "Missing values were imputed for income."):
-        assert table_checks(nn(note=note), None, {}, None)["n_flags"] == 1, note
+                 "Multivariable-adjusted hazard ratios are shown in Table 3."):
+        assert _typo(table_checks(nn(note=note), None, {}, None)), note
     for note in ("Values are averaged over 20 multiply imputed datasets.", "Percentages are representative of the US adult "
                  "population.", "Percentages are design-corrected.", "Percentages reflect sampling probabilities."):
         assert table_checks(nn(note=note), None, {}, None)["n_flags"] == 0, note
     for cells in (("30/190 (12·0)",), ("30/190 [12.0]",)):
-        assert table_checks(nn(cells=cells), None, {}, None)["n_flags"] == 1, cells
+        assert _typo(table_checks(nn(cells=cells), None, {}, None)), cells
 
     def reg(note, rows, title="Estimates", cols=("(1)", "(2)")) -> dict:
         return {"label": "Table 3", "page": 2, "title": title, "note": note, "table": {
@@ -739,3 +744,39 @@ def test_ninth_round_physical_weight_explicit_wording_and_level_legends():
         "classification": "descriptive", "layout": "statistics_in_columns", "columns": ["Mean", "SD", "Min", "Max", "N"],
         "column_stats": ["mean", "sd", "min", "max", "count"], "rows": [_row("Urban", "98.0", "0.30", "0.00", "0.50", "400")]}}
     assert table_checks(summ, None, {}, None)["n_flags"] >= 1                     # 0.98 is above the max of 0.50
+
+
+def test_tenth_round_the_subject_decides_what_is_under_the_coefficients():
+    """The ninth re-check: "t-statistics based on standard errors … in parentheses" is t statistics; "(by SES group)",
+    "(two-sided p-values)" in a legend or "(p-value < 0.01)" in the text say nothing about the parentheses; "Coef. (t)"
+    is t statistics; n/N mismatches are notes."""
+    def reg(note, rows, title="Estimates", cols=("(1)", "(2)"), label="Table 1") -> dict:
+        return {"label": label, "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": list(cols), "rows": rows}}
+    legend = " * p<0.10, ** p<0.05, *** p<0.01."
+    tstats = [_row("Size", "0.023***", "0.015**", se=["(3.45)", "(2.10)"])]
+    for note in ("t-statistics based on standard errors clustered by firm are reported in parentheses.",
+                 "Robust t-statistics, computed from standard errors clustered by firm, in parentheses.",
+                 "Numbers in parentheses are not standard errors but t-statistics."):
+        assert table_checks(reg(note + legend, tstats), None, None, None)["n_flags"] == 0, note
+    assert table_checks(reg("* p<0.10.", tstats, cols=("Coef. (t)", "Coef. (t)")), None, None, None)["n_flags"] == 0
+    planted = [_row("Treatment", "0.100***", "0.090", se=["(0.100)", "(0.080)"])]
+    for kw in ({"title": "Test scores (by SES group)"}, {"title": "Estimates (SE Asia sample)"},
+               {"note": "Standard errors in parentheses. * p<0.10, ** p<0.05, *** p<0.01 (two-sided p-values)."}):
+        t = reg(kw.get("note", "Standard errors in parentheses." + legend), planted, title=kw.get("title", "Estimates"))
+        assert table_checks(t, None, None, None)["n_flags"] == 1, kw            # still standard errors: checked
+    body = {"sentences": [{"page": 2, "text": "As Table 1 shows, the effect is large (p-value < 0.01)."}]}
+    assert table_checks(reg("Standard errors in parentheses." + legend, planted), body, None, None)["n_flags"] == 1
+
+    def cell(raw):
+        return {"raw": raw, "value": float(raw.split("/")[0]), "decimals": 0}
+    nn = {"label": "Table 2", "page": 1, "note": "", "title": "", "table": {"classification": "descriptive",
+          "layout": "columns", "columns": ["Treatment"],
+          "rows": [{"label": "Readmitted, n/N (%)", "kind": "value", "values": [cell("30/190 (12.0)")]}]}}
+    res = table_checks(nn, None, {}, None)
+    assert res["n_flags"] == 0 and _typo(res)                                    # a note: never a flag
+    for note in ("Percentages are weighted (birth weight from records).", "Percentages were estimated from a multilevel model.",
+                 "Missing data were imputed by chained equations.", "Estimates are representative of US adults.",
+                 "Percentages are of those with complete data."):
+        res = table_checks({**nn, "note": note}, None, {}, None)
+        assert res["n_flags"] == 0 and not _typo(res), note                      # weighted skip, or a note quoting it
