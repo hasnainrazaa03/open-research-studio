@@ -133,10 +133,12 @@ def _commitments_section(db: Session, project: Project) -> dict | None:
                            "items": [{"text": f"{x['title']} (run {x['id']}, {x['status']}): {x['result']}",
                                       "meta": ("this analysis" if x.get("same_analysis") else "another analysis")
                                       + (f"; shared variables: {', '.join(x['shared_variables'])}"
-                                         if x.get("shared_variables") else "")} for x in earlier[:30]]})
+                                         if x.get("shared_variables") else "")} for x in earlier[:30]]
+                           + ([{"text": f"and {len(earlier) - 30} more"}] if len(earlier) > 30 else [])})
         if e.get("questions"):
             blocks.append({"type": "list", "title": "Questions asked before it was committed",
-                           "items": [{"text": q} for q in e["questions"][:30]]})
+                           "items": [{"text": q} for q in e["questions"][:30]]
+                           + ([{"text": f"and {len(e['questions']) - 30} more"}] if len(e["questions"]) > 30 else [])})
         mine = [r for r in runs if (standing.get(r.id) or {}).get("commitment", {}) and
                 standing[r.id]["commitment"]["id"] == c["id"]]
         if mine:
@@ -537,8 +539,9 @@ def dataset_report(db: Session, project: Project) -> dict:
                 chs = [c for c in (v.get("change") or {}).values() if c]
                 # the largest relative change, so the mark and the number shown agree
                 ch = max(chs, key=lambda c: abs(c.get("relative") or 0), default=None)
-                change = (f"change {_fmt(ch['diff'], 3)}" + (f" ({ch['relative']:+.0%})" if ch.get("relative") is not None
-                                                             else "")) if ch else ""
+                rel = (f"{ch['relative']:+.0%}".replace("-0%", "0%").replace("+0%", "0%")
+                       if ch and ch.get("relative") is not None else None)
+                change = (f"change {_fmt(ch['diff'], 3)}" + (f" ({rel})" if rel else "")) if ch else ""
                 if ch and not held and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5:
                     change += " — a large change"
                 rows.append([f"{v['choice']['label']}: {v['choice']['variant']} (run {v['run']['id']})",

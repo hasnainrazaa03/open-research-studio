@@ -96,8 +96,8 @@ function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; pla
   const crit = pr.warnings.filter((w) => w.severity === "critical").length;
   const warn = pr.warnings.filter((w) => w.severity === "warning").length;
   const corrected = pr.columns.filter((c) => c.kind_source === "user" && !c.kind_note).length;
-  const approved = s.plans.filter((p) => p.status === "approved").length;
-  const done = s.runs.filter((r) => r.status === "succeeded").length;
+  const approved = ownPlans.filter((p) => p.status === "approved").length;  // your own plans, not sweep variants
+  const done = ownRuns.filter((r) => r.status === "succeeded").length;
   const facts: Fact[] = [{ label: `${pr.overview.n_rows.toLocaleString()} rows · ${pr.overview.n_columns} columns` }];
   if (crit) facts.push({ label: `${crit} important data issue${crit > 1 ? "s" : ""}`, tone: "bad" });
   if (warn) facts.push({ label: `${warn} data warning${warn > 1 ? "s" : ""}`, tone: "warn" });
@@ -105,6 +105,8 @@ function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; pla
   if (s.assessments.length) facts.push({ label: `${s.assessments.length} question${s.assessments.length > 1 ? "s" : ""} checked` });
   if (approved) facts.push({ label: `${approved} plan${approved > 1 ? "s" : ""} approved`, tone: "ok" });
   if (done) facts.push({ label: `${done} analys${done > 1 ? "es" : "is"} run`, tone: "ok" });
+  const nVariants = s.plans.length - ownPlans.length;
+  if (nVariants) facts.push({ label: `${nVariants} sweep variant${nVariants > 1 ? "s" : ""}` });
 
   const btn = (label: string, target: Step, extra?: Record<string, string>, primary = true): ReactNode =>
     target === step && (!extra || (target === "plan" && extra.plan === (planId ?? ownPlans[0]?.id))) ? null : <button key={label} className={`btn sm${primary ? " dataset" : ""}`} onClick={() => go(target, extra)}>{label}</button>;
@@ -271,12 +273,19 @@ export default function DatasetProject() {
                   // not crowd out the plans (the one open is shown).
                   const own = ownWork(s).ownPlans;
                   const variants = s.plans.filter((x) => !own.includes(x));
-                  const shown = [...own.slice(0, 8), ...variants.filter((x) => x.id === activePlan?.id)];
-                  return <>{shown.map((x) => (
+                  const first = own.slice(0, 8);
+                  const shown = [...first, ...s.plans.filter((x) => x.id === activePlan?.id && !first.includes(x))];
+                  const more = own.length - first.length;
+                  // Cut at a word; where two cut titles read the same, keep the end of the title too.
+                  const cut = (t: string) => t.length > 48 ? t.slice(0, 47).replace(/\s+\S*$/, "") + "…" : t;
+                  const labels = shown.map((x) => cut(x.title));
+                  const label = (x: PlanRec, i: number) => labels.filter((l) => l === labels[i]).length > 1 && x.title.length > 48
+                    ? `${cut(x.title).slice(0, 30)}… ${x.title.slice(-16)}` : labels[i];
+                  return <>{shown.map((x, i) => (
                     <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>
-                      {x.title.length > 48 ? x.title.slice(0, 47) + "…" : x.title} · v{x.version}
+                      {label(x, i)} · v{x.version}
                     </button>
-                  ))}{variants.length > 0 && <span className="small muted">and {variants.length} sweep variant{variants.length === 1 ? "" : "s"} (in each plan's robustness sweep)</span>}</>;
+                  ))}{(more > 0 || variants.length > 0) && <span className="small muted">{[more > 0 ? `and ${more} more plan${more === 1 ? "" : "s"} (in Results and the project report)` : "", variants.length > 0 ? `${more > 0 ? "" : "and "}${variants.length} sweep variant${variants.length === 1 ? "" : "s"} (in each plan's robustness sweep)` : ""].filter(Boolean).join("; ")}</span>}</>;
                 })()}
               </div>
             )}

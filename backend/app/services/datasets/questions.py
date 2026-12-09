@@ -404,14 +404,15 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
     intent = "unclear"
     if llm and llm.get("intent") and llm["intent"] != "unclear":
         intent = llm["intent"]
-    elif STRONG_DESCRIBE.search(question) and not ASSOC.search(question) and not COMPARE.search(question):
-        intent = "describe"  # "What is the average graduation rate and math proficiency?": two summaries, no relation
     elif CLUSTER.search(question):
         intent = "cluster"
     elif PREDICT.search(question):
         intent = "predict"
     elif TIME.search(_without_names(question, mentioned)):
         intent = "trend"
+    elif STRONG_DESCRIBE.search(question) and not ASSOC.search(question) and not COMPARE.search(question) \
+            and not causal:
+        intent = "describe"  # "What is the average graduation rate and math proficiency?": two summaries, no relation
     elif re.search(r"\b(relationship|associat\w*|correlat\w*|link(ed)?) (between|with|of)\b", question, re.I):
         intent = "associate"
     elif COMPARE.search(question):
@@ -508,9 +509,9 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
         method, variables = "group_comparison", {"outcome": y["name"], "group": gg["name"]}
     elif intent == "describe" and STRONG_DESCRIBE.search(question) and mentioned:
         # "What is the average X and Y?": summaries of each, not a model of one on the other.
-        vs = [c["name"] for c in mentioned if c["kind"] != "identifier"
-              and not (c["kind"] in {"categorical", "text"} and c["n_unique"] > 25)]
-        method, variables = "descriptive", {"variables": vs, "group": None}
+        vs = [c["name"] for c in mentioned if c["kind"] != "identifier" and "time" not in c.get("roles", [])
+              and c["kind"] not in {"year", "datetime"} and not (c["kind"] in {"categorical", "text"} and c["n_unique"] > 25)]
+        method, variables = "descriptive", {"variables": vs or [c["name"] for c in mentioned], "group": None}
     elif y and xs:
         if len(xs) == 1 and y["kind"] == "numeric" and xs[0]["kind"] == "numeric" and intent == "associate" \
                 and not causal:

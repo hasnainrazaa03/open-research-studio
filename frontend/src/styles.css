@@ -827,6 +827,8 @@ ol.clean.variant-list li { padding-left: 4px; }
 .report { overflow-wrap: anywhere; }
 .rep-list-title { break-after: avoid; }
 .rep-table { margin: 6px 0 14px; }
+.rep-table td, .rep-table th { overflow-wrap: normal; }  /* wrap at spaces, never inside a number */
+.rep-table td.num { white-space: nowrap; }
 @media (max-width: 600px) { .report { padding: 22px 18px; } }
 @media print {
   .sidebar, .topbar, .no-print, .menu-btn { display: none !important; }
@@ -945,6 +947,8 @@ main:focus { outline: none; }
 .cons-summary { color: #8a5a10; display: flex; gap: 6px; align-items: baseline; }
 .commit-done .commit-ic { flex: none; margin-top: 2px; }
 .commit-done:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.commit-why { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: #f7f8fa; }
+.commit-why:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cons-dismissed { opacity: .7; }
 .cons-dismissed strong { text-decoration: line-through; }
 .sweep-table th[scope=row] { white-space: normal; min-width: 180px; }
@@ -953,6 +957,6 @@ main:focus { outline: none; }
   .sweep-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .sweep-table, .sweep-table tbody, .sweep-table tr, .sweep-table th[scope=row], .sweep-table td { display: block; width: auto; min-width: 0; }
   .sweep-table tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
-  .sweep-table th[scope=row], .sweep-table td, .sweep-table td.num { border: 0; padding: 2px 0; text-align: left; }
+  .sweep-table th[scope=row], .sweep-table td, .sweep-table td.num, .table.compact.sweep-table td { border: 0; padding: 2px 10px; text-align: left; }
   .sweep-table td::before { content: attr(data-label) ": "; color: var(--ink-3); font-weight: 600; }
 }

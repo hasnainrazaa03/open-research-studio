@@ -104,7 +104,16 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   if (plan.status !== "approved" || plan.commit_block || !plan.exposure_preview || dirty) {
     // Arrived here from "Load the latest version", but this version cannot be committed: say why, instead of the
     // panel silently disappearing.
-    return reopened ? <div className="small muted" role="status" tabIndex={-1} ref={whyRef}>Version {plan.version} cannot be committed{plan.commit_block ? `: ${plan.commit_block}` : plan.status !== "approved" ? ": it is not approved." : "."} To commit a plan, edit it to make a new version and commit that before running it.</div> : null;
+    if (!reopened) return null;
+    const draft = plan.status === "draft";
+    return (
+      <div className="commit-why small" role="status" tabIndex={-1} ref={whyRef}>
+        <strong>Version {plan.version} cannot be committed{draft ? " yet" : ""}.</strong>{" "}
+        {draft ? "Approve it first, then commit it before running it."
+          : `${plan.commit_block ?? "It is not approved."} To commit this analysis, edit the plan to make a new version, and commit that before running it.`}
+        {expect.trim() && <div style={{ marginTop: 6 }}>What you had typed, to copy into the new version: <span className="quote">{expect}</span></div>}
+      </div>
+    );
   }
   return (
     <Disclosure summary="Commit this plan before running it (optional)" open={reopened}>
@@ -133,6 +142,10 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   const nav = useNavigate();
   const [confirmed, setConfirmed] = useState(false);
   const planRuns = runs.filter((r) => r.plan_id === plan.id);
+  // Arrived on this version from "Load the latest version": its commit panel is shown (to say why it cannot be
+  // committed, if it cannot), even if the version has runs. Remembered for this plan, not only while carried.
+  const [arrived, setArrived] = useState<string | null>(null);
+  if (arrived !== plan.id && takeCarried(plan.id)) setArrived(plan.id);
   const hasErrors = !!plan.errors?.length;
   const stale = isStale(act.error);
   const latestId = stale ? String((act.error as ApiError).data.latest_id ?? plan.id) : null;
@@ -150,7 +163,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
     // box stay next to the buttons while the plan scrolls.
     <>
     {/* Outside the sticky dock: it can be long, and must not cover the plan while it is open. */}
-    {(planRuns.length === 0 || plan.commitment) && <CommitPanel plan={plan} onChanged={onChanged} dirty={dirty} />}
+    {(planRuns.length === 0 || plan.commitment || arrived === plan.id || takeCarried(plan.id)) && <CommitPanel key={plan.id} plan={plan} onChanged={onChanged} dirty={dirty} />}
     <div className="stack tight approve-dock">
       {!stale && <ErrorBox error={act.error} />}
       <div className="approve-bar">

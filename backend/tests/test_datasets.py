@@ -490,3 +490,27 @@ def test_titles_are_clipped_at_a_word_and_an_average_of_two_columns_is_described
     assert len(t) <= 300 and t.endswith("…") and not t[:-1].endswith(" ")
     assert STRONG_DESCRIBE.search("What is the average graduation rate and math proficiency?")
     assert not STRONG_DESCRIBE.search("Is the average graduation rate associated with spending?")
+
+
+def test_describing_an_average_never_overrides_a_trend_a_prediction_a_cluster_or_a_cause():
+    import random
+
+    from app.services.datasets.questions import assess
+
+    rnd = random.Random(5)
+    lines = ["district_id,year,grad_rate,spending,math_score"]
+    for d in range(60):
+        for y in (2015, 2016, 2017, 2018, 2019):
+            lines.append(f"D{d:03d},{y},{rnd.uniform(60, 95):.1f},{rnd.uniform(8, 20):.2f},{rnd.uniform(30, 90):.1f}")
+    prof = _profile_csv("intents", "\n".join(lines) + "\n")
+
+    def method(q: str) -> tuple[str | None, dict]:
+        a = assess(q, prof, {"name": "intents.csv", "file_id": "x", "sha256": "y"})[0]["assessment"]
+        return a.get("method"), a.get("variables") or {}
+    assert method("What is the average grad rate and math score?") == (
+        "descriptive", {"variables": ["grad_rate", "math_score"], "group": None})
+    assert method("What is the average grad rate over time?")[0] == "time_trend"
+    assert method("What is the average grad rate by year?")[0] == "time_trend"
+    assert method("What is the average effect of spending on grad rate?")[0] == "regression"
+    assert method("What is the median grad rate, and does spending predict it?")[0] == "prediction"
+    assert method("What is the typical cluster of districts?")[0] == "clustering"

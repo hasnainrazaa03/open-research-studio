@@ -88,13 +88,20 @@ def interpret(plan: dict, result: dict | None) -> dict:
         n_sig = sum(1 for t, _ in sig if not of_cluster(t))
         r2 = v.get("r2") or 0.0
         fit = f"R² = {r2:.3f}" if model == "ols" else f"pseudo R² = {r2:.3f}"
-        headline = (f"{n_sig} of {len(counted)} model terms are statistically distinguishable from zero "
-                    f"(p < 0.05){f' (not counting the terms of {cluster}, the variable the errors are clustered by)' if len(counted) < len(coefs) else ''}"
-                    f"; the model explains {fit} ({_f(v.get('n'))} rows).")
+        if counted:
+            headline = (f"{n_sig} of {len(counted)} model terms are statistically distinguishable from zero (p < 0.05"
+                        + (f"; not counting the terms of {cluster}, the variable the errors are clustered by"
+                           if len(counted) < len(coefs) else "")
+                        + f"); the model explains {fit} ({_f(v.get('n'))} rows).")
+        else:
+            headline = (f"The only predictor, {cluster}, is also the variable the standard errors are clustered by, so "
+                        f"its p-values are not reliable; the model explains {fit} ({_f(v.get('n'))} rows).")
         hold = ", holding the other variables constant" if len(plan["variables"].get("predictors", [])) > 1 else ""
         lpm = model == "ols" and v.get("outcome_01")  # a linear probability model: changes in a probability
         unit = "log-odds of " + v.get("outcome", "the outcome") + (
             f" = {v['outcome_level']}" if v.get("outcome_level") else "") if model == "logit" else v.get("outcome")
+        def _pc(p, t):  # the cluster variable's own terms: say their p-value is not reliable
+            return _p(p) + ("; not reliable: its standard error rests on very few clusters" if of_cluster(t) else "")
         for t, c in sig[:4]:
             pp = f"{_f(abs(c) * 100, 3)} percentage-point"
             if "[T." in t:
@@ -103,21 +110,21 @@ def interpret(plan: dict, result: dict | None) -> dict:
                 if lpm:
                     findings.append(f"Rows with {base} = {lvl.rstrip(']')} have a {pp} {'higher' if c > 0 else 'lower'} "
                                     f"probability that {v.get('outcome')} is 1 than the reference category{hold} "
-                                    f"({_p(pvals.get(t))}).")
+                                    f"({_pc(pvals.get(t), t)}).")
                 else:
                     findings.append(f"Rows with {base} = {lvl.rstrip(']')} have {unit} that is {_f(abs(c), 3)} "
                                     f"{'higher' if c > 0 else 'lower'} than the reference category{hold} "
-                                    f"({_p(pvals.get(t))}).")
+                                    f"({_pc(pvals.get(t), t)}).")
             else:
                 step = ("A one-standard-deviation higher" if (plan.get("options") or {}).get("standardize")
                         else "A one-unit higher")
                 if lpm:
                     findings.append(f"{step} {t} is associated with a {pp} {'higher' if c > 0 else 'lower'} "
-                                    f"probability that {v.get('outcome')} is 1{hold} ({_p(pvals.get(t))}).")
+                                    f"probability that {v.get('outcome')} is 1{hold} ({_pc(pvals.get(t), t)}).")
                 else:
                     findings.append(f"{step} {t} is associated with {_f(abs(c), 3)} "
                                     f"{'higher' if c > 0 else 'lower'} {unit}{hold} "
-                                    f"({_p(pvals.get(t))}).")
+                                    f"({_pc(pvals.get(t), t)}).")
         not_shown.append("Causal effects. Coefficients are adjusted associations; variables not in the model can "
                          "still explain them.")
     elif m == "prediction":
