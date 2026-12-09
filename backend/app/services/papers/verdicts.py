@@ -62,9 +62,11 @@ def _pct_after(text: str, nums: str, end: int) -> bool:
 def _pairs(text: str) -> tuple[list[tuple[str, float]], tuple[int, int] | None]:
     """The (symbol, p) pairs a legend states, and where in ``text`` it is."""
     # Interval legends: "*0.01<p<0.05, **0.001<p<0.01, ***p<0.001", "* 0.05 > p > 0.01": each mark's upper bound
-    iv = list(re.finditer(r"(\*{1,4}|†)\s*(?:0?\.\d+\s*[<≤]\s*)?p\s*[<≤]\s*(0?\.\d+)|(\*{1,4}|†)\s*(0?\.\d+)\s*[>≥]\s*p\b", text))
-    if len(iv) >= 2 and any(re.search(r"\d\s*[<≤]\s*p\s*[<≤]|[>≥]\s*p\s*[>≥]", text) for _ in [0]):
-        pairs = [((m.group(1) or m.group(3)), float(m.group(2) or m.group(4))) for m in iv]
+    P_ = r"p(?:[- ]?value)?"
+    iv = list(re.finditer(r"(\*{1,4}|†)\s*:?\s*(?:0?\.\d+\s*[<≤]\s*)?" + P_ + r"\s*[<≤]\s*(0?\.\d+)|(\*{1,4}|†)\s*:?\s*(0?\.\d+)\s*[>≥]\s*"
+                          + P_ + r"\b|(\*{1,4}|†)\s*:?\s*" + P_ + r"\s+between\s+0?\.\d+\s+and\s+(0?\.\d+)", text, re.I))
+    if len(iv) >= 2 and re.search(r"\d\s*[<≤]\s*" + P_ + r"\s*[<≤]|[>≥]\s*" + P_ + r"\s*[>≥]|\bbetween\b", text, re.I):
+        pairs = [((m.group(1) or m.group(3) or m.group(5)), float(m.group(2) or m.group(4) or m.group(6))) for m in iv]
         if len({sy for sy, _ in pairs}) == len(pairs):
             return pairs, (iv[0].start(), iv[-1].end())
     ms = list(PAIR.finditer(text))

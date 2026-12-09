@@ -14,7 +14,7 @@ def _cell(raw: str) -> dict:
     if not raw:
         return {"raw": "", "value": None, "decimals": 0, "stars": 0}
     stars = raw.count("*")
-    num = raw.replace("*", "").replace("(", "").replace(")", "").replace("[", "").replace("]", "").replace(",", "")
+    num = raw.replace("*", "").replace("†", "").replace("(", "").replace(")", "").replace("[", "").replace("]", "").replace(",", "")
     dec = len(num.split(".")[1]) if "." in num else 0
     return {"raw": raw, "value": float(num), "decimals": dec, "stars": stars}
 
@@ -729,7 +729,8 @@ def test_ninth_round_physical_weight_explicit_wording_and_level_legends():
     brk = [_row("Training", "2.639**", "2.683***", se=["[2.25]", "[6.83]"])]
     assert table_checks(reg("t statistics in parentheses. * p<0.10, ** p<0.05, *** p<0.01.", brk), None, None, None)["n_flags"] == 0
     se_paren = [_row("Training", "0.180**", "0.300***", se=["(0.100)", "(0.090)"])]
-    assert table_checks(reg("p-values in brackets. * p<0.10, ** p<0.05, *** p<0.01.", se_paren), None, None, None)["n_flags"] == 1
+    res = table_checks(reg("p-values in brackets. * p<0.10, ** p<0.05, *** p<0.01.", se_paren), None, None, None)
+    assert res["n_flags"] == 0 and res["flags"]                                  # nothing says "standard errors": notes
     planted = [_row("Training", "0.100**", se=["(0.100)"])]
     for legend in ("*, **, *** significant at the 90%, 95% and 99% levels.",
                    "*** significant at 99%, ** significant at 95%, * significant at 90%.",
@@ -812,3 +813,36 @@ def test_eleventh_round_mixed_statements_are_ambiguous():
     only3 = [_row("x", "0.220*", se=["(0.100)"])]
     res = table_checks(reg("Standard errors in parentheses. *** p < 0.001.", only3, cols=("(1)",)), None, None, None)
     assert res["n_flags"] == 0 and "defines no level" in res["flags"][0]["text"]
+
+
+def test_twelfth_round_star_flags_need_a_standard_error_statement():
+    """The eleventh re-check: a star finding is a flag only when the table's own text says the numbers under the
+    coefficients are standard errors (and names nothing else); otherwise it is a note. Outcomes named "z-score" are
+    not statistics; negated or set-aside t mentions do not count; a bare "(z)" or "Probit (z)" is z statistics; a dagger
+    the legend does not define is no star; interval legends with "P", "p-value" or "between"."""
+    def reg(note, rows, title="Estimates", cols=("(1)", "(2)")) -> dict:
+        return {"label": "Table 3", "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": list(cols), "rows": rows}}
+    legend = " * p<0.10, ** p<0.05, *** p<0.01."
+    planted = [_row("x", "0.100***", "0.300***", se=["(0.100)", "(0.100)"])]   # 0.100*** is impossible; 0.300*** fits
+    res = table_checks(reg(legend.strip(), planted), None, None, None)
+    assert res["n_flags"] == 0 and res["flags"]                                  # nothing says "standard errors"
+    assert table_checks(reg("Standard errors in parentheses." + legend, planted), None, None, None)["n_flags"] == 1
+    for title in ("Associations with BMI z-score", "Reading z-scores", "OLS estimates (standard errors, not t-statistics)",
+                  "OLS estimates (standard errors in parentheses; t-statistics in brackets)"):
+        assert table_checks(reg("Standard errors in parentheses." + legend, planted, title=title), None, None, None)["n_flags"] == 1, title
+    for note in ("Standard errors in parentheses (not t-statistics).", "Robust standard errors in parentheses "
+                 "(t-statistics available on request).", "Outcomes are standardized (z-scores). Standard errors in parentheses."):
+        assert table_checks(reg(note + legend, planted), None, None, None)["n_flags"] == 1, note
+    tstats = [_row("x", "0.120***", "2.639**", se=["(4.50)", "(2.25)"])]
+    for title in ("Probit (z)", "Probit marginal effects (Z)", "OLS regressions (t)", "Tobit (z)"):
+        assert table_checks(reg(legend.strip(), tstats, title=title), None, None, None)["n_flags"] == 0, title
+    for note in ("Robust t-statistics clustered by firm.", "Absolute t-statistics.", "Numbers in parentheses are not standard errors.",
+                 "z-statistics in parentheses are based on standard errors clustered by firm."):
+        assert table_checks(reg(note + legend, tstats), None, None, None)["n_flags"] == 0, note
+    dag = [_row("x", "0.050†", se=["(0.100)"])]
+    assert table_checks(reg("Standard errors in parentheses. † Coefficient multiplied by 100." + legend, dag,
+                            cols=("(1)",)), None, None, None)["flags"] == []
+    ok = [_row("x", "0.220*", "0.350***", se=["(0.100)", "(0.100)"])]
+    for lg in ("*0.01<P<0.05, **0.001<P<0.01, ***P<0.001.", "* p between 0.01 and 0.05, ** p between 0.001 and 0.01, *** p < 0.001."):
+        assert table_checks(reg("Standard errors in parentheses. " + lg, ok), None, None, None)["flags"] == [], lg
