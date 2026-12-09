@@ -167,7 +167,8 @@ def _commitments_section(db: Session, project: Project) -> dict | None:
         blocks.append({"type": "paragraph", "text": f"{len(uncovered)} other run{'s' if len(uncovered) != 1 else ''} "
                        f"{'is' if len(uncovered) == 1 else 'are'} not covered by any commitment and "
                        f"{'is' if len(uncovered) == 1 else 'are'} exploratory: "
-                       + ", ".join(f"{r.id} ({r.title})" for r in uncovered[:20]) + "."})
+                       + ", ".join(f"{r.id} ({r.title})" for r in uncovered[:20])
+                       + (f", and {len(uncovered) - 20} more" if len(uncovered) > 20 else "") + "."})
     return {"id": "commitments", "title": "Pre-committed and exploratory results", "blocks": blocks}
 
 
@@ -525,7 +526,7 @@ def dataset_report(db: Session, project: Project) -> dict:
 
             def fmt(vals: dict) -> str:
                 return "; ".join(f"{k}: {_fmt(vals[k]['value'], 4)}" + (
-                    (" (p < 0.001)" if vals[k]["p"] < 0.001 else f" (p {vals[k]['p']:.3f})")
+                    (" (p < 0.001)" if vals[k]["p"] < 0.001 else f" (p = {vals[k]['p']:.3f})")
                     if vals[k].get("p") is not None else "")
                                  for k in names if k in vals) or "—"
             def n_fmt(n) -> str:
@@ -533,9 +534,13 @@ def dataset_report(db: Session, project: Project) -> dict:
             rows = [["Primary (as planned)", "", n_fmt(sw["primary"]["n_used"]), fmt(sw["primary"]["values"]), ""]]
             for v in done:
                 held = [x for x in v["holds"].values() if x is not None]
-                ch = next((c for c in (v.get("change") or {}).values() if c), None)
+                chs = [c for c in (v.get("change") or {}).values() if c]
+                # the largest relative change, so the mark and the number shown agree
+                ch = max(chs, key=lambda c: abs(c.get("relative") or 0), default=None)
                 change = (f"change {_fmt(ch['diff'], 3)}" + (f" ({ch['relative']:+.0%})" if ch.get("relative") is not None
                                                              else "")) if ch else ""
+                if ch and not held and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5:
+                    change += " — a large change"
                 rows.append([f"{v['choice']['label']}: {v['choice']['variant']} (run {v['run']['id']})",
                              v["choice"]["primary"], n_fmt(v["n_used"]), fmt(v["values"]),
                              (("yes" if all(held) else f"no ({sum(1 for x in held if not x)} of {len(held)})")
@@ -598,7 +603,8 @@ def _method_text(r: Run, snap: dict, methods: dict, profile: dict | None = None)
     label = (methods.get(snap.get("method")) or {}).get("label") or r.title.split(":")[0]
     if snap.get("method") != "regression":
         return label
-    model = ((r.outputs or {}).get("values") or {}).get("model")
+    vals = (r.outputs or {}).get("values") or {}
+    model = vals.get("model")
     cluster = (snap.get("options") or {}).get("cluster")
     se = f"standard errors clustered by {cluster}" if cluster else "robust (HC1) standard errors"
     if model == "logit":
@@ -606,7 +612,8 @@ def _method_text(r: Run, snap: dict, methods: dict, profile: dict | None = None)
     if model == "ols":
         y = (snap.get("variables") or {}).get("outcome")
         col = next((c for c in (profile or {}).get("columns", []) if c["name"] == y), {})
-        lpm = col.get("n_unique") == 2  # OLS on a 0/1 outcome analysed as a number
+        # OLS on a 0/1 outcome, as the run itself recorded it (older runs: the profile's two values)
+        lpm = bool(vals["outcome_01"]) if "outcome_01" in vals else col.get("n_unique") == 2
         return f"OLS regression{' (a linear probability model)' if lpm else ''}, {se}"
     return label
 

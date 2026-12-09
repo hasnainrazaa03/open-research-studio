@@ -266,11 +266,18 @@ export default function DatasetProject() {
             {s.plans.length > 1 && (
               <div className="row wrap" style={{ gap: 6 }}>
                 <span className="small muted">Plans:</span>
-                {s.plans.slice(0, 8).map((x) => (
-                  <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>
-                    {x.title.length > 48 ? x.title.slice(0, 47) + "…" : x.title} · v{x.version}
-                  </button>
-                ))}
+                {(() => {
+                  // Your own plans first; sweep variants are reached from their plan's robustness sweep, so they do
+                  // not crowd out the plans (the one open is shown).
+                  const own = ownWork(s).ownPlans;
+                  const variants = s.plans.filter((x) => !own.includes(x));
+                  const shown = [...own.slice(0, 8), ...variants.filter((x) => x.id === activePlan?.id)];
+                  return <>{shown.map((x) => (
+                    <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>
+                      {x.title.length > 48 ? x.title.slice(0, 47) + "…" : x.title} · v{x.version}
+                    </button>
+                  ))}{variants.length > 0 && <span className="small muted">and {variants.length} sweep variant{variants.length === 1 ? "" : "s"} (in each plan's robustness sweep)</span>}</>;
+                })()}
               </div>
             )}
             {(() => {

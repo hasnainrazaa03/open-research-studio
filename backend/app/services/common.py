@@ -60,6 +60,15 @@ def set_state(project_id: str, **updates) -> None:
         p.updated_at = utcnow()
 
 
+def clip(text: str, n: int = 300) -> str:
+    """A title cut to n characters at a word, with an ellipsis, never mid-word."""
+    text = text or ""
+    if len(text) <= n:
+        return text
+    cut = text[:n - 1].rsplit(" ", 1)[0].rstrip(" ,;:—-")
+    return (cut or text[:n - 1]) + "…"
+
+
 def update_state(project_id: str, change) -> dict | None:
     """Read project.state, apply ``change(state) -> dict of updates`` and write it back, all under the state lock, so
     two simultaneous edits of the same key (column types, notes) cannot overwrite each other. Returns the updates."""

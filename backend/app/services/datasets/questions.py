@@ -28,6 +28,8 @@ TIME = re.compile(r"\b(over time|trend|trends|changed|change over|change (?:from
                   r"(rise|rose|risen|fall|fell|fallen|grow|grew|grown|decline[sd]?|improved?|worsened?) (between|from|since|over)|"
                   r"by year|per year|each year|"
                   r"over the years|month(ly)?|year-over-year|annual|grown|growth|declin)\w*", re.I)
+STRONG_DESCRIBE = re.compile(r"^\s*(what('s| is| are| was| were)|how (much|many|high|large|big))\s+(the\s+)?(average|mean|"
+                             r"median|typical|overall|distribution|range)s?\b", re.I)
 CLUSTER = re.compile(r"\b(cluster|clusters|segment|segments|groupings|natural groups|types of|profiles|"
                      r"distinct groups|typolog)\w*", re.I)
 COMPARE = re.compile(r"\b(differ|difference|differences|compare|comparison|between|across|versus|vs\.?|"
@@ -402,6 +404,8 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
     intent = "unclear"
     if llm and llm.get("intent") and llm["intent"] != "unclear":
         intent = llm["intent"]
+    elif STRONG_DESCRIBE.search(question) and not ASSOC.search(question) and not COMPARE.search(question):
+        intent = "describe"  # "What is the average graduation rate and math proficiency?": two summaries, no relation
     elif CLUSTER.search(question):
         intent = "cluster"
     elif PREDICT.search(question):
@@ -502,6 +506,11 @@ def assess(question: str, profile: dict, data_file: dict, repairs: dict | None =
     elif intent in {"compare"} and y and xs and any(_groupable(c) for c in xs):
         gg = next(c for c in xs if _groupable(c))
         method, variables = "group_comparison", {"outcome": y["name"], "group": gg["name"]}
+    elif intent == "describe" and STRONG_DESCRIBE.search(question) and mentioned:
+        # "What is the average X and Y?": summaries of each, not a model of one on the other.
+        vs = [c["name"] for c in mentioned if c["kind"] != "identifier"
+              and not (c["kind"] in {"categorical", "text"} and c["n_unique"] > 25)]
+        method, variables = "descriptive", {"variables": vs, "group": None}
     elif y and xs:
         if len(xs) == 1 and y["kind"] == "numeric" and xs[0]["kind"] == "numeric" and intent == "associate" \
                 and not causal:

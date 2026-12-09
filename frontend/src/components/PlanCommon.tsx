@@ -61,23 +61,32 @@ export function ExposureList({ e }: { e: Exposure }) {
 
 /** What a commit panel hands to the panel of the newer version it loads ("Load the latest version"), which may be
  *  a new component: the expectation typed so far, and that it should open with focus on its commit button. */
-let carried: { expect: string } | null = null;
+let carried: { expect: string; planId: string; at: number } | null = null;
+
+/** The carried state, if it was meant for this plan and is fresh; any other panel leaves it alone. */
+function takeCarried(planId: string): { expect: string } | null {
+  const c = carried;
+  if (!c || Date.now() - c.at > 10_000) { carried = null; return null; }
+  return c.planId === planId ? c : null;
+}
 
 /** Commit an approved plan before its first run: a local record of the plan and of what had been seen. */
 export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChanged: (p: PlanRec) => void; dirty: boolean }) {
   const act = useAsyncAction();
-  const [expect, setExpect] = useState(() => carried?.expect ?? "");
-  const [reopened] = useState(() => carried !== null);
+  const [expect, setExpect] = useState(() => takeCarried(plan.id)?.expect ?? "");
+  const [reopened] = useState(() => takeCarried(plan.id) !== null);
   const doneRef = useRef<HTMLDivElement>(null);
   const commitRef = useRef<HTMLButtonElement>(null);
+  const whyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!reopened) return;
     carried = null;
-    requestAnimationFrame(() => commitRef.current?.focus());
+    requestAnimationFrame(() => (commitRef.current ?? whyRef.current)?.focus());
   }, [reopened]);
   const loadLatest = () => act.run(async () => {
-    carried = { expect };
-    onChanged(await api.get<PlanRec>(`/api/plans/${String((act.error as ApiError).data.latest_id ?? plan.id)}`));
+    const latestId = String((act.error as ApiError).data.latest_id ?? plan.id);
+    carried = { expect, planId: latestId, at: Date.now() };
+    onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
     requestAnimationFrame(() => {  // the same panel, kept: focus here (a new panel focuses itself on mount)
       if (commitRef.current?.isConnected) { carried = null; commitRef.current.focus(); }
     });
@@ -92,7 +101,11 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
       </div>
     );
   }
-  if (plan.status !== "approved" || plan.commit_block || !plan.exposure_preview || dirty) return null;
+  if (plan.status !== "approved" || plan.commit_block || !plan.exposure_preview || dirty) {
+    // Arrived here from "Load the latest version", but this version cannot be committed: say why, instead of the
+    // panel silently disappearing.
+    return reopened ? <div className="small muted" role="status" tabIndex={-1} ref={whyRef}>Version {plan.version} cannot be committed{plan.commit_block ? `: ${plan.commit_block}` : plan.status !== "approved" ? ": it is not approved." : "."} To commit a plan, edit it to make a new version and commit that before running it.</div> : null;
+  }
   return (
     <Disclosure summary="Commit this plan before running it (optional)" open={reopened}>
       <div className="stack tight commit-panel">

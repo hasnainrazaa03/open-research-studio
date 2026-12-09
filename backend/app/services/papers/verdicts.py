@@ -75,10 +75,13 @@ def _pairs(text: str) -> tuple[list[tuple[str, float]], tuple[int, int] | None]:
     ms = list(PAIR_AFTER.finditer(text))
     if len(ms) >= 2 and re.search(r"significan", text, re.I):
         return [(m.group(3), _as_p(float(m.group(1)), bool(m.group(2)))) for m in ms], (ms[0].start(), ms[-1].end())
-    if re.search(r"significan|p-?values?", text, re.I):
-        ms = list(PAIR_TIGHT.finditer(text))
-        if ms:
-            return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
+    ms = list(PAIR_TIGHT.finditer(text))
+    if ms and re.search(r"significan|p-?values?", text, re.I):
+        return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
+    # A bare legend, "* 10%, ** 5%, *** 1%": two or more star marks, each with its level, written together.
+    if len(ms) >= 2 and len({m.group(1) for m in ms}) == len(ms) \
+            and all(ms[i + 1].start() - ms[i].end() <= 12 for i in range(len(ms) - 1)):
+        return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
     return [], None
 
 
@@ -185,6 +188,8 @@ def value_checks(row: dict, values: dict, legend: dict, table_has_stars: bool = 
         notes.append("the sign is reversed, but neither estimate is significant")
     elif sign == "opposite":
         reasons.append("the sign is reversed")
+    if band == "same" and legend.get("reordered"):
+        notes.append("the paper's legend lists more stars beside weaker levels; it was read in the usual order")
     if band == "different" and legend.get("assumed"):
         # Judged only with the conventional levels, because the paper's legend was not found: not enough to call the
         # conclusion different.

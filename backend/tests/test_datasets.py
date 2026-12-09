@@ -480,3 +480,13 @@ def test_malformed_plans_are_refused_before_saving_and_opposite_filters_do_not_a
         assert set(cols) <= set(kept), (cols, kept)
     finally:
         client.delete(f"/api/projects/{p['id']}")
+
+
+def test_titles_are_clipped_at_a_word_and_an_average_of_two_columns_is_described():
+    from app.services.common import clip
+    from app.services.datasets.questions import STRONG_DESCRIBE
+
+    t = clip("Variant · Extreme values of grad_rate: dropped " + "word " * 80)
+    assert len(t) <= 300 and t.endswith("…") and not t[:-1].endswith(" ")
+    assert STRONG_DESCRIBE.search("What is the average graduation rate and math proficiency?")
+    assert not STRONG_DESCRIBE.search("Is the average graduation rate associated with spending?")

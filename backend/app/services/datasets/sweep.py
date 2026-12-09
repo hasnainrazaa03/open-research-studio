@@ -120,6 +120,7 @@ def members(db: Session, plan: Plan) -> list[Plan]:
 
 def run_sweep(db: Session, plan: Plan, profile: dict) -> list[str]:
     """Create, approve and run a variant for every settled choice not tried yet. Returns the new run ids."""
+    from ..common import clip
     from ..plans import PlanError, approve, start_run
 
     if plan.kind != "analysis" or plan.data.get("variant_of"):
@@ -142,7 +143,7 @@ def run_sweep(db: Session, plan: Plan, profile: dict) -> list[str]:
             # Not a version of the primary (no parent): the variant is its own plan, linked by data["variant_of"].
             q = (plan.data.get("question") or "").strip()  # which analysis it varies, in run lists
             p = Plan(project_id=plan.project_id, kind="analysis",
-                     title=(f"Variant · {ch['label']}: {ch['variant']}" + (f" — {q}" if q else ""))[:300],
+                     title=clip(f"Variant · {ch['label']}: {ch['variant']}" + (f" — {q}" if q else "")),
                      status="draft", data=data)
             db.add(p)
             db.flush()

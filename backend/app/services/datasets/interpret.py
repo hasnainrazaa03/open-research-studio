@@ -76,29 +76,44 @@ def interpret(plan: dict, result: dict | None) -> dict:
         coefs = {k[5:]: val for k, val in v.items() if k.startswith("coef:") and k != "coef:Intercept"}
         pvals = {k[2:]: val for k, val in v.items() if k.startswith("p:")}
         model = v.get("model")
-        sig = sorted(((t, c) for t, c in coefs.items() if pvals.get(t, 1) < 0.05), key=lambda x: pvals.get(x[0], 1))
+        cluster = (plan.get("options") or {}).get("cluster")
+
+        def of_cluster(term: str) -> bool:  # a term of the variable the standard errors are clustered by
+            return bool(cluster) and (term == cluster or term.replace("C(", "").startswith(cluster + "[")
+                                      or term.replace("C(", "").startswith(cluster + ")["))
+        # Significant terms, the cluster variable's last: its own standard errors rest on very few clusters.
+        sig = sorted(((t, c) for t, c in coefs.items() if pvals.get(t, 1) < 0.05),
+                     key=lambda x: (of_cluster(x[0]), pvals.get(x[0], 1)))
+        counted = [t for t in coefs if not of_cluster(t)]
+        n_sig = sum(1 for t, _ in sig if not of_cluster(t))
         r2 = v.get("r2") or 0.0
         fit = f"R² = {r2:.3f}" if model == "ols" else f"pseudo R² = {r2:.3f}"
-        headline = (f"{len(sig)} of {len(coefs)} model terms are statistically distinguishable from zero "
-                    f"(p < 0.05); the model explains {fit} ({_f(v.get('n'))} rows).")
+        headline = (f"{n_sig} of {len(counted)} model terms are statistically distinguishable from zero "
+                    f"(p < 0.05){f' (not counting the terms of {cluster}, the variable the errors are clustered by)' if len(counted) < len(coefs) else ''}"
+                    f"; the model explains {fit} ({_f(v.get('n'))} rows).")
         hold = ", holding the other variables constant" if len(plan["variables"].get("predictors", [])) > 1 else ""
+        lpm = model == "ols" and v.get("outcome_01")  # a linear probability model: changes in a probability
         unit = "log-odds of " + v.get("outcome", "the outcome") + (
             f" = {v['outcome_level']}" if v.get("outcome_level") else "") if model == "logit" else v.get("outcome")
         for t, c in sig[:4]:
+            pp = f"{_f(abs(c) * 100, 3)} percentage-point"
             if "[T." in t:
                 base, lvl = t.split("[T.", 1)
                 base = base.replace("C(", "").rstrip(")")
-                findings.append(f"Rows with {base} = {lvl.rstrip(']')} have {unit} that is {_f(abs(c), 3)} "
-                                f"{'higher' if c > 0 else 'lower'} than the reference category{hold} "
-                                f"({_p(pvals.get(t))}).")
+                if lpm:
+                    findings.append(f"Rows with {base} = {lvl.rstrip(']')} have a {pp} {'higher' if c > 0 else 'lower'} "
+                                    f"probability that {v.get('outcome')} is 1 than the reference category{hold} "
+                                    f"({_p(pvals.get(t))}).")
+                else:
+                    findings.append(f"Rows with {base} = {lvl.rstrip(']')} have {unit} that is {_f(abs(c), 3)} "
+                                    f"{'higher' if c > 0 else 'lower'} than the reference category{hold} "
+                                    f"({_p(pvals.get(t))}).")
             else:
                 step = ("A one-standard-deviation higher" if (plan.get("options") or {}).get("standardize")
                         else "A one-unit higher")
-                if model == "ols" and v.get("outcome_01"):
-                    # A linear probability model: the coefficient is a change in the probability that the outcome is 1.
-                    findings.append(f"{step} {t} is associated with a {_f(abs(c) * 100, 3)} percentage-point "
-                                    f"{'higher' if c > 0 else 'lower'} probability that {v.get('outcome')} is 1{hold} "
-                                    f"({_p(pvals.get(t))}).")
+                if lpm:
+                    findings.append(f"{step} {t} is associated with a {pp} {'higher' if c > 0 else 'lower'} "
+                                    f"probability that {v.get('outcome')} is 1{hold} ({_p(pvals.get(t))}).")
                 else:
                     findings.append(f"{step} {t} is associated with {_f(abs(c), 3)} "
                                     f"{'higher' if c > 0 else 'lower'} {unit}{hold} "

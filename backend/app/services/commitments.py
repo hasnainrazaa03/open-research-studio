@@ -264,7 +264,8 @@ def deviations(c: dict, snap: dict, run: Run) -> list[dict]:
             cb = (mine.get("preprocessing") or {}).get("sentinels") or {}
 
             def words(x) -> str:
-                return f"treated as missing ({', '.join(map(str, x))})" if x else "analysed as numbers"
+                shown = [str(int(c)) if isinstance(c, float) and c.is_integer() else str(c) for c in (x or [])]
+                return f"treated as missing ({', '.join(shown)})" if x else "analysed as numbers"
             for col in sorted(set(ca) | set(cb)):
                 key = f"preprocessing.sentinels.{col}"
                 if ca.get(col) != cb.get(col) and (both is None or col in both) and not any(x["path"] == key for x in devs):

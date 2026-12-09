@@ -190,10 +190,10 @@ function CommitmentStandingView({ s }: { s: NonNullable<Run["commitment"]> }) {
     <Callout tone="warn" icon="lock" title={`Exploratory: ${s.note ? s.note.charAt(0).toLowerCase() + s.note.slice(1) : "differs from the commitment"}`}>
       <div className="small">The committed plan (v{c.plan_version}, {when}) is the pre-committed analysis; this run is reported as exploratory beside it.</div>
       {s.deviations.length > 0 && (
-        <div className="table-wrap" style={{ marginTop: 6 }}><table className="table compact">
+        <div className="table-wrap" style={{ marginTop: 6 }}><table className="table compact sweep-table">
           <caption className="sr-only">How this run's plan deviates from the commitment</caption>
           <thead><tr><th scope="col">Field</th><th scope="col">Committed</th><th scope="col">This run</th></tr></thead>
-          <tbody>{s.deviations.map((d, i) => <tr key={i}><th scope="row">{d.label}</th><td className="small">{d.a == null ? "—" : String(d.a)}</td><td className="small">{d.b == null ? "—" : String(d.b)}</td></tr>)}</tbody>
+          <tbody>{s.deviations.map((d, i) => <tr key={i}><th scope="row">{d.label}</th><td className="small" data-label="Committed">{d.a == null ? "—" : String(d.a)}</td><td className="small" data-label="This run">{d.b == null ? "—" : String(d.b)}</td></tr>)}</tbody>
         </table></div>
       )}
     </Callout>

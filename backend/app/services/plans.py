@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Plan, Project, Run, StoredFile, utcnow
 from ..storage import read_text
-from .common import current_profile, file_ref, latest_artifact, latest_file, profile_for_file
+from .common import clip, current_profile, file_ref, latest_artifact, latest_file, profile_for_file
 from .datasets import codegen as ds_codegen
 from .datasets.interpret import interpret
 from .datasets.overrides import column_overrides, effective_profile
@@ -303,10 +303,10 @@ def update_plan(db: Session, plan: Plan, data: dict, title: str | None = None) -
     if plan.status == "draft":
         plan.data = data
         if title:
-            plan.title = title[:300]
+            plan.title = clip(title)
         db.flush()
         return plan
-    new = Plan(project_id=plan.project_id, kind=plan.kind, title=(title or plan.title)[:300],
+    new = Plan(project_id=plan.project_id, kind=plan.kind, title=clip(title or plan.title),
                version=plan.version + 1, status="draft", data=data, parent_id=plan.id)
     db.add(new)
     db.flush()
@@ -439,7 +439,7 @@ def start_run(db: Session, plan: Plan) -> Run:
                 if sf:
                     inputs.append(input_record(sf) | {"path": f"code/{sf.original_name}"})
             title = plan.title or f"Run authors' code for {t['label']}"
-    run = Run(project_id=project.id, plan_id=plan.id, kind=plan.kind, title=title[:300], status="queued",
+    run = Run(project_id=project.id, plan_id=plan.id, kind=plan.kind, title=clip(title), status="queued",
               code_origin=code_origin, inputs=inputs, plan_snapshot={**plan.data, "_plan": {
                   "id": plan.id, "version": plan.version, "title": plan.title}},
               plan_hash=plan.content_hash, code=code, command=command, params=params,

@@ -128,15 +128,20 @@ def extend(db: Session, run: Run) -> Project:
     if sf is None or not file_path(sf).exists():
         raise ExtendError("The data file this reproduction ran on is no longer stored.")
     rows = (run.comparison or {}).get("rows") or []
-    provenance = {"project_id": run.project_id, "run_id": run.id, "run_created_at": iso(run.created_at),
+    # Extensions of the same result of the paper are numbered, never reusing the number of one that still exists.
+    # (the number is kept with the extension, so renaming one does not free it)
+    nums = []
+    for p in db.scalars(select(Project).where(Project.kind == "dataset")):
+        e = (p.state or {}).get("extension_of") or {}
+        if e.get("project_id") == run.project_id and e.get("target_label") == target.get("label"):
+            m = re.match(r"Extension (\d+) of", p.title or "")
+            nums.append(e.get("number") or (int(m.group(1)) if m else 1))
+    k = max(nums) + 1 if nums else 1
+    provenance = {"project_id": run.project_id, "run_id": run.id, "run_created_at": iso(run.created_at), "number": k,
                   "run_title": run.title, "paper_title": paper_title, "n_rows": len(rows),
                   "target_label": target.get("label"), "target_title": target.get("title"), "verdict": verdict,
                   "n_matched": (run.comparison or {}).get("n_matched"), "n_checked": (run.comparison or {}).get("n_checked"),
                   "created_at": iso(utcnow()), "is_sample": bool(paper and paper.is_sample)}
-    # Extensions of the same result of the paper are numbered, never reusing the number of one that still exists.
-    same = [e for e in extensions_of(db, run.project_id) if e.get("target_label") == target.get("label")]
-    nums = [int(m.group(1)) if (m := re.match(r"Extension (\d+) of", e.get("title") or "")) else 1 for e in same]
-    k = max(nums) + 1 if nums else 1
     title = f"Extension{f' {k}' if k > 1 else ''} of {target.get('label') or 'a result'}: {paper_title}"[:200]
     proj = Project(kind="dataset", title=title, is_sample=bool(paper and paper.is_sample),
                    description=(f"An extension of the reproduction of {target.get('label')} in “{paper_title}” "

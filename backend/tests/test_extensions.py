@@ -73,6 +73,9 @@ def test_a_matched_reproduction_extends_into_a_labelled_dataset_project(client):
         client.delete(f"/api/projects/{again}")                                  # numbers are not reused
         fourth = client.post(f"/api/runs/{main['id']}/extend?again=true").json()["project_id"]
         assert client.get(f"/api/datasets/{fourth}").json()["project"]["title"].startswith("Extension 4 of"), third
+        client.patch(f"/api/projects/{fourth}", json={"title": "My broadband extension"})   # renamed: keeps its number
+        fifth = client.post(f"/api/runs/{main['id']}/extend?again=true").json()["project_id"]
+        assert client.get(f"/api/datasets/{fifth}").json()["project"]["title"].startswith("Extension 5 of")
         # Once the paper project is deleted, the extension still records the reproduction it started from.
         client.delete(f"/api/projects/{paper_id}")
         prev = client.get(f"/api/plans/{other['plan']['id']}").json()["exposure_preview"]["earlier_runs"]
