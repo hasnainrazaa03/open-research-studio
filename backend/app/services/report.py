@@ -564,12 +564,15 @@ def dataset_report(db: Session, project: Project) -> dict:
                 else:
                     change = ((f"{key}: " if len(chs) > 1 else "") + f"change {_minus(_fmt(ch['diff'], 3))}"
                               + (f" ({words})" if words else "")) if ch else ""
-                if ch and not held and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5:
+                if ch and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5 and not v.get("unchanged"):
                     change += " — a large change"
                 rows.append([f"{v['choice']['label']}: {v['choice']['variant']} (run {v['run']['id']})",
                              v["choice"]["primary"], n_fmt(v["n_used"]), fmt(v["values"]),
                              (("yes" if all(held) else f"no ({sum(1 for x in held if not x)} of {len(held)})")
                               if held else "not judged") + (f"; {change}" if change else "")])
+            if all(v.get("unchanged") for v in done):
+                res.append({"type": "paragraph", "text": "No variant of the robustness sweep changed the data or the "
+                                                        "result, so the sweep says nothing about how robust it is."})
             res.append({"type": "table", "title": "Robustness sweep (exploratory: variants of choices the plan settled)",
                         "columns": ["Analysis", "As planned", "Rows used", "Result", "Same conclusion"],
                         "rows": rows, "note": sw["rule"] + " The variants were not planned; they show how much the "

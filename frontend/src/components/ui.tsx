@@ -292,6 +292,6 @@ export function LoadError({ error, onRetry, back }: { error: ApiError | Error; o
  *  lines (in table cells and report prose). */
 export function keepWhole(text: string): ReactNode {
   // ("2026-12-09 07:16" dates, "p = 0.05", "1st–99th", "−7.48e−05", "(p < 0.001)")
-  const parts = text.split(/(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?|\(?p\s*[<=]\s*[\d.]+\)?|\d+(?:st|nd|rd|th)[–-]\d+(?:st|nd|rd|th)|[-−]?\d[\d.,]*(?:e[-+−]?\d+)?%?)/);
+  const parts = text.split(/(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?(?: UTC)?)?|\(?p\s*[<=>]\s*[\d.]+\)?|\d+(?:st|nd|rd|th)[–-]\d+(?:st|nd|rd|th)|\d[\d.,]*[–]\d[\d.,]*%?|[-−]?\d[\d.,]*(?:e[-+−]?\d+)?%?)/);
   return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="nowrap">{p}</span> : p));
 }

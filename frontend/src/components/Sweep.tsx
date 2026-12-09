@@ -86,7 +86,8 @@ export function SweepPanel({ run }: { run: Run }) {
                   <td className="small" data-label="As planned">{v.choice.primary}</td>
                   <td className="num" data-label="Rows used">{v.running ? <Spinner /> : v.n_used?.toLocaleString() ?? "—"}</td>
                   <td className="small" data-label="Result">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
-                  <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <><span className="subtle">not judged</span>{Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}</>}
+                  <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <span className="subtle">not judged</span>}
+                    {!v.running && Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}
                     {!v.running && (() => {
                       const changes = Object.entries(v.change ?? {}).filter(([, c]) => c);
                       if (v.unchanged) return <div className="tiny subtle">changed nothing: the same rows, estimates and p-values, so it says nothing about robustness</div>;
@@ -105,7 +106,8 @@ export function SweepPanel({ run }: { run: Run }) {
       ) : (
         <ul className="clean small">{d.proposed.map((c) => <li key={c.id}><strong>{c.label}</strong>: as planned, {c.primary}; the variant would have them {c.variant}.</li>)}</ul>
       )}
-      <div className="tiny subtle">{d.rule}</div>
+      {d.variants.length > 0 && d.variants.every((v) => v.unchanged) && <div className="small" role="note">No variant changed the data or the result, so this sweep says nothing about how robust the result is.</div>}
+      <div className="tiny subtle">{keepWhole(d.rule)}</div>
     </section>
   );
 }

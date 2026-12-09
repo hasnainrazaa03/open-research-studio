@@ -189,8 +189,9 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   useEffect(() => { if (stale) recoverRef.current?.focus(); }, [stale]);
   useEffect(() => {
     // The version a save made is on screen (possibly in a new component): focus its review checkbox.
-    if (focusAfterSave && focusAfterSave.planId === plan.id && Date.now() - focusAfterSave.at < 10_000) {
-      focusAfterSave = null;
+    // Not used up by the first panel: the page mounts the new version more than once, so every panel for it in the
+    // next few seconds takes the focus, and the last one keeps it.
+    if (focusAfterSave && focusAfterSave.planId === plan.id && Date.now() - focusAfterSave.at < 4000) {
       requestAnimationFrame(() => (confirmRef.current ?? runRef.current)?.focus());
     }
   }, [plan.id, plan.etag]);

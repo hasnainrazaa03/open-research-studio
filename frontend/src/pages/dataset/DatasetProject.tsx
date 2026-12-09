@@ -301,11 +301,12 @@ export default function DatasetProject() {
                     while (r.parent_id && byId.has(r.parent_id) && !seen.has(r.id)) { seen.add(r.id); r = byId.get(r.parent_id)!; }
                     return r;
                   };
+                  // Numbered over every plan of the project with the same shortened title (not only the chips shown),
+                  // so a number never depends on which plan is open or how many versions there are.
                   const label = (x: PlanRec) => {
-                    const i = shown.indexOf(x);
-                    const roots = [...new Set(shown.filter((_, j) => firsts[j] === firsts[i]).map((y) => rootOf(y)))]
+                    const roots = [...new Set(s.plans.filter((y) => cut(y.title) === cut(x.title)).map((y) => rootOf(y)))]
                       .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
-                    return roots.length > 1 ? `${firsts[i]} (${roots.indexOf(rootOf(x)) + 1})` : firsts[i];
+                    return roots.length > 1 ? `${firsts[shown.indexOf(x)]} (${roots.indexOf(rootOf(x)) + 1})` : firsts[shown.indexOf(x)];
                   };
                   return <>{shown.map((x) => (
                     <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>

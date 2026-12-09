@@ -279,7 +279,7 @@ function InterpretationPanel({ run }: { run: Run }) {
             {rt === "associational" ? "Association — not a causal effect" : rt === "predictive" ? "Predictive" : rt === "exploratory" ? "Exploratory" : "Descriptive"}</span>}
         </span>
       </div>
-      <div className="headline">{it.headline}</div>
+      <div className="headline">{keepWhole(it.headline)}</div>
       {!!it.findings?.length && <ul className="clean">{it.findings.map((f, i) => <li key={i}>{keepWhole(f)}</li>)}</ul>}
       {!!it.not_shown?.length && (
         <div className="callout neutral"><Icon name="info" className="ic" /><div><strong>What this does not show: </strong>{it.not_shown.join(" ")}</div></div>
