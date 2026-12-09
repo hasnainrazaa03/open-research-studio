@@ -3,7 +3,7 @@ import { api } from "../api";
 import { useAsyncAction, useResource } from "../hooks";
 import type { Run, RunLite } from "../types";
 import { Icon } from "./Icon";
-import { Callout, ErrorBox, fmtNum, Spinner } from "./ui";
+import { Callout, ErrorBox, fmtNum, keepWhole, Spinner } from "./ui";
 
 interface Choice { id: string; label: string; primary: string; variant: string }
 interface Vals { [name: string]: { value: number | null; p: number | null } }
@@ -15,7 +15,18 @@ interface SweepRec {
 
 function show(vals: Vals, names: string[]) {
   const parts = names.filter((k) => vals[k]).map((k) => `${k}: ${fmtNum(vals[k].value ?? NaN, 3)}${vals[k].p != null ? ` (p ${vals[k].p! < 0.001 ? "< 0.001" : `= ${vals[k].p!.toFixed(3)}`})` : ""}`);
-  return parts.length ? parts.join("; ") : "—";
+  return parts.length ? keepWhole(parts.join("; ")) : "—";
+}
+
+/** How a variant moved the primary's value, in words: "sign reversed" when it crossed zero, a plain relative change
+ *  for fit statistics (R², accuracy), otherwise the change in magnitude (−0.190 → −0.173 is 9% weaker, not "+9%"). */
+export function changeWords(key: string, a: number | null | undefined, b: number | null | undefined): string | null {
+  if (a == null || b == null || a === 0) return null;
+  if (a * b < 0) return "sign reversed";
+  const fit = /R²|accuracy|AUC|R2\b/i.test(key);
+  const r = fit ? (b - a) / Math.abs(a) : (Math.abs(b) - Math.abs(a)) / Math.abs(a);
+  const pct = Math.round(r * 100);
+  return `${fit ? "relative change" : "magnitude"} ${pct === 0 ? "0" : `${pct > 0 ? "+" : "−"}${Math.abs(pct)}`}%`;
 }
 
 /** On a variant's run: what it changes, at the top of the results. */
@@ -74,12 +85,13 @@ export function SweepPanel({ run }: { run: Run }) {
                   <td className="small" data-label="Result">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
                   <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <><span className="subtle">not judged</span>{Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}</>}
                     {!v.running && (() => {
-                      // The largest change, named, in magnitude (−0.190 → −0.173 is 9% weaker, not "+9%").
-                      const [key, ch] = Object.entries(v.change ?? {}).filter(([, c]) => c).sort(([, a], [, b]) => Math.abs(b!.relative ?? 0) - Math.abs(a!.relative ?? 0))[0] ?? [];
+                      const changes = Object.entries(v.change ?? {}).filter(([, c]) => c);
+                      if (changes.length && changes.every(([, c]) => c!.diff === 0)) return <div className="tiny subtle">estimates unchanged (only the standard errors differ)</div>;
+                      // The largest change, named, in words.
+                      const [key, ch] = changes.sort(([, a], [, b]) => Math.abs(b!.relative ?? 0) - Math.abs(a!.relative ?? 0))[0] ?? [];
                       if (!ch || !key) return null;
-                      const a = d.primary.values[key]?.value, b = v.values[key]?.value;
-                      const mag = a != null && b != null && a !== 0 ? (Math.abs(b) - Math.abs(a)) / Math.abs(a) : null;
-                      return <div className="tiny subtle">{Object.keys(v.change ?? {}).length > 1 ? `${key}: ` : ""}change {fmtNum(ch.diff, 3)}{mag != null ? ` (magnitude ${mag >= 0 ? "+" : "−"}${Math.abs(Math.round(mag * 100))}%)` : ""}</div>;
+                      const words = changeWords(key, d.primary.values[key]?.value, v.values[key]?.value);
+                      return <div className="tiny subtle">{keepWhole(`${changes.length > 1 ? `${key}: ` : ""}change ${fmtNum(ch.diff, 3).replace("-", "−")}${words ? ` (${words})` : ""}`)}</div>;
                     })()}</td>
                 </tr>
               );

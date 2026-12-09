@@ -286,3 +286,11 @@ export function LoadError({ error, onRetry, back }: { error: ApiError | Error; o
     </div>
   );
 }
+
+
+/** Numbers ("-7.48e-05", "0.472"), "(p < 0.001)", "p = 0.03" and ranges such as "1st–99th" never break across
+ *  lines (in table cells and report prose). */
+export function keepWhole(text: string): ReactNode {
+  const parts = text.split(/(\(?p\s*[<=]\s*[\d.]+\)?|\d+(?:st|nd|rd|th)[–-]\d+(?:st|nd|rd|th)|[-−]?\d[\d.,]*(?:e[-+]?\d+)?%?)/);
+  return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="nowrap">{p}</span> : p));
+}

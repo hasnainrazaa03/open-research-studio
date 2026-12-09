@@ -26,7 +26,7 @@ KW = {"return_chars": True, "strip": True, "x_tolerance_ratio": 0.15}
 LIGATURES = set("ﬀﬁﬂﬃﬄﬅﬆ")
 STARS_AFTER_NUMBER = re.compile("(\\d|\\))(\ufffd+)")  # U+FFFD: unmapped symbol-font glyph
 HIDDEN_MARKS = re.compile(r"\ba1{8,}\b\s*")  # invisible checkbox labels in some journal PDFs (e.g. "a1111111111")
-NUMERIC = re.compile(r"^[(\[]?[-−–]?\$?\d[\d,]*\.?\d*%?[)\]]?\**$")
+NUMERIC = re.compile(r"^[(\[]?[-−–]?\$?\d[\d,]*[.·]?\d*%?[)\]]?\**$")
 
 
 def _token_positions(chars: list[dict], text: str) -> list[list[float]] | None:

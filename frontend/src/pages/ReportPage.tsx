@@ -2,7 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAppName, useCrumbs } from "../context";
 import { EvidenceBadge } from "../components/Evidence";
 import { Icon } from "../components/Icon";
-import { Loading, LoadError } from "../components/ui";
+import { keepWhole, Loading, LoadError } from "../components/ui";
 import { useDocumentTitle, useResource } from "../hooks";
 import type { Evidence, Kind } from "../types";
 
@@ -42,7 +42,7 @@ function BlockView({ b }: { b: Block }) {
         <ul>{b.items.map((i, k) => (
           <li key={k}>
             {i.multiline && i.meta && <div className="small muted">{i.meta}</div>}
-            <span className="rep-li-text">{i.text}</span>{i.evidence && <> <EvidenceBadge ev={i.evidence} compact /></>}
+            <span className="rep-li-text">{keepWhole(i.text)}</span>{i.evidence && <> <EvidenceBadge ev={i.evidence} compact /></>}
             {!i.multiline && i.meta && <div className="small muted">{i.meta}</div>}</li>))}</ul>
       </div>);
     case "table": return (
@@ -55,12 +55,6 @@ function BlockView({ b }: { b: Block }) {
         {b.note && <div className="footnote">{b.note}</div>}
       </div>);
   }
-}
-
-/** Numbers ("-7.48e-05", "0.472") and "(p < 0.001)" never break across lines inside a table cell. */
-function keepWhole(text: string): React.ReactNode {
-  const parts = text.split(/(\(p\s*[<=]\s*[\d.]+\)|[-−]?\d[\d.,]*(?:e[-+]?\d+)?%?)/);
-  return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="nowrap">{p}</span> : p));
 }
 
 export default function ReportPage({ kind: routeKind }: { kind: Kind }) {

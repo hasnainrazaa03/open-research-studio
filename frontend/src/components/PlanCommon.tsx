@@ -71,12 +71,22 @@ function writeDraft(id: string, text: string) {
   try { if (text) sessionStorage.setItem(draftKey(id), text); else sessionStorage.removeItem(draftKey(id)); } catch { /* storage off */ }
 }
 function markArrived(id: string, on: boolean) {
-  try { if (on) sessionStorage.setItem(arrivedKey(id), String(Date.now())); else sessionStorage.removeItem(arrivedKey(id)); } catch { /* storage off */ }
+  try { if (on) sessionStorage.setItem(arrivedKey(id), JSON.stringify({ at: Date.now(), used: 0 })); else sessionStorage.removeItem(arrivedKey(id)); } catch { /* storage off */ }
 }
-/** Arrived on this plan from "Load the latest version" and no panel has used it yet (or one did a moment ago: the
- *  page may mount the panel twice). A slow load keeps it; it lapses after five minutes if never used. */
+function readArrived(id: string): { at: number; used: number } | null {
+  try { const v = JSON.parse(sessionStorage.getItem(arrivedKey(id)) || "null"); return v && typeof v.at === "number" ? v : null; } catch { return null; }
+}
+/** Arrived on this plan from "Load the latest version": not yet used by a panel (a slow load keeps it, for up to five
+ *  minutes), or used in the last three seconds (the page may mount the panel twice). Leaving and coming back later
+ *  does not open the panel again. */
 function arrivedRecently(id: string): boolean {
-  try { const t = Number(sessionStorage.getItem(arrivedKey(id)) || 0); return t > 0 && Date.now() - t < 300_000; } catch { return false; }
+  const v = readArrived(id);
+  if (!v) return false;
+  return v.used ? Date.now() - v.used < 3000 : Date.now() - v.at < 300_000;
+}
+function markArrivalUsed(id: string) {
+  const v = readArrived(id);
+  if (v && !v.used) { try { sessionStorage.setItem(arrivedKey(id), JSON.stringify({ ...v, used: Date.now() })); } catch { /* storage off */ } }
 }
 /** A new version made by saving takes over what was typed for the old one. */
 export function moveDraft(fromId: string, toId: string) {
@@ -97,8 +107,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   useEffect(() => {
     if (!reopened) return;
     requestAnimationFrame(() => (commitRef.current ?? whyRef.current)?.focus());
-    const t = window.setTimeout(() => markArrived(plan.id, false), 3000);  // used: a second mount within 3 s still sees it
-    return () => window.clearTimeout(t);
+    markArrivalUsed(plan.id);  // used now: a second mount within 3 s still sees it, a later visit does not
   }, [reopened, plan.id]);
   const loadLatest = () => act.run(async () => {
     const latestId = String((act.error as ApiError).data.latest_id ?? plan.id);
@@ -201,7 +210,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
             plan.status === "draft" ? "Nothing runs until you approve this plan." :
               plan.status === "approved" ? `Approved${planRuns.length ? ` · ${planRuns.length} run${planRuns.length > 1 ? "s" : ""}` : ""}. Editing creates a new version; past runs keep this one.` : "This version was replaced by a newer one."}
         </div>
-        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const p2 = await onSave(); if (p2) moveDraft(plan.id, p2.id); })}>{act.busy && <Spinner />}Save changes</button>}
+        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const p2 = await onSave(); if (p2) moveDraft(plan.id, p2.id); requestAnimationFrame(() => confirmRef.current?.focus()); })}>{act.busy && <Spinner />}Save changes</button>}
         {!dirty && plan.status === "draft" && (
           <>
             <label className="checkbox small"><input ref={confirmRef} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
@@ -211,7 +220,8 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
                 // Focus where the next step is: an open commit panel's button, else Run.
                 requestAnimationFrame(() => {
                   const commit = document.getElementById(`commit-btn-${plan.id}`);
-                  (commit && commit.offsetParent !== null ? commit : runRef.current)?.focus();
+                  const visible = commit && commit.offsetParent !== null && (commit.closest("details")?.open ?? true);
+                  (visible ? commit : runRef.current)?.focus();
                 });
               })}>
               {act.busy && <Spinner />}<Icon name="check" size={15} />Approve plan

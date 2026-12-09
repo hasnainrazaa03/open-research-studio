@@ -330,7 +330,7 @@ def test_fourth_round_of_false_flags_stays_quiet():
                  {"label": "Children", "kind": "value", "values": [cell("54 (12)"), cell("55 (11)")]}]}}
     res = table_checks(clin, None, {}, None)
     assert res["n_flags"] == 0 and res["n_checked"] == 4, res          # Female, and Children (as notes)
-    assert any("printed under an “n (%)” column heading" in x for x in res["skipped"])
+    assert any("under an “n (%)” heading or note" in x for x in res["skipped"])
     # A count found only through the heading is never a sure flag ("Children 54 (12)" is 27% of 200).
     no_note = {**clin, "note": ""}
     kids = [f for f in table_checks(no_note, None, {}, None)["flags"] if f["row"] == "Children"]
@@ -679,3 +679,63 @@ def test_eighth_round_what_is_under_the_coefficients_and_measurements_under_n_pc
                  _row("Observations", "400")]}}
     res = table_checks(summ, None, {}, None)
     assert res["n_flags"] == 0, res["flags"]                                   # percent means; a row with few cases
+
+
+def test_ninth_round_physical_weight_explicit_wording_and_level_legends():
+    """The eighth re-check: physical weight never makes a table weighted; a note that says "standard errors" beats the
+    numeric heuristic; the percent-mean exemption only when the percent reading fits; imputed or representative
+    percentages are notes; "(t statistics)" in a caption or heading; "90%, 95%, 99% levels" legends; n/N flags that
+    words about responders, p-values or other tables do not soften; Lancet and bracketed n/N cells."""
+    def cell(raw: str) -> dict:
+        first = raw.split()[0].replace(",", "") if raw else ""
+        try:
+            v = float(first.strip("()[]").split("/")[0].replace("·", "."))
+        except ValueError:
+            v = None
+        return {"raw": raw, "value": v, "decimals": 0}
+
+    def nn(note="", title="", label="Readmitted, n/N (%)", cells=("30/190 (12.0)",), cols=("Treatment",)) -> dict:
+        return {"label": "Table 1", "page": 1, "note": note, "title": title, "table": {
+            "classification": "descriptive", "layout": "columns", "columns": list(cols),
+            "rows": [{"label": label, "kind": "value", "values": [cell(x) for x in cells]}]}}
+    for note in ("Patients with body weights over 150 kg were excluded.", "Weight data were missing for 12 participants.",
+                 "Infants with birth weights below 500 g were excluded.", "Children with weights below the 3rd centile were referred."):
+        assert table_checks(nn(note=note), None, {}, None)["n_flags"] == 1, note        # planted, and not weighted
+    assert table_checks(nn(title="Characteristics of infants with birth weights under 1500 g"), None, {}, None)["n_flags"] == 1
+    for label in ("Responded, n/N (%)", "Answered all items, n/N (%)", "Non-response at 12 months, n/N (%)"):
+        assert table_checks(nn(label=label), None, {}, None)["n_flags"] == 1, label
+    for note in ("There were no missing values.", "P values are age-adjusted.", "Data are n/N (% of patients).",
+                 "Multivariable-adjusted hazard ratios are shown in Table 3.", "Missing values were imputed for income."):
+        assert table_checks(nn(note=note), None, {}, None)["n_flags"] == 1, note
+    for note in ("Values are averaged over 20 multiply imputed datasets.", "Percentages are representative of the US adult "
+                 "population.", "Percentages are design-corrected.", "Percentages reflect sampling probabilities."):
+        assert table_checks(nn(note=note), None, {}, None)["n_flags"] == 0, note
+    for cells in (("30/190 (12·0)",), ("30/190 [12.0]",)):
+        assert table_checks(nn(cells=cells), None, {}, None)["n_flags"] == 1, cells
+
+    def reg(note, rows, title="Estimates", cols=("(1)", "(2)")) -> dict:
+        return {"label": "Table 3", "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": list(cols), "rows": rows}}
+    one = [_row("Training", "0.12*", "0.05", se=["(0.15)", "(0.10)"])]
+    assert table_checks(reg("Standard errors in parentheses. * p<0.10, ** p<0.05, *** p<0.01.", one), None, None, None)["n_flags"] == 1
+    tstats = [_row("Training", "2.639**", "2.683***", se=["(2.25)", "(6.83)"])]
+    assert table_checks(reg("* p<0.10.", tstats, title="Table 3. OLS estimates (t statistics)"), None, None, None)["n_flags"] == 0
+    assert table_checks(reg("* p<0.10.", tstats, cols=("Coef. (t-stat)", "Coef. (t-stat)")), None, None, None)["n_flags"] == 0
+    brk = [_row("Training", "2.639**", "2.683***", se=["[2.25]", "[6.83]"])]
+    assert table_checks(reg("t statistics in parentheses. * p<0.10, ** p<0.05, *** p<0.01.", brk), None, None, None)["n_flags"] == 0
+    se_paren = [_row("Training", "0.180**", "0.300***", se=["(0.100)", "(0.090)"])]
+    assert table_checks(reg("p-values in brackets. * p<0.10, ** p<0.05, *** p<0.01.", se_paren), None, None, None)["n_flags"] == 1
+    planted = [_row("Training", "0.100**", se=["(0.100)"])]
+    for legend in ("*, **, *** significant at the 90%, 95% and 99% levels.",
+                   "*** significant at 99%, ** significant at 95%, * significant at 90%.",
+                   "* 90% confidence; ** 95% confidence; *** 99% confidence."):
+        res = table_checks(reg("Standard errors in parentheses. " + legend, planted, cols=("(1)",)), None, None, None)
+        assert res["n_flags"] == 1 and "p<0.99" not in str(res), legend
+    partial = [_row("Training", "0.270***", "0.250**", se=["(0.100)", "(0.100)"])]
+    res = table_checks(reg("Standard errors in parentheses. * Statistically significant at the 95% level.", partial), None, None, None)
+    assert res["n_flags"] == 0 and all("defines no level" in f["text"] for f in res["flags"])   # undefined levels: notes
+
+    summ = {"label": "Table 2", "page": 1, "note": "", "table": {
+        "classification": "descriptive", "layout": "statistics_in_columns", "columns": ["Mean", "SD", "Min", "Max", "N"],
+        "column_stats": ["mean", "sd", "min", "max", "count"], "rows": [_row("Urban", "98.0", "0.30", "0.00", "0.50", "400")]}}
+    assert table_checks(summ, None, {}, None)["n_flags"] >= 1                     # 0.98 is above the max of 0.50

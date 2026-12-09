@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 import statistics
 
-_CORE = r"[-−–]?\$?(?:\d[\d,]*\.?\d*|\.\d+)%?"
+_CORE = r"[-−–]?\$?(?:\d[\d,]*[.·]?\d*|\.\d+)%?"  # ("·" is the decimal point in Lancet-style tables: 45·2)
 # A printed number with its significance marks: stars, daggers, or a trailing "+" (esttab's 10% level).
 NUM = re.compile(rf"^(?:{_CORE}|\({_CORE}\)|\[{_CORE}\])(?:[*†‡§]*|\+)$")
 PBOUND = re.compile(r"^[<>≤≥]\s?[-−]?(?:\d+\.?\d*|\.\d+)\**$")
@@ -71,7 +71,7 @@ def parse_number(raw: str) -> tuple[float | None, int, int]:
     """Return (value, decimals, stars) of a printed number such as "-0.259***", "(0.047)", "1,500"."""
     stars = raw.count("*")
     s = re.sub(r"[*†‡§]+$|(?<=[\d)\]])\+$", "", raw).strip("()[]").replace("−", "-").replace("–", "-").replace("$", "").replace("%", "")
-    s = s.replace(",", "")
+    s = re.sub(r"(?<=\d)·(?=\d)", ".", s.replace(",", ""))
     try:
         val = float(s)
     except ValueError:

@@ -292,13 +292,16 @@ export default function DatasetProject() {
                     return words(x.title, 18) + " " + words(x.title.slice(from).trim(), 28);
                   };
                   const firsts = shown.map(first_label);
-                  // Still the same for different titles: number them, so no two chips (or their names) read alike.
+                  // Still the same for different titles (or for different plans with one title): number them by
+                  // title, alphabetically, so every version of one plan keeps its number and no two plans read alike.
                   const label = (x: PlanRec) => {
                     const i = shown.indexOf(x);
-                    const same = shown.filter((y, j) => firsts[j] === firsts[i] && y.title !== x.title);
-                    if (!same.length) return firsts[i];
-                    const order = shown.filter((y, j) => firsts[j] === firsts[i] && (y.title !== x.title || y === x)).indexOf(x) + 1;
-                    return `${firsts[i]} (${order})`;
+                    const group = shown.filter((_, j) => firsts[j] === firsts[i]);
+                    const titles = [...new Set(group.map((y) => y.title))].sort();
+                    const sameTitle = group.filter((y) => y.title === x.title && y.version === x.version);
+                    if (titles.length > 1) return `${firsts[i]} (${titles.indexOf(x.title) + 1})`;
+                    if (sameTitle.length > 1) return `${firsts[i]} (${sameTitle.indexOf(x) + 1})`;  // two plans, one question
+                    return firsts[i];
                   };
                   return <>{shown.map((x) => (
                     <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>

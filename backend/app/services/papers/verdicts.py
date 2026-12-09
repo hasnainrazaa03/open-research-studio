@@ -29,6 +29,9 @@ PAIR = re.compile(_SYM + r"\s*(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:significa
 PAIR_PCT = re.compile(_SYM + r"\s*(?:(?:[:=]\s*|indicates?\s+|denotes?\s+)?(?:statistically\s+)?significan\w*\s+at\s+"
                              r"(?:the\s+)?|=\s*)" + _NUM + r"\s*(%|percent|per\s+cent)", re.I)
 # "Statistical significance: ***1%, **5%, *10%"
+# A star mark and its level with words between: "** at the 95% level", "*** significant at 99%", "* 90% confidence".
+PAIR_WORDS = re.compile(_SYM + r"\s*(?:(?:is|are|denotes?|indicates?|=|:)\s+)?(?:statistically\s+)?(?:significan\w*\s+)?"
+                        r"(?:at\s+)?(?:the\s+)?" + _NUM + r"\s*(?:%|percent)", re.I)
 PAIR_TIGHT = re.compile(_SYM + r"\s*" + _NUM + r"\s*(%|percent)", re.I)
 # "significant at the 5% (*), 1% (**) and 0.1% (***) levels"
 PAIR_AFTER = re.compile(_NUM + r"\s*(%|percent)?\s*\(\s*(\*{1,4}|†|\+)\s*\)", re.I)
@@ -67,10 +70,11 @@ def _pairs(text: str) -> tuple[list[tuple[str, float]], tuple[int, int] | None]:
             syms = re.findall(r"\*{1,4}|†|\+", m.group(sym_g))
             nums = re.findall(r"\d+(?:\.\d+)?", m.group(num_g))
             pct = _pct_after(text, m.group(num_g), m.end(num_g))
-            if len(syms) == len(nums):
+            if len(syms) == len(nums) and len(syms) >= 2:  # ("***" alone is one mark, not "**" and "*")
                 return [(sy, _as_p(float(n), pct)) for sy, n in zip(syms, nums)], (m.start(), m.end())
-    ms = list(PAIR_PCT.finditer(text))
-    if ms:
+    cands = [list(PAIR_PCT.finditer(text)), list(PAIR_WORDS.finditer(text))]
+    ms = max(cands, key=lambda c: len({m.group(1) for m in c}))
+    if ms and (len(ms) >= 2 or ms is cands[0]):
         return [(m.group(1), float(m.group(2)) / 100) for m in ms], (ms[0].start(), ms[-1].end())
     ms = list(PAIR_AFTER.finditer(text))
     if len(ms) >= 2 and re.search(r"significan", text, re.I):
@@ -92,10 +96,11 @@ def legend_from(texts: list[str]) -> dict | None:
             continue
         levels: dict[float, float] = {}
         pairs, span = _pairs(text)
-        confidence = bool(re.search(r"(?i)confidence|\bconf\.?\s+level", text))
         for sym, p in pairs:
-            if confidence and 0.5 <= p < 1:
-                p = round(1 - p, 6)  # "at the 90% (*), 95% (**) and 99% (***) confidence levels": p < 0.10, 0.05, 0.01
+            if 0.5 <= p < 1:
+                # "at the 90%, 95% and 99% (confidence) levels": a significance level is never 0.5 or more, so these
+                # are confidence levels, p < 0.10, 0.05, 0.01
+                p = round(1 - p, 6)
             if 0 < p < 1:
                 levels[_level(sym)] = p
         keys = sorted(levels)

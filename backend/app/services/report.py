@@ -537,15 +537,26 @@ def dataset_report(db: Session, project: Project) -> dict:
             for v in done:
                 held = [x for x in v["holds"].values() if x is not None]
                 chs = [(k, c) for k, c in (v.get("change") or {}).items() if c]
-                # the largest relative change, named, in magnitude (−0.190 → −0.173 is 9% weaker), so the mark and the
-                # number shown agree
+                # The largest change, named, in words: "sign reversed" across zero, a relative change for fit
+                # statistics, otherwise the change in magnitude (−0.190 → −0.173 is 9% weaker). An SE-only variant says so.
                 key, ch = max(chs, key=lambda kc: abs(kc[1].get("relative") or 0), default=(None, None))
                 a = (sw["primary"]["values"].get(key) or {}).get("value") if key else None
                 b = (v["values"].get(key) or {}).get("value") if key else None
-                mag = (abs(b) - abs(a)) / abs(a) if a not in (None, 0) and b is not None else None
-                rel = (f"magnitude {mag:+.0%}".replace("-0%", "0%").replace("+0%", "0%") if mag is not None else None)
-                change = ((f"{key}: " if len(chs) > 1 else "") + f"change {_fmt(ch['diff'], 3)}"
-                          + (f" ({rel})" if rel else "")) if ch else ""
+                words = None
+                if a not in (None, 0) and b is not None:
+                    if a * b < 0:
+                        words = "sign reversed"
+                    else:
+                        fit = bool(re.search(r"R²|accuracy|AUC|R2\b", key or "", re.I))
+                        r_ = (b - a) / abs(a) if fit else (abs(b) - abs(a)) / abs(a)
+                        pct = round(r_ * 100)
+                        words = f"{'relative change' if fit else 'magnitude'} " + ("0%" if pct == 0 else
+                                                                                   f"{'+' if pct > 0 else '−'}{abs(pct)}%")
+                if chs and all(c["diff"] == 0 for _, c in chs):
+                    change = "estimates unchanged (only the standard errors differ)"
+                else:
+                    change = ((f"{key}: " if len(chs) > 1 else "") + f"change {_fmt(ch['diff'], 3).replace('-', '−')}"
+                              + (f" ({words})" if words else "")) if ch else ""
                 if ch and not held and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5:
                     change += " — a large change"
                 rows.append([f"{v['choice']['label']}: {v['choice']['variant']} (run {v['run']['id']})",
