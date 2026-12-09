@@ -131,6 +131,17 @@ def _cap(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+LADDER = [0.10, 0.05, 0.01, 0.001, 0.0001]
+
+
+def _ladder_beyond(top_p: float, steps: int) -> float:
+    """The p-value a star level ``steps`` past the legend's strongest one would most likely mean."""
+    below = [p for p in LADDER if p < top_p - 1e-12]
+    if steps < 1:
+        return top_p
+    return below[steps - 1] if len(below) >= steps else top_p / 10 ** steps
+
+
 def _p_normal(z: float) -> float:
     return math.erfc(abs(z) / math.sqrt(2))
 
@@ -259,6 +270,28 @@ RATE_WORDS = re.compile(r"\bper\s+[\d,]+|person[- ]?(years?|months?|time)|kaplan
                         r"\bestimated\s*(%|percent)|\brate per\b", re.I)
 
 
+# Anything that could make printed percentages other than count / N: weights of any kind, adjustment, modelling,
+# estimation. Matched widely, because it only ever turns a flag into a note.
+QUALIFIERS = re.compile(r"\bweight(s|ed|ing)?\b|\breweight|\badjust\w*|standardi[sz]\w*|\bestimat\w*|\bmodel(l)?ed\b|"
+                        r"\bpredicted\b|\braked?\b|\braking\b|\biptw\b|nationally representative|\bimput\w*|"
+                        r"\bsmoothed\b|\bprojected\b|\bextrapolat\w*|\bsurvey design\b|\bstrata\b", re.I)
+
+
+def _qualifier(label: str, heading: str, title: str, note: str) -> str | None:
+    """Weighting, adjustment or estimation said about these percentages: in the row's label, its heading, the caption,
+    or a sentence of the note about percentages ("Percentages use MEC weights"), not about p-values or imputed income."""
+    for text in (label, heading, title):
+        m = QUALIFIERS.search(text or "")
+        if m:
+            return m.group(0)
+    for sentence in re.split(r"(?<=[.;])\s+", note or ""):
+        if re.search(r"(?i)percent|%|proportion|prevalence|\bshares?\b", sentence):
+            m = QUALIFIERS.search(sentence)
+            if m:
+                return m.group(0)
+    return None
+
+
 def _rate_said(label: str, heading: str, title: str, note: str) -> str | None:
     """Wording that a row's percentages are rates, survival or adjusted estimates, not count / N: in the row's label,
     its column heading, the caption, or a sentence of the note about the percentages."""
@@ -337,8 +370,11 @@ def _share_with_fewer(value: float, decimals: int, n: int, scale: float) -> tupl
 
 
 def _quote(text: str, m: re.Match) -> str:
-    start = max(text.rfind(".", 0, m.start()) + 1, 0)
-    end = text.find(".", m.end())
+    """The sentence around a match: sentences end at ". " (or at the end), not at the point in "p<.01"."""
+    starts = [x.end() for x in re.finditer(r"[.;!?](?=\s)", text[:m.start()])]
+    start = starts[-1] if starts else 0
+    after = re.search(r"[.;!?](?=\s|$)", text[m.end():])
+    end = m.end() + after.start() if after else -1
     q = re.sub(r"(?i)^notes?\s*:\s*", "", text[start:end if end != -1 else len(text)].strip())
     return q if len(q) <= 200 else q[:197] + "…"
 
@@ -395,14 +431,25 @@ def _test_wording(target: dict, document: dict | None, panel: str | None = None)
     return None
 
 
-TABLE_ID = r"(?:[A-Z]{1,2}\.?\s?)?\d+(?:\.\d+)?[A-Za-z]?\b|[IVXLC]{1,6}\b"
-TABLE_REF = re.compile(r"\b(appendix\s+|supplementary\s+|online\s+)?(?i:tables?)\s+((?:" + TABLE_ID + r")(?:\s*(?:,|and|&|to|"
-                       r"–|-)\s*(?:" + TABLE_ID + r"))*)", re.I)
+TABLE_ID = r"(?:[A-Z]{1,2}[.\-]?\s?)?\d+(?:\.\d+)?[A-Za-z]?\b|[IVXLC]{1,6}\b"
+TABLE_REF = re.compile(r"\b(appendix\s+|supplementary\s+|online\s+|e)?(?i:tables?)\s+((?:" + TABLE_ID + r")(?:\s*(?:,|and|&|"
+                       r"to|through|thru|–|-)\s*(?:" + TABLE_ID + r"))*)", re.I)
 
 
 def _table_id(text: str) -> str:
     """"S2", "2A", "A2" (also "A.2"), "3.1", "II", compared without case."""
-    return re.sub(r"(?<=[A-Z])[.\s]+", "", text.strip().upper())
+    return re.sub(r"(?<=[A-Z])[.\-\s]+", "", text.strip().upper())
+
+
+def _own_table_id(base: str) -> str | None:
+    """This table's identifier from its label: "Table S2" → S2, "eTable 2" → E2, "Appendix Table 2" → A2."""
+    m = re.search(r"(?i)(appendix\s+|\be)?tables?\s+(" + TABLE_ID + r")\s*$", base or "")
+    if not m:
+        return None
+    ident, pre = _table_id(m.group(2)), (m.group(1) or "").lower()
+    if ident[:1].isdigit() and pre:
+        ident = ("A" if pre.startswith("appendix") else "E") + ident
+    return ident
 
 
 def _tables_named(text: str) -> list[tuple[int, set[str]]]:
@@ -411,11 +458,15 @@ def _tables_named(text: str) -> list[tuple[int, set[str]]]:
     out = []
     for m in TABLE_REF.finditer(text):
         ids = {_table_id(x) for x in re.findall(TABLE_ID, m.group(2))}
-        rng = re.search(r"\b(\d+)\s*(?:to|–|-)\s*(\d+)\b", m.group(2))
-        if rng and int(rng.group(2)) - int(rng.group(1)) < 20:
-            ids |= {str(k) for k in range(int(rng.group(1)), int(rng.group(2)) + 1)}
-        if (m.group(1) or "").lower().startswith("appendix"):
-            ids |= {"A" + x for x in ids if x[:1].isdigit()}
+        # ranges: "Tables 2–4", "Tables 2 through 4", "Tables S1–S3", "A1 to A4"
+        for rng in re.finditer(r"\b([A-Z]{0,2})(\d+)\s*(?:to|through|thru|–|-)\s*\1?(\d+)\b", m.group(2)):
+            a, b = int(rng.group(2)), int(rng.group(3))
+            if 0 < b - a < 20:
+                ids |= {f"{rng.group(1).upper()}{k}" for k in range(a, b + 1)}
+        prefix = (m.group(1) or "").lower()
+        if prefix.startswith("appendix") or prefix == "e":
+            # "Appendix Table 2" is A2 (or E2), not the main Table 2
+            ids = {(("A" if prefix.startswith("appendix") else "E") + x) if x[:1].isdigit() else x for x in ids}
         out.append((m.start(), ids))
     return out
 
@@ -426,10 +477,9 @@ def _ratios_said(document: dict | None, base: str) -> bool:
     coefficients are odds ratios."). The whole identifier is compared ("Table S2", "2A", "3.1", "II"; "Table 2.1" is
     not Table 2). A ratio named in a clause about another table ("odds ratios are in Appendix Table A3") does not
     count."""
-    m = re.search(r"(?i)tables?\s+(" + TABLE_ID + r")\s*$", base or "")
-    if not m:
+    me = _own_table_id(base)
+    if not me:
         return False
-    me = _table_id(m.group(1))
     sents = [x.get("text") or "" for x in (document or {}).get("sentences", [])]
     prev_mine = False
     for text in sents:
@@ -533,6 +583,9 @@ def _skip_lines(why: dict) -> list[str]:
                     "N."),
         "unplaced": ("{n} row{s} print{verb} n/N (%) cells that could not be lined up with their columns (they were read "
                      "into the row's label), so {it_they} {was_were} not checked; see the page."),
+        "fractional": ("{n} row{s} print{verb} fractional counts (“10.5/200”: weighted counts, not whole people), so "
+                       "{it_they} {was_were} not checked as n/N."),
+        "zero_n": "{n} row{s} print{verb} an N of 0, so {it_they} {was_were} not checked.",
         "count_gt_n": ("{n} row{s} print{verb} a count larger than its N (perhaps the cells are of another kind), so "
                        "{it_they} {was_were} not checked as n (%)."),
         "nothing": ("{n} row{s} had nothing these checks apply to: not a share marked “%” or “share”, an n (%) cell, or a "
@@ -595,10 +648,17 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                 if ci >= len(cols) or ci in diff_cols:
                     continue
                 m2 = N_SLASH_CELL.match(cells_raw[ci])
-                k, nn = int(re.sub(r"\D", "", m2.group(1))), int(re.sub(r"\D", "", m2.group(2)))
+                a_raw, b_raw = m2.group(1).strip(), m2.group(2).strip()
+                if any(re.fullmatch(r"\d+[.,]\d{1,2}", x) for x in (a_raw, b_raw)):
+                    skip("fractional")  # "10.5/200": weighted counts, not whole people
+                    continue
+                k, nn = int(re.sub(r"\D", "", a_raw)), int(re.sub(r"\D", "", b_raw))
                 pct_raw = m2.group(3).replace(",", ".")
                 dp = len(pct_raw.split(".")[1]) if "." in pct_raw else 0
-                if not 0 < nn or k > nn:
+                if nn == 0:
+                    skip("zero_n")
+                    continue
+                if k > nn:
                     skip("count_gt_n")
                     continue
                 out["n_checked"] += 1
@@ -606,10 +666,13 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                 gap = abs(100 * k / nn - float(pct_raw))
                 if gap > _unit(dp) / 2 + 1e-9:
                     near = gap <= 1.5 * _unit(dp)
+                    qual = _qualifier(full, cols[ci], target.get("title") or "", note)
                     out["flags"].append(_flag(
-                        "grim", "note" if near else "flag", ri, ci, label, cols[ci], cells_raw[ci],
+                        "grim", "note" if near or qual else "flag", ri, ci, label, cols[ci], cells_raw[ci],
                         f"{k}/{nn} is {100 * k / nn:.{dp + 2}f}%, not the printed {pct_raw}%"
                         + (" (one in the last digit: perhaps another rounding rule)." if near else
+                           f". The table mentions “{qual}”: if the percentages are weighted, adjusted or estimated, "
+                           "they need not equal the count over N." if qual else
                            ": the count and N are printed in the same cell, so this is a typo or a different count."),
                         f"{k} / {nn} × 100 = {100 * k / nn:.{dp + 3}f}"))
             continue
@@ -681,7 +744,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                                                       for c in r.get("values") or [])
         cells = r.get("values") or []
         row_reason: str | None = None
-        checked = False
+        row_checks = 0
         for ci, cell in enumerate(cells):
             if ci >= len(cols) or ci in diff_cols:
                 continue
@@ -691,14 +754,15 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
             nxt = cells[ci + 1] if ci + 1 < len(cells) else {}
             prev = cells[ci - 1] if ci > 0 else {}
             # n and its % in one cell "140 (77.8)", or in two columns "97 | (48.5)" / "97 | 48.5"
-            if n_pct_row and ci > 0 and _count(prev) is not None \
-                    and (raw.startswith("(") or not str(prev.get("raw", "")).startswith("(")) and ci - 1 not in diff_cols \
-                    and (prev.get("_paired") or (v is not None and v <= 100 and _count(prev) > v)):
+            prev_raw, nxt_raw = str(prev.get("raw") or "").strip(), str(nxt.get("raw") or "").strip()
+            if n_pct_row and ci > 0 and ci - 1 not in diff_cols and not prev_raw.startswith("(") \
+                    and _count(prev) is not None and (prev.get("_paired") or raw.startswith("(")
+                                                       or (v is not None and v <= 100 and _count(prev) > v)):
                 continue  # the percentage half of a pair, checked with its n
             m = N_PCT_CELL.match(raw) if n_pct_row else None
-            k_cell = _count(cell) if n_pct_row else None
-            if not m and n_pct_row and k_cell is not None and nxt.get("value") is not None \
-                    and 0 <= nxt["value"] <= 100 and nxt["value"] <= k_cell * 100:
+            k_cell = _count(cell) if n_pct_row and not raw.startswith(("(", "[")) else None
+            if not m and n_pct_row and k_cell is not None and nxt.get("value") is not None and (
+                    nxt_raw.startswith("(") or (0 <= nxt["value"] <= 100 and nxt["value"] <= k_cell * 100)):
                 m = N_PCT_CELL.match(f"{k_cell} ({str(nxt['raw']).strip('()%')})")
                 cell["_paired"] = True
                 if n is None and ci + 1 < len(ns.get(ri) or []):
@@ -708,14 +772,21 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                 pct_raw = m.group(2).replace(",", ".")
                 pct = float(pct_raw)
                 dp = len(pct_raw.split(".")[1]) if "." in pct_raw else 0
+                if pct > 100 + _unit(dp) / 2:
+                    if n and k > n:
+                        row_reason = "count_gt_n"  # "350 (180)" under an n (%) heading: not a count and its share
+                        continue
+                    out["n_checked"] += 1
+                    row_checks += 1
+                    sure = label_n_pct  # the row itself says n (%): no count and N can give over 100%
+                    out["flags"].append(_flag(
+                        "percent", "flag" if sure else "note", ri, ci, label, col, raw,
+                        f"A percentage of {pct_raw}% is above 100%: no count and N can give it."
+                        + ("" if sure else " Found only because the column heading says “n (%)”: if this row is a "
+                                           "measurement printed as mean (SD), the check does not apply.")))
+                    continue
                 if row_weighted:
                     row_reason = "weighted"
-                    continue
-                if pct > 100 + _unit(dp) / 2:
-                    out["n_checked"] += 1
-                    checked = True
-                    out["flags"].append(_flag("percent", "flag", ri, ci, label, col, raw,
-                                              f"A percentage of {pct_raw}% is above 100%: no count and N can give it."))
                     continue
                 if not n:
                     continue
@@ -723,12 +794,13 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                     row_reason = "count_gt_n"
                     continue
                 out["n_checked"] += 1
-                checked = True
+                row_checks += 1
                 ran.add("n (%) cells against n / N")
                 gap = abs(100 * k / n - pct)
                 if gap > _unit(dp) / 2 + 1e-9:
                     if row_sums_100:
                         out["n_checked"] -= 1
+                        row_checks -= 1
                         row_reason = "row_pct"  # each percentage is its count out of the row's total
                         continue
                     near = gap <= 1.5 * _unit(dp)
@@ -754,23 +826,16 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                         text += f". {var} has {missing:,} missing values in the data, so this row's N may be smaller."
                     elif confirmed:
                         text += (f". {var} is a yes/no column with no missing values in the data, and no smaller "
-                                 "group of the N gives this percentage either: a typo, or a different count.")
+                                 "group of the N gives this percentage: unless the percentages are weighted or "
+                                 "adjusted, a typo or a different count.")
                     else:
                         text += ". Possible explanations: a different N for this row, weights, or a typo."
-                    # A flag only when the data confirms the denominator: a yes/no column of this name with no
-                    # missing values (and nothing above explains it). Otherwise wording the checks do not know (weights,
-                    # row percentages, a smaller N for this row) could explain it: a note.
-                    sure = confirmed and not (unit_n.get(ri) or near or fewer or fewer_near or answered or header_only)
-                    if not sure and not (near or fewer or fewer_near or answered or missing or header_only):
-                        text += (" A note, not a flag: without the data showing this row's yes/no column, its N cannot "
-                                 "be confirmed.")
-                    if header_only and "column heading" not in text:
+                    if header_only:
                         text += (" Found only because the column heading says “n (%)”: if this row is a measurement "
                                  "printed as mean (SD), the check does not apply.")
-                    if header_only and not (near or fewer or fewer_near or answered or missing):
-                        text += (" Found only because the column heading says “n (%)”: if this row is a measurement "
-                                 "printed as mean (SD), the check does not apply.")
-                    out["flags"].append(_flag("grim", "flag" if sure else "note", ri, ci, label, col, raw, text,
+                    # Always a note: which N a percentage is of (a subgroup, those who answered, a weighted total)
+                    # cannot be confirmed from the table, or even from the data.
+                    out["flags"].append(_flag("grim", "note", ri, ci, label, col, raw, text,
                                               f"{k} / {n} × 100 = {100 * k / n:.{dp + 3}f}"))
                 continue
             if v is None or raw.lstrip().startswith(("(", "[")):
@@ -782,7 +847,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                     row_reason = "sd"
                     continue
                 out["n_checked"] += 1
-                checked = True
+                row_checks += 1
                 ran.add("shares within 0–100")
                 top = 1.0 if proportions else 100.0
                 if v < 0:
@@ -791,9 +856,11 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                                               "change rather than a share of people, the check does not apply."))
                     continue
                 if v > top:
-                    out["flags"].append(_flag("percent", "flag", ri, ci, label, col, raw,
+                    out["flags"].append(_flag("percent", "note", ri, ci, label, col, raw,
                                               f"A share of {raw}{'' if proportions else '%'} is above "
-                                              f"{'1' if proportions else '100%'}."))
+                                              f"{'1' if proportions else '100%'}: impossible for a share of people. If "
+                                              "this row is a percentage of something else (of a reference value, a "
+                                              "coverage or a ratio), the check does not apply."))
                     continue
                 if n and not row_weighted:
                     scale = 1.0 if proportions else 100.0
@@ -805,13 +872,15 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                             # missing values, and nothing says the share is of those who answered.
                             fewer = _share_with_fewer(float(v), d, n, scale)
                             # (a subgroup of the N, "among women", can explain it even with no missing values)
-                            sure = exact and _binary_column(profile, var) and missing == 0 and not answered and not fewer
+                            sure = False  # a share's N cannot be confirmed (a subgroup, weights): always a note
+                            confirmed = exact and _binary_column(profile, var) and missing == 0 and not answered \
+                                and not fewer
                             shown = f"{raw}{'' if proportions else '%'}"
-                            if sure:
+                            if confirmed:
                                 text = (f"No count out of N = {n:,} (from {n_src}) gives {shown} once rounded to {d} "
-                                        f"decimal{'s' if d != 1 else ''}; {var} is a yes/no column with no missing "
-                                        "values in the data. Possible explanations: this row's N differs, weights, or "
-                                        "a typo.")
+                                        f"decimal{'s' if d != 1 else ''}, and no smaller group does either; {var} is a "
+                                        "yes/no column with no missing values in the data. Unless the figures are "
+                                        "weighted or adjusted, a typo or a different count.")
                             else:
                                 text = (f"No count out of N = {n:,} (from {n_src}) gives {shown} once rounded to {d} "
                                         f"decimal{'s' if d != 1 else ''}, if it is a share of all N.")
@@ -843,9 +912,8 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                     checked = True
                     ran.add("means of whole-number columns against the row's N (GRIM)")
                     if not ok:
-                        sure = exact and not unit_n.get(ri) and not missing and not answered
-                        out["flags"].append(_flag(
-                            "grim", "flag" if sure else "note", ri, ci, label, col, raw,
+                        out["flags"].append(_flag(  # a note: the mean's N (a subgroup, weights) cannot be confirmed
+                            "grim", "note", ri, ci, label, col, raw,
                             f"No total of {n:,} whole numbers ({mean_var}, whole numbers in the data; N from {n_src}) "
                             f"has a mean of {raw} once rounded to {d} decimal{'s' if d != 1 else ''}. "
                             + (f"{mean_var} has {missing:,} missing values in the data, so this row's N may be smaller."
@@ -854,7 +922,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                                f"The row was matched to {mean_var} only by a shared word." if not exact else
                                "Possible explanations: this row's N differs (missing values), weights, or a typo."),
                             "Nearest possible values: " + _nearest_counts(float(v), d, n, 1.0)))
-        if row_reason and not checked:
+        if row_reason and row_checks <= 0:
             skip(row_reason)
     for r in rows:
         for c in r.get("values") or []:
@@ -968,9 +1036,8 @@ def _summary(target: dict, walkthrough: dict | None, profile: dict | None, out: 
                     if not ok:
                         exact = _exact_match(label.replace(":", " "), var, variables)
                         missing = _col(profile, var).get("n_missing")
-                        sure = exact and not missing
-                        out["flags"].append(_flag(
-                            "grim", "flag" if sure else "note", ri, mi, label, cols[mi], mean["raw"],
+                        out["flags"].append(_flag(  # a note: the mean's N (a subgroup, weights) cannot be confirmed
+                            "grim", "note", ri, mi, label, cols[mi], mean["raw"],
                             f"No total of {n:,} whole numbers ({var}, whole numbers in the data) has a mean of "
                             f"{mean['raw']} once rounded to {d} decimal{'s' if d != 1 else ''}. "
                             + (f"{var} has {missing:,} missing values in the data, so this row's N may be smaller."
@@ -1014,9 +1081,20 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
         return
     coefs = [c.get("value") for _, r in rows if not re.search(r"(?i)\bmean\b|\baverage\b|\bbaseline\b", r.get("label", ""))
              for c in r.get("values") or [] if c.get("value") is not None]  # (the constant counts: negative = log-odds)
-    own_note = " ".join(x for x in re.split(r"(?<=[.;])\s+", note) if not any(
-        ids and not ({_table_id(m_.group(1))} & ids if (m_ := re.search(r"(?i)tables?\s+(" + TABLE_ID + r")\s*$", base or ""))
-                     else set()) for _, ids in _tables_named(x)))
+    me_id = _own_table_id(base)
+
+    def about_other(sentence: str) -> bool:
+        """A note sentence that puts results in another table ("Logistic results are in Table 3", "Table 3 reports …"),
+        not one that compares with it ("as in Table 1")."""
+        for pos, ids in _tables_named(sentence):
+            if me_id in ids:
+                return False
+            before, after = sentence[max(0, pos - 30):pos].lower(), sentence[pos:pos + 60].lower()
+            if re.search(r"\b(are|is|appear\w*|reported|shown|presented|given)\s+in\s+(the\s+)?(appendix\s+)?$", before) \
+                    or re.search(r"^\S*\s*tables?\s+\S+\s+(reports?|presents?|shows?|contains?|gives?)\b", after):
+                return True
+        return False
+    own_note = " ".join(x for x in re.split(r"(?<=[.;])\s+", note) if not about_other(x))
     if re.search(r"(?i)\blogistic|\blogit\b", " ".join([own_note, target.get("title") or "", heads])) and coefs \
             and all(v > 0 for v in coefs):
         out["skipped"].append("A logistic model whose estimates are all positive: they may be odds ratios (tested against "
@@ -1065,9 +1143,10 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
                        if other_test else "")
             top = max((lv["stars"] for lv in levels), default=0)
             top_p = next((lv["p"] for lv in levels if lv["stars"] == top), None)
-            # A level past the legend (*** where it stops at **) read as the next tenth (p < 0.001 after 0.01): if
-            # the estimate cannot reach even that, the stars are impossible under any reading.
-            beyond_ok = top_p is not None and _p_normal(z_hi) < top_p / 10 ** (printed - top)
+            # A level past the legend (** where it stops at *, *** where it stops at **) read as the next step of the
+            # usual ladder 0.10, 0.05, 0.01, 0.001: if the estimate cannot reach even that, the stars are impossible
+            # under any reading.
+            beyond_ok = top_p is not None and _p_normal(z_hi) < _ladder_beyond(top_p, int(printed - top))
             if printed > top and most >= top and not beyond_ok:
                 most = top  # (a flag below: more stars than the estimate can reach)
             elif printed > top and most >= top:

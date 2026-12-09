@@ -59,37 +59,44 @@ export function ExposureList({ e }: { e: Exposure }) {
   );
 }
 
-/** What a commit panel hands to the panel of the newer version it loads ("Load the latest version"), which may be
- *  a new component: the expectation typed so far, and that it should open with focus on its commit button. */
-let carried: { expect: string; planId: string; at: number } | null = null;
-
-/** The carried state, if it was meant for this plan and is fresh; any other panel leaves it alone. */
-function takeCarried(planId: string): { expect: string } | null {
-  const c = carried;
-  if (!c || Date.now() - c.at > 10_000) { carried = null; return null; }
-  return c.planId === planId ? c : null;
+/** The expectation typed in a commit panel, and that the user arrived on a version from "Load the latest version",
+ *  are kept in the browser's session storage by plan: they survive the panel being mounted again (the page swaps in
+ *  the newer version more than once), and never reach another plan. */
+const draftKey = (id: string) => `ors.commit.expect.${id}`;
+const arrivedKey = (id: string) => `ors.commit.arrived.${id}`;
+function readDraft(id: string): string {
+  try { return sessionStorage.getItem(draftKey(id)) ?? ""; } catch { return ""; }
+}
+function writeDraft(id: string, text: string) {
+  try { if (text) sessionStorage.setItem(draftKey(id), text); else sessionStorage.removeItem(draftKey(id)); } catch { /* storage off */ }
+}
+function markArrived(id: string, on: boolean) {
+  try { if (on) sessionStorage.setItem(arrivedKey(id), String(Date.now())); else sessionStorage.removeItem(arrivedKey(id)); } catch { /* storage off */ }
+}
+/** Arrived on this plan from "Load the latest version" in the last few seconds. */
+function arrivedRecently(id: string): boolean {
+  try { const t = Number(sessionStorage.getItem(arrivedKey(id)) || 0); return t > 0 && Date.now() - t < 8000; } catch { return false; }
 }
 
 /** Commit an approved plan before its first run: a local record of the plan and of what had been seen. */
 export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChanged: (p: PlanRec) => void; dirty: boolean }) {
   const act = useAsyncAction();
-  const [expect, setExpect] = useState(() => takeCarried(plan.id)?.expect ?? "");
-  const [reopened] = useState(() => takeCarried(plan.id) !== null);
+  const [expect, setExpectState] = useState(() => readDraft(plan.id));
+  const setExpect = (text: string) => { setExpectState(text); writeDraft(plan.id, text); };
+  const [reopened] = useState(() => arrivedRecently(plan.id));
   const doneRef = useRef<HTMLDivElement>(null);
   const commitRef = useRef<HTMLButtonElement>(null);
   const whyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!reopened) return;
-    carried = null;
     requestAnimationFrame(() => (commitRef.current ?? whyRef.current)?.focus());
   }, [reopened]);
   const loadLatest = () => act.run(async () => {
     const latestId = String((act.error as ApiError).data.latest_id ?? plan.id);
-    carried = { expect, planId: latestId, at: Date.now() };
+    writeDraft(latestId, expect);  // what was typed goes with the user to the newer version
+    markArrived(latestId, true);
     onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
-    requestAnimationFrame(() => {  // the same panel, kept: focus here (a new panel focuses itself on mount)
-      if (commitRef.current?.isConnected) { carried = null; commitRef.current.focus(); }
-    });
+    requestAnimationFrame(() => commitRef.current?.isConnected && commitRef.current.focus());  // (the same panel, kept)
   });
   const c = plan.commitment;
   const stale = isStale(act.error);
@@ -126,7 +133,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
         <ErrorBox error={act.error} />
         {stale && <div><button className="btn sm" onClick={() => void loadLatest()}>
           <Icon name="refresh" size={13} />Load the latest version</button></div>}
-        <div><button ref={commitRef} className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
+        <div><button ref={commitRef} className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); writeDraft(plan.id, ""); markArrived(plan.id, false); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
           {act.busy && <Spinner />}<Icon name="lock" size={13} />Commit plan v{plan.version}</button></div>
       </div>
     </Disclosure>
@@ -144,8 +151,8 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   const planRuns = runs.filter((r) => r.plan_id === plan.id);
   // Arrived on this version from "Load the latest version": its commit panel is shown (to say why it cannot be
   // committed, if it cannot), even if the version has runs. Remembered for this plan, not only while carried.
-  const [arrived, setArrived] = useState<string | null>(null);
-  if (arrived !== plan.id && takeCarried(plan.id)) setArrived(plan.id);
+  const [arrived, setArrived] = useState<string | null>(() => (arrivedRecently(plan.id) ? plan.id : null));
+  if (arrived !== plan.id && arrivedRecently(plan.id)) setArrived(plan.id);
   const hasErrors = !!plan.errors?.length;
   const stale = isStale(act.error);
   const latestId = stale ? String((act.error as ApiError).data.latest_id ?? plan.id) : null;
@@ -163,7 +170,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
     // box stay next to the buttons while the plan scrolls.
     <>
     {/* Outside the sticky dock: it can be long, and must not cover the plan while it is open. */}
-    {(planRuns.length === 0 || plan.commitment || arrived === plan.id || takeCarried(plan.id)) && <CommitPanel key={plan.id} plan={plan} onChanged={onChanged} dirty={dirty} />}
+    {(planRuns.length === 0 || plan.commitment || arrived === plan.id) && <CommitPanel key={plan.id} plan={plan} onChanged={onChanged} dirty={dirty} />}
     <div className="stack tight approve-dock">
       {!stale && <ErrorBox error={act.error} />}
       <div className="approve-bar">

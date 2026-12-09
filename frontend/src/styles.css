@@ -828,7 +828,7 @@ ol.clean.variant-list li { padding-left: 4px; }
 .rep-list-title { break-after: avoid; }
 .rep-table { margin: 6px 0 14px; }
 .rep-table td, .rep-table th { overflow-wrap: normal; }  /* wrap at spaces, never inside a number */
-.rep-table td.num { white-space: nowrap; }
+.rep-table td.num, .rep-table td.nowrap { white-space: nowrap; }  /* dates and short ranges ("1st–99th") stay whole */
 @media (max-width: 600px) { .report { padding: 22px 18px; } }
 @media print {
   .sidebar, .topbar, .no-print, .menu-btn { display: none !important; }

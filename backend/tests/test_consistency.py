@@ -49,7 +49,7 @@ def test_shares_and_whole_number_means_against_the_column_n():
                                                 "stats": {}}]}
     wt = {"variables": walkthrough["variables"] + [{"name": "female", "label": "female", "role": "control"}]}
     flag = next(f for f in table_checks(target, None, wt, yes_no)["flags"] if f["row"] == "Female (%)")
-    assert flag["severity"] == "flag" and "missing values" in flag["text"]
+    assert flag["severity"] == "note" and "no missing values" in flag["text"]   # named, but a note
     # Without data, means are not checked (whole numbers are unknown), and the skip says so.
     res = table_checks(target, None, walkthrough, None)
     assert not any(f["row"] == "Children (mean)" for f in res["flags"])
@@ -121,7 +121,7 @@ def test_no_false_flags_on_ordinary_tables():
     assert "16.667" in res["flags"][0]["text"] and "the column header" in res["flags"][0]["text"]
     smoker = {"columns": [{"name": "smoker", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}}]}
     res = table_checks(npct, None, {"variables": [{"name": "smoker", "label": "smoker"}]}, smoker)
-    assert [(f["row"], f["severity"]) for f in res["flags"]] == [("Smoker, n (%)", "flag")]
+    assert [(f["row"], f["severity"]) for f in res["flags"]] == [("Smoker, n (%)", "note")] and "yes/no column" in res["flags"][0]["text"]
 
     note = "Odds ratios reported. Robust standard errors in parentheses. * p<0.10, ** p<0.05, *** p<0.01."
     reg = {"label": "Table 3", "page": 2, "title": "Logit estimates (odds ratios)", "note": note, "table": {
@@ -248,7 +248,7 @@ def test_third_round_of_false_flags_stays_quiet():
     assert res["n_flags"] == 0 and "subgroup" in next(f for f in res["flags"] if f["row"] == "Smoker (%)")["text"]
     planted = {**no_note, "table": {**no_note["table"], "rows": [_row("Households (N)", "20", "20"),
                                                                   _row("Female (%)", "52.0", "55.0")]}}
-    assert table_checks(planted, None, wt, sure)["n_flags"] == 1                # 52.0% fits no N up to 20: a flag
+    assert "no smaller group" in table_checks(planted, None, wt, sure)["flags"][0]["text"]   # 52.0% fits no N up to 20
     npct = {"label": "Table 2", "page": 2, "table": {"classification": "descriptive", "layout": "columns",
             "columns": ["Control", "Treatment"], "rows": [
                 _row("Patients (N)", "200", "180"),
@@ -362,11 +362,13 @@ def test_fourth_round_of_false_flags_stays_quiet():
         if "columns" in kw:
             t["table"]["columns"] = kw["columns"]
         return t
-    assert table_checks(share_table(), None, wt, female)["n_flags"] == 1          # planted: 52.0% of 20 is impossible
+    assert len(table_checks(share_table(), None, wt, female)["flags"]) == 1          # planted: 52.0% of 20 is impossible
     for t in (share_table(title="Weighted sample characteristics"), share_table(columns=["Men (N = 20) weighted %"]),
-              share_table(note="Percentages are population estimates using the survey design."),
-              share_table(note="Ns vary due to missing data."), share_table(note="Item non-response varies.")):
-        assert table_checks(t, None, wt, female)["n_flags"] == 0, t
+              share_table(note="Percentages are population estimates using the survey design.")):
+        assert table_checks(t, None, wt, female)["flags"] == [], t               # weighted: not checked against N
+    for t in (share_table(note="Ns vary due to missing data."), share_table(note="Item non-response varies.")):
+        f = table_checks(t, None, wt, female)["flags"]
+        assert len(f) == 1 and "The note says" in f[0]["text"], t                  # of those who answered
     bw = {"label": "Table 2", "page": 1, "note": "Body weight is the mean in kilograms.", "table": {
         "classification": "descriptive", "layout": "columns", "columns": ["All (N = 180)"],
         "rows": [{"label": "Low birth weight, n (%)", "kind": "value", "values": [cell("30 (16.7)")]}]}}
@@ -410,7 +412,8 @@ def test_fifth_round_survey_weights_ratio_sentences_categories_and_rates():
             "rows": [{"label": lab, "kind": "value", "values": [cell(x) for x in vals]} for lab, vals in rows]}}
     female = {"columns": [{"name": "female", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}}]}
     wt = {"variables": [{"name": "female", "label": "female"}]}
-    assert table_checks(npct(), None, wt, female)["n_flags"] == 1               # planted: 97 of 200 is 48.5%, not 40.0
+    planted = table_checks(npct(), None, wt, female)["flags"]                  # planted: 97 of 200 is 48.5%, not 40.0
+    assert len(planted) == 1 and "yes/no column" in planted[0]["text"]
     sub = npct(rows=(("Pregnant, n (%)", ("10 (10.0)",)),))
     preg = {"columns": [{"name": "pregnant", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}}]}
     f = table_checks(sub, None, {"variables": [{"name": "pregnant", "label": "pregnant"}]}, preg)["flags"]
@@ -419,12 +422,13 @@ def test_fifth_round_survey_weights_ratio_sentences_categories_and_rates():
                  "Final weights provided by the survey were used.", "Calibrated weights applied.", "Replicate weights.",
                  "Estimates account for the complex sampling design.", "Reweighted to the census.",
                  "Percentages are adjusted for the sampling design."):
-        assert table_checks(npct(note=note), None, wt, female)["n_flags"] == 0, note
+        assert table_checks(npct(note=note), None, wt, female)["flags"] == [], note   # weighted: not checked
     for note in ("Body weight is the mean in kilograms.", "Weight (kg) is mean (SD).", "Low birth weight is < 2,500 g."):
-        assert table_checks(npct(note=note), None, wt, female)["n_flags"] == 1, note       # not weighting
+        assert len(table_checks(npct(note=note), None, wt, female)["flags"]) == 1, note   # not weighting
     for note in ("There were no missing data.", "No missing values.", "Missing values were imputed.",
                  "Complete cases only; no item non-response."):
-        assert table_checks(npct(note=note), None, wt, female)["n_flags"] == 1, note       # not "of those who answered"
+        f = table_checks(npct(note=note), None, wt, female)["flags"]
+        assert len(f) == 1 and "The note says" not in f[0]["text"], note          # not "of those who answered"
     for kw in ({"title": "Employment by status (row %)"}, {"title": "Row percentages"},
                {"cols": ("T2DM (N = 207) n (row %)", "Other (N = 5259) n (row %)")},
                {"note": "Percentages are of the row total."}, {"note": "Percentages sum to 100% across each row."}):
@@ -508,7 +512,7 @@ def test_sixth_round_identifiers_physical_weight_and_rates_in_notes():
     for note in ("Height and weight were measured.", "BMI = weight/height².", "Mean weight was 72 kg.",
                  "Body mass index (weight in kg / height in m²).", "Agreement used weighted kappa.",
                  "The index weights items equally."):
-        assert table_checks(npct(note=note), None, wt, female)["n_flags"] == 1, note       # not weighting
+        assert len(table_checks(npct(note=note), None, wt, female)["flags"]) == 1, note   # not weighting
     slash = npct(rows=(("Readmitted, n/N (%)", ("30/190 (12.0)",)),), cols=("Treatment",))
     assert table_checks(slash, None, {}, None)["n_flags"] == 1                     # planted: 30/190 is 15.8%
     for note in ("P values were adjusted for multiple comparisons.", "Estimated with chi-square tests.",
@@ -539,3 +543,70 @@ def test_sixth_round_identifiers_physical_weight_and_rates_in_notes():
                   note="Standard errors in parentheses. * p<.05, ** p<.01.")
     res = table_checks(nolevel, None, None, None)
     assert res["n_flags"] == 0 and "defines no level" in res["flags"][0]["text"]
+
+
+def test_seventh_round_only_arithmetic_is_a_flag():
+    """Flags are arithmetic that holds whoever was counted (ranges, impossible stars, n/N cells, an n (%) row over
+    100%); every finding that depends on which N a percentage or mean is of is a note, with data or without."""
+    def cell(raw: str) -> dict:
+        first = raw.split()[0].replace(",", "") if raw else ""
+        try:
+            v = float(first.strip("()").split("/")[0])
+        except ValueError:
+            v = None
+        return {"raw": raw, "value": v, "decimals": 0}
+
+    def tab(rows, cols=("Control (N = 200)", "Treatment (N = 180)"), note="", title="") -> dict:
+        return {"label": "Table 2", "page": 1, "note": note, "title": title, "table": {
+            "classification": "descriptive", "layout": "columns", "columns": list(cols),
+            "rows": [{"label": lab, "kind": "value", "values": [cell(x) for x in vals]} for lab, vals in rows]}}
+    smoker = {"columns": [{"name": "smoker", "kind": "binary", "n_unique": 2, "n_missing": 0, "stats": {}}]}
+    wt = {"variables": [{"name": "smoker", "label": "smoker"}]}
+    for note in ("Percentages use NHANES examination (MEC) weights; counts are unweighted.", "Statistics use weights.",
+                 "We weight the estimates to national population totals.", "Percentages are adjusted for age and sex."):
+        res = table_checks(tab([("Smoker, n (%)", ("30 (12.4)", "27 (13.1)"))], note=note), None, wt, smoker)
+        assert res["n_flags"] == 0, (note, res["flags"])
+    res = table_checks(tab([("Smoker, n (%)", ("30 (12.4)", "27 (13.1)"))], title="Age-adjusted prevalence of smoking"),
+                       None, wt, smoker)
+    assert res["n_flags"] == 0
+    heading = ("Control (N = 200), n (%)", "Treatment (N = 180), n (%)")
+    for label, vals in (("CD4 count, cells/µL", ("350 (180)", "340 (175)")), ("Daily steps", ("6540 (2310)", "6400 (2200)")),
+                        ("Total cholesterol", ("195 (138)", "190 (130)"))):
+        assert table_checks(tab([(label, vals)], cols=heading), None, {}, None)["n_flags"] == 0, label
+    split = tab([("Female, n (%)", ("100", "(150.0)", "90", "(50.0)"))],
+                cols=("Control (N = 200)", "Control (N = 200)", "Treatment (N = 180)", "Treatment (N = 180)"))
+    f = table_checks(split, None, {}, None)["flags"]
+    assert [(x["kind"], x["severity"], x["col_index"]) for x in f] == [("percent", "flag", 0)], f
+    head_split = tab([("Female", ("100", "(150.0)", "90", "(50.0)"))], cols=heading[:1] * 2 + heading[1:] * 2)
+    assert [x["severity"] for x in table_checks(head_split, None, {}, None)["flags"]] == ["note"]
+    for label, raw in (("Income (% of poverty line)", "182.4"), ("Percent predicted FEV1", "102.3"),
+                       ("Vaccination coverage (%)", "103.5")):
+        assert table_checks(tab([(label, (raw, raw))]), None, {}, None)["n_flags"] == 0, label
+    frac = tab([("Readmitted, n/N (%)", ("10.5/200 (5.3)", "12/180 (6.7)"))], cols=("Control", "Treatment"))
+    res = table_checks(frac, None, {}, None)
+    assert res["n_flags"] == 0 and any("fractional" in x for x in res["skipped"])
+    rowpct = tab([("Smoker, n (%)", ("195 (3.8)", "4952 (96.2)"))], cols=("A (N = 207)", "B (N = 5259)"))
+    res = table_checks(rowpct, None, {}, None)
+    assert res["flags"] == [] and any("row percentages" in x for x in res["skipped"])
+    once = tab([("Hypertension", ("30 (12.0)", "40 (22.2)"))], cols=heading)
+    texts = [x["text"] for x in table_checks(once, None, {}, None)["flags"]]
+    assert texts and all(t.count("Found only because") == 1 for t in texts)
+
+    def reg(note: str, rows, label="Table 2", title="Estimates") -> dict:
+        return {"label": label, "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": ["(1)"], "rows": rows}}
+    se = "Standard errors in parentheses. "
+    assert table_checks(reg(se + "* p<0.05.", [_row("x", "0.300**", se=["(0.110)"])]), None, None, None)["n_flags"] == 0
+    assert table_checks(reg(se + "* p<0.10.", [_row("x", "0.300**", se=["(0.140)"])]), None, None, None)["n_flags"] == 0
+    assert table_checks(reg(se + "* p<0.05.", [_row("x", "0.500***", se=["(0.150)"])]), None, None, None)["n_flags"] == 0
+    assert table_checks(reg(se + "* p<0.05.", [_row("x", "0.200**", se=["(0.150)"])]), None, None, None)["n_flags"] == 1
+    plain = [_row("Training", "0.300***", se=["(0.130)"])]
+    for label, sentence in (("Table S2", "Tables S1–S3 report odds ratios."), ("Table A3", "Appendix Tables A1–A4 report odds ratios."),
+                            ("Table 3", "Tables 2 through 4 report odds ratios."), ("Table A2", "Table A-2 reports odds ratios.")):
+        doc = {"sentences": [{"page": 2, "text": sentence}]}
+        assert table_checks(reg(se + "* p<0.1, ** p<0.05, *** p<0.01.", plain, label=label), doc, None, None)["flags"] == [], label
+    appendix = {"sentences": [{"page": 2, "text": "Appendix Table 2 reports odds ratios."}]}
+    assert table_checks(reg(se + "* p<0.1, ** p<0.05, *** p<0.01.", plain), appendix, None, None)["n_flags"] == 1
+    logit = reg(se + "Logit estimates, as in Table 1. * p<0.1, ** p<0.05, *** p<0.01.",
+                [_row("Training", "1.523**", se=["(0.287)"])], label="Table 4")
+    assert table_checks(logit, None, None, None)["flags"] == []                  # positive estimates of a logit

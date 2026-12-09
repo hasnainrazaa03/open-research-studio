@@ -275,17 +275,26 @@ export default function DatasetProject() {
                   const variants = s.plans.filter((x) => !own.includes(x));
                   const first = own.slice(0, 8);
                   const shown = [...first, ...s.plans.filter((x) => x.id === activePlan?.id && !first.includes(x))];
-                  const more = own.length - first.length;
-                  // Cut at a word; where two cut titles read the same, keep the end of the title too.
-                  const cut = (t: string) => t.length > 48 ? t.slice(0, 47).replace(/\s+\S*$/, "") + "…" : t;
-                  const labels = shown.map((x) => cut(x.title));
-                  const label = (x: PlanRec, i: number) => labels.filter((l) => l === labels[i]).length > 1 && x.title.length > 48
-                    ? `${cut(x.title).slice(0, 30)}… ${x.title.slice(-16)}` : labels[i];
-                  return <>{shown.map((x, i) => (
+                  const more = own.filter((x) => !shown.includes(x)).length;
+                  // Cut at a word. Where different titles would read the same, show the part where they differ.
+                  const words = (t: string, n: number, fromEnd = false) => {
+                    if (t.length <= n) return t;
+                    return fromEnd ? "…" + t.slice(-n).replace(/^\S*\s+/, "") : t.slice(0, n).replace(/\s+\S*$/, "") + "…";
+                  };
+                  const cut = (t: string) => words(t, 47);
+                  const label = (x: PlanRec) => {
+                    const clash = shown.find((y) => y !== x && y.title !== x.title && cut(y.title) === cut(x.title));
+                    if (!clash) return cut(x.title);
+                    let i = 0;
+                    while (i < x.title.length && x.title[i] === clash.title[i]) i++;
+                    const from = Math.max(0, x.title.lastIndexOf(" ", Math.max(0, i - 12)));
+                    return words(x.title, 18) + " " + words(x.title.slice(from).trim(), 28);
+                  };
+                  return <>{shown.map((x) => (
                     <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>
-                      {label(x, i)} · v{x.version}
+                      {label(x)} · v{x.version}
                     </button>
-                  ))}{(more > 0 || variants.length > 0) && <span className="small muted">{[more > 0 ? `and ${more} more plan${more === 1 ? "" : "s"} (in Results and the project report)` : "", variants.length > 0 ? `${more > 0 ? "" : "and "}${variants.length} sweep variant${variants.length === 1 ? "" : "s"} (in each plan's robustness sweep)` : ""].filter(Boolean).join("; ")}</span>}</>;
+                  ))}{(more > 0 || variants.length > 0) && <span className="small muted">{[more > 0 ? `and ${more} more plan${more === 1 ? "" : "s"} (open them from Results, or from the questions you asked)` : "", variants.length > 0 ? `${more > 0 ? "" : "and "}${variants.length} sweep variant${variants.length === 1 ? "" : "s"} (in each plan's robustness sweep)` : ""].filter(Boolean).join("; ")}</span>}</>;
                 })()}
               </div>
             )}

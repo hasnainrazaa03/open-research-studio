@@ -50,7 +50,7 @@ function BlockView({ b }: { b: Block }) {
         {b.title && <div className="rep-list-title">{b.title}</div>}
         <div className="table-wrap"><table className="table compact">
           <thead><tr>{b.columns.map((c, j) => <th key={j}>{c}</th>)}</tr></thead>
-          <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : undefined}>{c}</td>)}</tr>)}</tbody>
+          <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : String(c).length <= 22 ? "nowrap" : undefined}>{c}</td>)}</tr>)}</tbody>
         </table></div>
         {b.note && <div className="footnote">{b.note}</div>}
       </div>);
