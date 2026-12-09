@@ -73,9 +73,16 @@ function writeDraft(id: string, text: string) {
 function markArrived(id: string, on: boolean) {
   try { if (on) sessionStorage.setItem(arrivedKey(id), String(Date.now())); else sessionStorage.removeItem(arrivedKey(id)); } catch { /* storage off */ }
 }
-/** Arrived on this plan from "Load the latest version" in the last few seconds. */
+/** Arrived on this plan from "Load the latest version" and no panel has used it yet (or one did a moment ago: the
+ *  page may mount the panel twice). A slow load keeps it; it lapses after five minutes if never used. */
 function arrivedRecently(id: string): boolean {
-  try { const t = Number(sessionStorage.getItem(arrivedKey(id)) || 0); return t > 0 && Date.now() - t < 8000; } catch { return false; }
+  try { const t = Number(sessionStorage.getItem(arrivedKey(id)) || 0); return t > 0 && Date.now() - t < 300_000; } catch { return false; }
+}
+/** A new version made by saving takes over what was typed for the old one. */
+export function moveDraft(fromId: string, toId: string) {
+  if (fromId === toId) return;
+  const text = readDraft(fromId);
+  if (text) { writeDraft(toId, text); writeDraft(fromId, ""); }
 }
 
 /** Commit an approved plan before its first run: a local record of the plan and of what had been seen. */
@@ -90,7 +97,9 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   useEffect(() => {
     if (!reopened) return;
     requestAnimationFrame(() => (commitRef.current ?? whyRef.current)?.focus());
-  }, [reopened]);
+    const t = window.setTimeout(() => markArrived(plan.id, false), 3000);  // used: a second mount within 3 s still sees it
+    return () => window.clearTimeout(t);
+  }, [reopened, plan.id]);
   const loadLatest = () => act.run(async () => {
     const latestId = String((act.error as ApiError).data.latest_id ?? plan.id);
     writeDraft(latestId, expect);  // what was typed goes with the user to the newer version
@@ -108,6 +117,10 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
       </div>
     );
   }
+  if (dirty && plan.status === "approved" && !plan.commit_block) {
+    // Unsaved edits: a commitment freezes the saved plan, so it waits for the save (what was typed is kept).
+    return reopened || expect.trim() ? <div className="commit-why small" role="status" tabIndex={-1} ref={whyRef}>You have unsaved changes. Save them (that makes a new version), then commit that version before running it; what you typed is kept.</div> : null;
+  }
   if (plan.status !== "approved" || plan.commit_block || !plan.exposure_preview || dirty) {
     // Arrived here from "Load the latest version", but this version cannot be committed: say why, instead of the
     // panel silently disappearing.
@@ -116,9 +129,9 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
     return (
       <div className="commit-why small" role="status" tabIndex={-1} ref={whyRef}>
         <strong>Version {plan.version} cannot be committed{draft ? " yet" : ""}.</strong>{" "}
-        {draft ? "Approve it first, then commit it before running it."
-          : `${plan.commit_block ?? "It is not approved."} To commit this analysis, edit the plan to make a new version, and commit that before running it.`}
-        {expect.trim() && <div style={{ marginTop: 6 }}>What you had typed, to copy into the new version: <span className="quote">{expect}</span></div>}
+        {draft ? "Approve it first, then commit it before running it; what you typed is kept for it."
+          : plan.commit_block ?? "It is not approved."}
+        {!draft && expect.trim() && <div style={{ marginTop: 6 }}>What you had typed, kept for a new version: <span className="quote">{expect}</span></div>}
       </div>
     );
   }
@@ -133,7 +146,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
         <ErrorBox error={act.error} />
         {stale && <div><button className="btn sm" onClick={() => void loadLatest()}>
           <Icon name="refresh" size={13} />Load the latest version</button></div>}
-        <div><button ref={commitRef} className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); writeDraft(plan.id, ""); markArrived(plan.id, false); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
+        <div><button ref={commitRef} id={`commit-btn-${plan.id}`} className="btn sm" aria-disabled={act.busy} onClick={() => { if (!act.busy) void act.run(async () => { onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/commit`, { expectation: expect, if_match: plan.etag })); writeDraft(plan.id, ""); markArrived(plan.id, false); requestAnimationFrame(() => document.getElementById(`commit-done-${plan.id}`)?.focus()); }); }}>
           {act.busy && <Spinner />}<Icon name="lock" size={13} />Commit plan v{plan.version}</button></div>
       </div>
     </Disclosure>
@@ -158,6 +171,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   const latestId = stale ? String((act.error as ApiError).data.latest_id ?? plan.id) : null;
   const recoverRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
+  const runRef = useRef<HTMLButtonElement>(null);
   // A different plan (or version) on screen must be reviewed again before it can be approved.
   useEffect(() => { setConfirmed(false); }, [plan.etag, plan.id]);
   useEffect(() => { if (stale) recoverRef.current?.focus(); }, [stale]);
@@ -187,18 +201,25 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
             plan.status === "draft" ? "Nothing runs until you approve this plan." :
               plan.status === "approved" ? `Approved${planRuns.length ? ` · ${planRuns.length} run${planRuns.length > 1 ? "s" : ""}` : ""}. Editing creates a new version; past runs keep this one.` : "This version was replaced by a newer one."}
         </div>
-        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(onSave)}>{act.busy && <Spinner />}Save changes</button>}
+        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const p2 = await onSave(); if (p2) moveDraft(plan.id, p2.id); })}>{act.busy && <Spinner />}Save changes</button>}
         {!dirty && plan.status === "draft" && (
           <>
             <label className="checkbox small"><input ref={confirmRef} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
             <button className={`btn ${tone}`} disabled={hasErrors || !confirmed || act.busy}
-              onClick={() => act.run(async () => onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/approve`, { if_match: plan.etag })))}>
+              onClick={() => act.run(async () => {
+                onChanged(await api.post<PlanRec>(`/api/plans/${plan.id}/approve`, { if_match: plan.etag }));
+                // Focus where the next step is: an open commit panel's button, else Run.
+                requestAnimationFrame(() => {
+                  const commit = document.getElementById(`commit-btn-${plan.id}`);
+                  (commit && commit.offsetParent !== null ? commit : runRef.current)?.focus();
+                });
+              })}>
               {act.busy && <Spinner />}<Icon name="check" size={15} />Approve plan
             </button>
           </>
         )}
         {!dirty && (plan.status === "approved" || (plan.status === "superseded" && plan.commitment)) && (
-          <button className={`btn ${tone}`} disabled={act.busy}
+          <button ref={runRef} className={`btn ${tone}`} disabled={act.busy}
             onClick={() => act.run(async () => { const r = await api.post<RunLite>(`/api/plans/${plan.id}/run`); if (onRun) onRun(r); else nav(`/runs/${r.id}`); })}>
             {act.busy && <Spinner />}<Icon name="play" size={14} />{plan.status === "superseded" ? "Run the committed version" : planRuns.length ? "Run again" : "Run in sandbox"}
           </button>

@@ -73,7 +73,14 @@ export function SweepPanel({ run }: { run: Run }) {
                   <td className="num" data-label="Rows used">{v.running ? <Spinner /> : v.n_used?.toLocaleString() ?? "—"}</td>
                   <td className="small" data-label="Result">{v.running ? "running…" : v.run?.status === "failed" ? `the run failed${v.error ? `: ${v.error}` : ""}` : show(v.values, names)}</td>
                   <td className="small" data-label="Same conclusion">{v.running ? "" : held.length ? (held.every(Boolean) ? <span className="badge ok">yes</span> : <span className="badge warn">no ({held.filter((x) => !x).length} of {held.length})</span>) : <><span className="subtle">not judged</span>{Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}</>}
-                    {!v.running && (() => { const ch = Object.values(v.change ?? {}).filter(Boolean).sort((a, b) => Math.abs(b!.relative ?? 0) - Math.abs(a!.relative ?? 0))[0]; return ch ? <div className="tiny subtle">change {fmtNum(ch.diff, 3)}{ch.relative != null ? ` (${ch.relative >= 0 ? "+" : ""}${Math.round(ch.relative * 100)}%)` : ""}</div> : null; })()}</td>
+                    {!v.running && (() => {
+                      // The largest change, named, in magnitude (−0.190 → −0.173 is 9% weaker, not "+9%").
+                      const [key, ch] = Object.entries(v.change ?? {}).filter(([, c]) => c).sort(([, a], [, b]) => Math.abs(b!.relative ?? 0) - Math.abs(a!.relative ?? 0))[0] ?? [];
+                      if (!ch || !key) return null;
+                      const a = d.primary.values[key]?.value, b = v.values[key]?.value;
+                      const mag = a != null && b != null && a !== 0 ? (Math.abs(b) - Math.abs(a)) / Math.abs(a) : null;
+                      return <div className="tiny subtle">{Object.keys(v.change ?? {}).length > 1 ? `${key}: ` : ""}change {fmtNum(ch.diff, 3)}{mag != null ? ` (magnitude ${mag >= 0 ? "+" : "−"}${Math.abs(Math.round(mag * 100))}%)` : ""}</div>;
+                    })()}</td>
                 </tr>
               );
             })}

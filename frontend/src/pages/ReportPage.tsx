@@ -50,11 +50,17 @@ function BlockView({ b }: { b: Block }) {
         {b.title && <div className="rep-list-title">{b.title}</div>}
         <div className="table-wrap"><table className="table compact">
           <thead><tr>{b.columns.map((c, j) => <th key={j}>{c}</th>)}</tr></thead>
-          <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : String(c).length <= 22 ? "nowrap" : undefined}>{c}</td>)}</tr>)}</tbody>
+          <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : String(c).length <= 22 ? "nowrap" : undefined}>{keepWhole(String(c))}</td>)}</tr>)}</tbody>
         </table></div>
         {b.note && <div className="footnote">{b.note}</div>}
       </div>);
   }
+}
+
+/** Numbers ("-7.48e-05", "0.472") and "(p < 0.001)" never break across lines inside a table cell. */
+function keepWhole(text: string): React.ReactNode {
+  const parts = text.split(/(\(p\s*[<=]\s*[\d.]+\)|[-−]?\d[\d.,]*(?:e[-+]?\d+)?%?)/);
+  return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="nowrap">{p}</span> : p));
 }
 
 export default function ReportPage({ kind: routeKind }: { kind: Kind }) {

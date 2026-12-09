@@ -92,7 +92,10 @@ def legend_from(texts: list[str]) -> dict | None:
             continue
         levels: dict[float, float] = {}
         pairs, span = _pairs(text)
+        confidence = bool(re.search(r"(?i)confidence|\bconf\.?\s+level", text))
         for sym, p in pairs:
+            if confidence and 0.5 <= p < 1:
+                p = round(1 - p, 6)  # "at the 90% (*), 95% (**) and 99% (***) confidence levels": p < 0.10, 0.05, 0.01
             if 0 < p < 1:
                 levels[_level(sym)] = p
         keys = sorted(levels)
@@ -105,9 +108,13 @@ def legend_from(texts: list[str]) -> dict | None:
             reordered = True
         if any(k >= 1 for k in levels):
             lo, hi = span or (0, len(text))
-            quote = text[max(0, lo - 60):hi + 20].strip()
+            a = max(0, lo - 60)
+            if a:  # start at a word, not mid-word ("…eses.")
+                sp = text.find(" ", a)
+                a = sp + 1 if 0 <= sp < lo else a
+            quote = text[a:hi + 20].strip()
             return {"levels": [{"stars": k, "p": levels[k]} for k in sorted(levels)],
-                    "source": ("…" if lo > 60 else "") + quote + ("…" if hi + 20 < len(text) else ""),
+                    "source": ("…" if a else "") + quote + ("…" if hi + 20 < len(text) else ""),
                     "assumed": False, "unsupported": "‡" in text, "reordered": reordered}
     return None
 

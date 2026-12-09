@@ -17,13 +17,13 @@ Each detected table is checked against arithmetic that any correct table must sa
 Precision comes first: a check runs only where its inputs are unambiguous, and a skip says why. The N used, and where
 it came from, is part of every flag. Flags are never verdicts on the paper.
 
-What is a flag and what is a note. A share is flagged only when the data shows the yes/no column behind it (its name
-is the row's name), that column has no missing values, and nothing says the share is of those who answered; otherwise
-a share that N cannot give is a note, since fewer people answering changes the denominator. An "n (%)" cell whose
-percentage fewer answering explains is a note too. Stars are flagged only with the paper's own legend and nothing in
-the note, caption, headings or text that says the tests are one-sided, adjusted or not normal-based (the sentence is
-quoted). Percentages in a table whose N counts units (countries, firms, schools) are averages or rates of each unit's
-own figures and are not checked as shares.
+What is a flag and what is a note. A flag is arithmetic that holds whoever was counted: a range a summary-statistics
+table cannot have, more stars than the estimate allows under the paper's own legend (and nothing says the tests are
+one-sided, adjusted or not normal-based, or the numbers below are not standard errors), an n/N cell whose percentage is
+not n/N, and an n (%) row over 100% whose own label says n (%). Anything that depends on which N a share, percentage or
+mean is of (a subgroup, those who answered, weighted or adjusted figures) is a note, with data attached or not.
+Percentages in a table whose N counts units (countries, firms, schools) are averages or rates of each unit's own
+figures and are not checked as shares.
 """
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ N_ROW = re.compile(r"(n|obs\.?|observations|sample size|number of [a-z ]+|[a-z][
                    re.I)
 # "N = 5,466", "N = 5 466", and with European or Swiss separators "N = 1.234", "N = 1'234"
 HEADER_N = re.compile(r"\b[Nn]\s*=\s*(\d{1,3}(?:[,.'’\u00a0\u2009\u202f ]\d{3})+|\d+)\b")
-N_PCT_CELL = re.compile(r"^\s*([1-9]\d{0,2}(?:[,.'’\u00a0\u2009\u202f ]\d{3})+|\d+)\s*\(\s*(\d+(?:[.,]\d+)?)\s*%?\s*\)\s*$")
+N_PCT_CELL = re.compile(r"^\s*([1-9]\d{0,2}(?:[,.'’\u00a0\u2009\u202f ]\d{3})+|\d+)\s*[(\[]\s*(\d+(?:[.,·]\d+)?)\s*%?\s*[)\]]\s*$")
 # "12/40 (30.0)": the count, its own N and the percentage, all printed
 N_SLASH_CELL = re.compile(r"^\s*(\d[\d,.'’  ]*?)\s*/\s*(\d[\d,.'’  ]*?)\s*\(\s*(\d+(?:[.,]\d+)?)\s*%?\s*\)\s*$")
 # Rows the column header's "n (%)" does not cover: measurements printed as mean (SD) or mean ± SD.
@@ -64,15 +64,20 @@ MEANISH = re.compile(r",\s*(years?|yrs|months?|weeks?|days?|hours?|mmhg|kg|g|cm|
                      r"duration|length of|score|index|level|concentration|number of|count of|years of|hours of)\b", re.I)
 THOUSANDS = re.compile(r"^[1-9]\d{0,2}(?:[,.'’\u00a0\u2009\u202f ]\d{3})+$")
 EXPLICIT_MEAN = re.compile(r"\bmean\b|\baverage\b", re.I)
+MEAN_WORDS = re.compile(r"\bmeans?\b|\bmedians?\b|\bm\s*\(\s*sd\s*\)|\bsd\b|s\.d\.|standard deviations?|±|\biqr\b|"
+                        r"interquartile", re.I)
 NOT_MEAN = re.compile(r"\bsd\b|s\.d\.|standard deviation|\bstd\b|\bmedian\b|\bmin|\bmax|\brange\b|\biqr\b", re.I)
 # What a note says the numbers in parentheses are: each "parentheses" / "brackets" takes the statistic named nearest
 # before it in its sentence ("Standard errors in parentheses, p-values in brackets"), else the one named after it.
 STAT_NAMES = [("standard errors", re.compile(r"standard errors?|std\.? ?err\w*|\bs\.\s?e\.?s?\b|\bses?\b", re.I)),
               ("t statistics", re.compile(r"\bt[- ]?(stat\w*|values?|ratios?|scores?)\b|\bt\b(?=\s+(in|are)\b)", re.I)),
               ("z statistics", re.compile(r"\bz[- ]?(stat\w*|values?|scores?)\b", re.I)),
-              ("p-values", re.compile(r"\bp[- ]?values?\b", re.I)),
+              ("p-values", re.compile(r"\bp[- ]?values?\b|probability values?|significance levels?\s*\(\s*p\s*\)|"
+                                      r"\(\s*p\s*\)", re.I)),
               ("confidence intervals", re.compile(r"confidence intervals?|\bci\b", re.I))]
-CONTAINERS = re.compile(r"parenthes\w*|brackets?", re.I)
+# Where they are printed: in parentheses, in brackets, or "below/under the estimates" (whatever the table uses).
+CONTAINERS = re.compile(r"parenthes\w*|brackets?|\b(below|beneath|under(neath)?)\s+(the\s+)?(estimates?|coefficients?|"
+                        r"point estimates?)", re.I)
 RATIOS = re.compile(r"odds ratios?|hazard ratios?|incidence[- ]rate ratios?|relative risks?|risk ratios?|"
                     r"exponentiated|\bexp\s*\(\s*b|\bIRRs?\b|\bORs\b", re.I)
 NOT_COEF_ROW = re.compile(r"^(constant|intercept|_cons|cons\.?)$|\bmean\b|\baverage\b|\bbaseline\b|"
@@ -252,9 +257,14 @@ WEIGHTING = re.compile(r"\b(re)?weighted\b(?!\s+(kappa|least squares|sum|average
                        r"(from|provided|supplied)\b", re.I)
 
 
+USE_WEIGHTS = re.compile(r"\b(use|uses|used|using|with|apply|applies|applied|applying|account(s|ed)? for)\b[^.;]{0,40}?"
+                         r"\bweights\b|\bwe weight\b|\bweight(ed|ing)? (the )?(estimates?|percentages?|data|sample)\b|"
+                         r"\b\w+ weight variable\b|\bwt[a-z0-9]{2,}\b", re.I)
+
+
 def _weighted(text: str) -> bool:
     """Figures that are weighted: weighting wording or survey-design wording, never a bare "weight"."""
-    return bool(WEIGHTING.search(text) or DESIGN_WORDS.search(text))
+    return bool(WEIGHTING.search(text) or DESIGN_WORDS.search(text) or USE_WEIGHTS.search(text))
 
 
 # Weighted figures (not "body weight" or "birth weight"); kept for the row-level "n (weighted %)".
@@ -272,23 +282,25 @@ RATE_WORDS = re.compile(r"\bper\s+[\d,]+|person[- ]?(years?|months?|time)|kaplan
 
 # Anything that could make printed percentages other than count / N: weights of any kind, adjustment, modelling,
 # estimation. Matched widely, because it only ever turns a flag into a note.
-QUALIFIERS = re.compile(r"\bweight(s|ed|ing)?\b|\breweight|\badjust\w*|standardi[sz]\w*|\bestimat\w*|\bmodel(l)?ed\b|"
-                        r"\bpredicted\b|\braked?\b|\braking\b|\biptw\b|nationally representative|\bimput\w*|"
-                        r"\bsmoothed\b|\bprojected\b|\bextrapolat\w*|\bsurvey design\b|\bstrata\b", re.I)
+QUALIFIERS = re.compile(r"\bunweighted\b|\b(age|sex|covariate|population|risk|multivariable)[- ](adjusted|standardi[sz]ed)\b|"
+                        r"\b(percentages?|proportions?|prevalences?|rates?|estimates?|figures|shares?|numbers?)\s+(are|were|"
+                        r"is|was)?\s*(adjusted|standardi[sz]ed|estimated|imputed|calibrated|modell?ed|raked|smoothed)\b|"
+                        r"\badjusted (percentages?|proportions?|prevalences?|rates?|estimates?)\b|\b(raked?|raking|iptw|"
+                        r"oversampl\w*|calibrated to|svy\w*|surveyfreq|nationally representative|post-?stratif\w*)\b|"
+                        r"\b(valid|available)[- ]case|\bvalid percent|\bexclude[sd]? missing|%\s+of\b", re.I)
 
 
 def _qualifier(label: str, heading: str, title: str, note: str) -> str | None:
-    """Weighting, adjustment or estimation said about these percentages: in the row's label, its heading, the caption,
-    or a sentence of the note about percentages ("Percentages use MEC weights"), not about p-values or imputed income."""
-    for text in (label, heading, title):
-        m = QUALIFIERS.search(text or "")
+    """Weighting, adjustment, estimation, imputation or a valid-percent base said anywhere about the table (its row,
+    heading, caption or note), so a percentage need not equal the printed count over the printed N. Physical weight
+    ("low birth weight", "weight loss") and adjusted p-values do not count."""
+    for text in (label, heading, title, note):
+        if _weighted(text or ""):
+            m = WEIGHTING.search(text or "") or DESIGN_WORDS.search(text or "") or USE_WEIGHTS.search(text or "")
+            return m.group(0) if m else "weights"
+        m = QUALIFIERS.search(text or "") or ANSWERED.search(text or "")
         if m:
             return m.group(0)
-    for sentence in re.split(r"(?<=[.;])\s+", note or ""):
-        if re.search(r"(?i)percent|%|proportion|prevalence|\bshares?\b", sentence):
-            m = QUALIFIERS.search(sentence)
-            if m:
-                return m.group(0)
     return None
 
 
@@ -508,7 +520,7 @@ def _sums_to_100(cells_raw: list[str], skip_cols: set[int]) -> bool:
             continue
         m = N_PCT_CELL.match(x)
         if m:
-            p = m.group(2).replace(",", ".")
+            p = m.group(2).replace(",", ".").replace("·", ".")
             pairs.append((int(re.sub(r"\D", "", m.group(1))), float(p), len(p.split(".")[1]) if "." in p else 0))
         elif i + 1 < len(vals) and (THOUSANDS.match(x) or re.fullmatch(r"\d+", x)) \
                 and re.fullmatch(r"\(\s*\d+(?:[.,]\d+)?\s*%?\s*\)", vals[i + 1]):
@@ -530,15 +542,21 @@ def _note_says_mean(note: str, label: str) -> bool:
     return False
 
 
-def _parentheses_hold(note: str) -> str | None:
-    """What the note says the numbers in parentheses are ("standard errors", "t statistics" …), or None if it does not
-    say. Brackets are a separate container: "Standard errors in parentheses, p-values in brackets" is standard errors."""
+def _parentheses_hold(note: str, bracketed: bool = False) -> str | None:
+    """What the text says the numbers under the coefficients are ("standard errors", "t statistics" …), or None if it
+    does not say. ``bracketed``: the table prints them in brackets. Each container takes the statistic named nearest
+    before it in its sentence ("Standard errors in parentheses, p-values in brackets"), else the one named after it;
+    "below the estimates" is whatever the table uses."""
     found: list[str] = []
     for sentence in re.split(r"(?<=[.;])\s+", note):
         stats = sorted((m.start(), m.end(), name) for name, rx in STAT_NAMES for m in rx.finditer(sentence))
-        conts = [(m.start(), m.end(), m.group(0).lower().startswith("parenthes")) for m in CONTAINERS.finditer(sentence)]
-        for i, (cs, ce, is_paren) in enumerate(conts):
-            if not is_paren:
+        conts = []
+        for m in CONTAINERS.finditer(sentence):
+            word = m.group(0).lower()
+            mine = word.startswith("bracket") if bracketed else word.startswith("parenthes")
+            conts.append((m.start(), m.end(), mine or not word.startswith(("parenthes", "bracket"))))
+        for i, (cs, ce, ours) in enumerate(conts):
+            if not ours:
                 continue
             prev_end = conts[i - 1][1] if i else 0
             next_start = conts[i + 1][0] if i + 1 < len(conts) else len(sentence)
@@ -639,8 +657,10 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
         row_weighted = weighted or bool(re.search(r"(?i)\bweighted\b", label))
         cells_raw = [str(c.get("raw") or "") for c in r.get("values") or []]
         slash = [i for i, x in enumerate(cells_raw) if N_SLASH_CELL.match(x)]
-        if slash and (row_weighted or any(_rate_said(full, cols[i] if i < len(cols) else "", target.get("title") or "",
-                                                     note) for i in slash)):
+        if slash and row_weighted:
+            skip("weighted")  # weighted percentages beside unweighted counts: not k / N
+            continue
+        if slash and any(_rate_said(full, cols[i] if i < len(cols) else "", target.get("title") or "", note) for i in slash):
             skip("rate")  # "n/N (rate per 100 person-years)", Kaplan–Meier or adjusted percentages: not k / N
             continue
         if slash:  # "12/40 (30.0)": each cell prints its own N, so the check is exact
@@ -649,10 +669,12 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                     continue
                 m2 = N_SLASH_CELL.match(cells_raw[ci])
                 a_raw, b_raw = m2.group(1).strip(), m2.group(2).strip()
-                if any(re.fullmatch(r"\d+[.,]\d{1,2}", x) for x in (a_raw, b_raw)):
-                    skip("fractional")  # "10.5/200": weighted counts, not whole people
-                    continue
                 k, nn = int(re.sub(r"\D", "", a_raw)), int(re.sub(r"\D", "", b_raw))
+                fractional = any(re.fullmatch(r"\d+[.,]\d{1,2}", x) for x in (a_raw, b_raw)) or (
+                    re.fullmatch(r"\d+[.,]\d{3}", a_raw) and k > nn and float(a_raw.replace(",", ".")) <= nn)
+                if fractional:
+                    skip("fractional")  # "10.5/200", "10.125/200": weighted counts, not whole people
+                    continue
                 pct_raw = m2.group(3).replace(",", ".")
                 dp = len(pct_raw.split(".")[1]) if "." in pct_raw else 0
                 if nn == 0:
@@ -666,7 +688,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                 gap = abs(100 * k / nn - float(pct_raw))
                 if gap > _unit(dp) / 2 + 1e-9:
                     near = gap <= 1.5 * _unit(dp)
-                    qual = _qualifier(full, cols[ci], target.get("title") or "", note)
+                    qual = _qualifier(full, cols[ci], target.get("title") or "", note)  # anywhere about the table
                     out["flags"].append(_flag(
                         "grim", "note" if near or qual else "flag", ri, ci, label, cols[ci], cells_raw[ci],
                         f"{k}/{nn} is {100 * k / nn:.{dp + 2}f}%, not the printed {pct_raw}%"
@@ -676,9 +698,10 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                            ": the count and N are printed in the same cell, so this is a typo or a different count."),
                         f"{k} / {nn} × 100 = {100 * k / nn:.{dp + 3}f}"))
             continue
-        label_n_pct = bool(N_PCT_LABEL.search(label)) or bool(re.search(r"\bn\s*\(\s*%\s*\)", note, re.I)
-                                                              and PCT_LABEL.search(label) and not
-                                                              re.search(r"mean\s*\(\s*sd\s*\)", note, re.I))
+        own_n_pct = bool(N_PCT_LABEL.search(label))  # the row's own label says n (%)
+        # (the note's "n (%)" covers a "(%)" row only when the note names no means: "n (%) or mean (SD)" is mixed)
+        label_n_pct = own_n_pct or bool(re.search(r"\bn\s*\(\s*%\s*\)", note, re.I) and PCT_LABEL.search(label)
+                                        and not MEAN_WORDS.search(note))
         # A column headed "n (%)" covers the rows of counts, not the measurements printed under it as mean (SD).
         header_only = header_n_pct and not label_n_pct
         if header_only and (EXPLICIT_MEAN.search(label) or NOT_MEAN.search(label) or "±" in label):
@@ -698,7 +721,14 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                 return False  # the % column of "195 | 94.2"
             nxt = cells_raw[i + 1].strip() if i + 1 < len(cells_raw) else ""
             return "(" in x or nxt.startswith("(")
-        if header_only and (_note_says_mean(note, label) or any(measured_cell(i) for i in range(len(cells_raw)))
+        def over_100(i: int) -> bool:  # a "count (x)" pair whose x is over 100: a mean (SD) under an n (%) heading
+            m_ = N_PCT_CELL.match(cells_raw[i])
+            if m_:
+                return float(m_.group(2).replace(",", ".").replace("·", ".")) > 100
+            nxt_ = cells_raw[i + 1].strip() if i + 1 < len(cells_raw) else ""
+            return bool(re.fullmatch(r"\d+", cells_raw[i].strip()) and re.fullmatch(r"\(\s*\d+(\.\d+)?\s*\)", nxt_)
+                        and float(nxt_.strip("() ")) > 100)
+        if header_only and (_note_says_mean(note, label) or any(measured_cell(i) or over_100(i) for i in range(len(cells_raw)))
                             or (MEANISH.search(label) and not CATEGORY_ROW.search(
                                 " ".join([label] + [x for x in cells_raw if x and not re.match(r"\s*[\d(]", x)])))):
             skip("mean_sd")
@@ -769,16 +799,19 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                     n, n_src = ns[ri][ci + 1]
             if m:
                 k = int(re.sub(r"\D", "", m.group(1)))
-                pct_raw = m.group(2).replace(",", ".")
+                pct_raw = m.group(2).replace(",", ".").replace("·", ".")
                 pct = float(pct_raw)
                 dp = len(pct_raw.split(".")[1]) if "." in pct_raw else 0
                 if pct > 100 + _unit(dp) / 2:
                     if n and k > n:
                         row_reason = "count_gt_n"  # "350 (180)" under an n (%) heading: not a count and its share
                         continue
+                    if not own_n_pct:
+                        row_reason = "mean_sd"  # only a heading or note says n (%): a measurement, "185 (120)"
+                        continue
                     out["n_checked"] += 1
                     row_checks += 1
-                    sure = label_n_pct  # the row itself says n (%): no count and N can give over 100%
+                    sure = True  # the row itself says n (%): no count and N can give over 100%
                     out["flags"].append(_flag(
                         "percent", "flag" if sure else "note", ri, ci, label, col, raw,
                         f"A percentage of {pct_raw}% is above 100%: no count and N can give it."
@@ -872,7 +905,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                             # missing values, and nothing says the share is of those who answered.
                             fewer = _share_with_fewer(float(v), d, n, scale)
                             # (a subgroup of the N, "among women", can explain it even with no missing values)
-                            sure = False  # a share's N cannot be confirmed (a subgroup, weights): always a note
+                            sure = False  # (a share's N cannot be confirmed: a subgroup, weights) always a note
                             confirmed = exact and _binary_column(profile, var) and missing == 0 and not answered \
                                 and not fewer
                             shown = f"{raw}{'' if proportions else '%'}"
@@ -909,7 +942,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                 ok = grim_possible(float(v), d, n)
                 if ok is not None:
                     out["n_checked"] += 1
-                    checked = True
+                    row_checks += 1
                     ran.add("means of whole-number columns against the row's N (GRIM)")
                     if not ok:
                         out["flags"].append(_flag(  # a note: the mean's N (a subgroup, weights) cannot be confirmed
@@ -920,7 +953,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
                                if missing else
                                f"The note says: “{_quote(note, answered)}”." if answered else
                                f"The row was matched to {mean_var} only by a shared word." if not exact else
-                               "Possible explanations: this row's N differs (missing values), weights, or a typo."),
+                               f"Possible explanations: this row's N differs ({'a subgroup' if missing == 0 else 'missing values or a subgroup'}), weights, or a typo."),
                             "Nearest possible values: " + _nearest_counts(float(v), d, n, 1.0)))
         if row_reason and row_checks <= 0:
             skip(row_reason)
@@ -930,7 +963,7 @@ def _descriptive(target: dict, walkthrough: dict | None, profile: dict | None, o
     out["checks"] += sorted(ran)
     out["skipped"] += _skip_lines(why)
     if diff_cols:
-        out["skipped"].append("Columns of differences, estimates or tests were not checked as group statistics.")
+        out["skipped"].append("Columns of differences, estimates, tests or totals were not checked as group statistics.")
     if weighted:
         out["skipped"].append("The table's note, caption or headings say the figures are weighted, so shares were not "
                               "checked against N.")
@@ -980,8 +1013,8 @@ def _summary(target: dict, walkthrough: dict | None, profile: dict | None, out: 
                 return (i, vals[i]) if i is not None and i < len(vals) and vals[i].get("value") is not None else (None, None)
             (mi, mean), (si, sd), (li, lo), (hi_i, hi), (_, cnt) = (cell(s) for s in ("mean", "sd", "min", "max", "count"))
             n = _count(cnt) or overall_n
-            if lo and hi and mean and 0 <= lo["value"] and hi["value"] <= 1 < mean["value"] \
-                    and PCT_LABEL.search(label):
+            own_n = _count(cnt)  # the SD limit uses only the row's own N (another row's N could be larger)
+            if lo and hi and mean and 0 <= lo["value"] and hi["value"] <= 1 < mean["value"] <= 100:
                 why["pct_minmax"] = why.get("pct_minmax", 0) + 1
                 continue  # "Female (%)": a mean in percent beside a min and max as proportions; other units
             if lo and hi:
@@ -1008,15 +1041,24 @@ def _summary(target: dict, walkthrough: dict | None, profile: dict | None, out: 
                     out["n_checked"] += 1
                     ran.add("standard deviations possible for their min–max")
                     span = (hi["value"] + _unit(hi["decimals"] or 0) / 2) - (lo["value"] - _unit(lo["decimals"] or 0) / 2)
-                    factor = math.sqrt(n / (n - 1)) if n and n > 1 else math.sqrt(2)  # √2: the most for any N
+                    factor = math.sqrt(own_n / (own_n - 1)) if own_n and own_n > 1 else math.sqrt(2)  # √2: any N
                     most = span / 2 * factor + _unit(sd["decimals"] or 0) / 2
                     if sd["value"] > most:
                         out["flags"].append(_flag(
                             "range", "flag", ri, si, label, cols[si], sd["raw"],
                             f"No data between {lo['raw']} and {hi['raw']} can have a standard deviation of {sd['raw']}"
-                            + (f" (N = {n:,})." if n and n > 1 else " (for any N)."),
-                            f"Largest possible: half the range × {'√(N/(N−1))' if n and n > 1 else '√2'} = "
+                            + (f" (N = {own_n:,})." if own_n and own_n > 1 else " (for any N)."),
+                            f"Largest possible: half the range × {'√(N/(N−1))' if own_n and own_n > 1 else '√2'} = "
                             f"{span:.4g}/2 × {factor:.4g} = {most:.4g}"))
+                    elif not own_n and n and n > 1 and sd["value"] > span / 2 * math.sqrt(n / (n - 1)) + _unit(sd["decimals"] or 0) / 2:
+                        # Impossible with the table's N, possible only if this row has very few observations: a note.
+                        at_n = span / 2 * math.sqrt(n / (n - 1)) + _unit(sd["decimals"] or 0) / 2
+                        out["flags"].append(_flag(
+                            "range", "note", ri, si, label, cols[si], sd["raw"],
+                            f"With N = {n:,} (the table's N), no data between {lo['raw']} and {hi['raw']} can have a "
+                            f"standard deviation of {sd['raw']} (at most {at_n:.4g}); it is possible only if this row "
+                            "has very few observations.",
+                            f"Largest possible: half the range × √(N/(N−1)) = {span:.4g}/2 × {math.sqrt(n / (n - 1)):.4g}"))
             if mean and n and profile is not None:
                 var = _variable_for_row(label.replace(":", " "), variables, data_cols) if data_cols else None
                 if not var or not _integer_column(profile, var):
@@ -1043,7 +1085,7 @@ def _summary(target: dict, walkthrough: dict | None, profile: dict | None, out: 
                             + (f"{var} has {missing:,} missing values in the data, so this row's N may be smaller."
                                if missing else
                                f"The row was matched to {var} only by a shared word." if not exact else
-                               "Possible explanations: this row's N differs (missing values), weights, or a typo."),
+                               f"Possible explanations: this row's N differs ({'a subgroup' if missing == 0 else 'missing values or a subgroup'}), weights, or a typo."),
                             "Nearest possible values: " + _nearest_counts(float(mean["value"]), d, n, 1.0)))
     out["checks"] += sorted(ran)
     out["skipped"] += _skip_lines(why)
@@ -1064,10 +1106,20 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     if not rows:
         out["skipped"].append("No coefficients printed with a standard error below them, so stars were not checked.")
         return
-    held = _parentheses_hold(" ".join([note] + list(table.get("notes") or [])))
+    bracketed = all(str((r.get("se") or [{}])[0].get("raw") or "").strip().startswith("[") for _, r in rows)
+    base_id = re.sub(r",\s*panel\s+\w+$", "", target.get("label") or "", flags=re.I)
+    me_ = _own_table_id(base_id)
+    about = [x.get("text") or "" for x in (document or {}).get("sentences", [])
+             if me_ and any(me_ in ids for _, ids in _tables_named(x.get("text") or ""))]
+    held = None
+    for where, text in (("note", " ".join([note] + list(table.get("notes") or []))), ("caption", target.get("title") or ""),
+                        ("headings", " ".join(table.get("header_lines") or [])), ("text", " ".join(about))):
+        held = _parentheses_hold(text, bracketed)
+        if held:
+            break
     if held and held != "standard errors":
-        out["skipped"].append(f"The note says the numbers in parentheses are {held}, not standard errors, so stars "
-                              "were not checked against them.")
+        out["skipped"].append(f"The {where if where != 'text' else 'paper'} says the numbers under the coefficients are "
+                              f"{held}, not standard errors, so stars were not checked against them.")
         return
     panels = [r.get("panel") or "" for r in all_rows] + list(table.get("panels") or [])
     groups = [r.get("group") or "" for r in all_rows] + [r.get("label") or "" for r in all_rows if r.get("kind") != "value"]
@@ -1108,6 +1160,15 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     levels = legend["levels"]
     table_test = _test_wording(target, document)
     reordered = bool(legend.get("reordered"))
+    starred = [(abs(float(c["value"])), float(((r.get("se") or [])[ci] or {}).get("value") or 0))
+               for _, r in rows for ci, c in enumerate(r.get("values") or [])
+               if c.get("value") is not None and (c.get("stars") or 0) > 0 and ci < len(r.get("se") or [])
+               and ((r.get("se") or [])[ci] or {}).get("value")]
+    if starred and all(b < s_ for b, s_ in starred):
+        # Every starred estimate is smaller than the number under it: those numbers are probably t statistics or
+        # p-values (said in words the checks do not know), not standard errors.
+        table_test = table_test or ("the numbers under the coefficients: every starred estimate is smaller than the "
+                                    "number under it, so they are probably not standard errors")
     level_text = ", ".join(f"{star_text(lv['stars'])} p<{lv['p']}" for lv in levels if lv["stars"] > 0)
     used = (f"the conventional levels ({level_text}), as no legend was found" if legend.get("assumed") else
             f"the legend from {legend.get('where_text') or 'the paper'} ({level_text})")

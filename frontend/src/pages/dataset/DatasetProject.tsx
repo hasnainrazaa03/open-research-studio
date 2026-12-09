@@ -276,25 +276,35 @@ export default function DatasetProject() {
                   const first = own.slice(0, 8);
                   const shown = [...first, ...s.plans.filter((x) => x.id === activePlan?.id && !first.includes(x))];
                   const more = own.filter((x) => !shown.includes(x)).length;
+                  const hiddenVariants = variants.filter((x) => !shown.includes(x)).length;
                   // Cut at a word. Where different titles would read the same, show the part where they differ.
                   const words = (t: string, n: number, fromEnd = false) => {
                     if (t.length <= n) return t;
                     return fromEnd ? "…" + t.slice(-n).replace(/^\S*\s+/, "") : t.slice(0, n).replace(/\s+\S*$/, "") + "…";
                   };
                   const cut = (t: string) => words(t, 47);
-                  const label = (x: PlanRec) => {
-                    const clash = shown.find((y) => y !== x && y.title !== x.title && cut(y.title) === cut(x.title));
-                    if (!clash) return cut(x.title);
-                    let i = 0;
-                    while (i < x.title.length && x.title[i] === clash.title[i]) i++;
-                    const from = Math.max(0, x.title.lastIndexOf(" ", Math.max(0, i - 12)));
+                  const first_label = (x: PlanRec) => {
+                    // Compared with every title that would read the same: start where it differs from the nearest.
+                    const clashes = shown.filter((y) => y !== x && y.title !== x.title && cut(y.title) === cut(x.title));
+                    if (!clashes.length) return cut(x.title);
+                    const at = Math.max(...clashes.map((y) => { let i = 0; while (i < x.title.length && x.title[i] === y.title[i]) i++; return i; }));
+                    const from = Math.max(0, x.title.lastIndexOf(" ", Math.max(0, at - 12)));
                     return words(x.title, 18) + " " + words(x.title.slice(from).trim(), 28);
+                  };
+                  const firsts = shown.map(first_label);
+                  // Still the same for different titles: number them, so no two chips (or their names) read alike.
+                  const label = (x: PlanRec) => {
+                    const i = shown.indexOf(x);
+                    const same = shown.filter((y, j) => firsts[j] === firsts[i] && y.title !== x.title);
+                    if (!same.length) return firsts[i];
+                    const order = shown.filter((y, j) => firsts[j] === firsts[i] && (y.title !== x.title || y === x)).indexOf(x) + 1;
+                    return `${firsts[i]} (${order})`;
                   };
                   return <>{shown.map((x) => (
                     <button key={x.id} className={`chip-toggle${(activePlan?.id === x.id) ? " on" : ""}`} aria-pressed={activePlan?.id === x.id} onClick={() => go("plan", { plan: x.id })} title={x.title}>
                       {label(x)} · v{x.version}
                     </button>
-                  ))}{(more > 0 || variants.length > 0) && <span className="small muted">{[more > 0 ? `and ${more} more plan${more === 1 ? "" : "s"} (open them from Results, or from the questions you asked)` : "", variants.length > 0 ? `${more > 0 ? "" : "and "}${variants.length} sweep variant${variants.length === 1 ? "" : "s"} (in each plan's robustness sweep)` : ""].filter(Boolean).join("; ")}</span>}</>;
+                  ))}{(more > 0 || hiddenVariants > 0) && <span className="small muted">{[more > 0 ? `and ${more} more plan${more === 1 ? "" : "s"} (open them from Results, or from the questions you asked)` : "", hiddenVariants > 0 ? `${more > 0 ? "" : "and "}${hiddenVariants}${hiddenVariants < variants.length ? " more" : ""} sweep variant${hiddenVariants === 1 ? "" : "s"} (in each plan's robustness sweep)` : ""].filter(Boolean).join("; ")}</span>}</>;
                 })()}
               </div>
             )}

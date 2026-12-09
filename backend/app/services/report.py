@@ -536,12 +536,16 @@ def dataset_report(db: Session, project: Project) -> dict:
             rows = [["Primary (as planned)", "", n_fmt(sw["primary"]["n_used"]), fmt(sw["primary"]["values"]), ""]]
             for v in done:
                 held = [x for x in v["holds"].values() if x is not None]
-                chs = [c for c in (v.get("change") or {}).values() if c]
-                # the largest relative change, so the mark and the number shown agree
-                ch = max(chs, key=lambda c: abs(c.get("relative") or 0), default=None)
-                rel = (f"{ch['relative']:+.0%}".replace("-0%", "0%").replace("+0%", "0%")
-                       if ch and ch.get("relative") is not None else None)
-                change = (f"change {_fmt(ch['diff'], 3)}" + (f" ({rel})" if rel else "")) if ch else ""
+                chs = [(k, c) for k, c in (v.get("change") or {}).items() if c]
+                # the largest relative change, named, in magnitude (−0.190 → −0.173 is 9% weaker), so the mark and the
+                # number shown agree
+                key, ch = max(chs, key=lambda kc: abs(kc[1].get("relative") or 0), default=(None, None))
+                a = (sw["primary"]["values"].get(key) or {}).get("value") if key else None
+                b = (v["values"].get(key) or {}).get("value") if key else None
+                mag = (abs(b) - abs(a)) / abs(a) if a not in (None, 0) and b is not None else None
+                rel = (f"magnitude {mag:+.0%}".replace("-0%", "0%").replace("+0%", "0%") if mag is not None else None)
+                change = ((f"{key}: " if len(chs) > 1 else "") + f"change {_fmt(ch['diff'], 3)}"
+                          + (f" ({rel})" if rel else "")) if ch else ""
                 if ch and not held and ch.get("relative") is not None and abs(ch["relative"]) >= 0.5:
                     change += " — a large change"
                 rows.append([f"{v['choice']['label']}: {v['choice']['variant']} (run {v['run']['id']})",

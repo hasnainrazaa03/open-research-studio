@@ -9,7 +9,7 @@ def _cell(raw: str) -> dict:
     if not raw:
         return {"raw": "", "value": None, "decimals": 0, "stars": 0}
     stars = raw.count("*")
-    num = raw.replace("*", "").replace("(", "").replace(")", "").replace(",", "")
+    num = raw.replace("*", "").replace("(", "").replace(")", "").replace("[", "").replace("]", "").replace(",", "")
     dec = len(num.split(".")[1]) if "." in num else 0
     return {"raw": raw, "value": float(num), "decimals": dec, "stars": stars}
 
@@ -578,7 +578,8 @@ def test_seventh_round_only_arithmetic_is_a_flag():
     f = table_checks(split, None, {}, None)["flags"]
     assert [(x["kind"], x["severity"], x["col_index"]) for x in f] == [("percent", "flag", 0)], f
     head_split = tab([("Female", ("100", "(150.0)", "90", "(50.0)"))], cols=heading[:1] * 2 + heading[1:] * 2)
-    assert [x["severity"] for x in table_checks(head_split, None, {}, None)["flags"]] == ["note"]
+    res = table_checks(head_split, None, {}, None)                              # only the heading says n (%):
+    assert res["n_flags"] == 0 and any("measurements" in x for x in res["skipped"])   # over 100 is a measurement
     for label, raw in (("Income (% of poverty line)", "182.4"), ("Percent predicted FEV1", "102.3"),
                        ("Vaccination coverage (%)", "103.5")):
         assert table_checks(tab([(label, (raw, raw))]), None, {}, None)["n_flags"] == 0, label
@@ -610,3 +611,71 @@ def test_seventh_round_only_arithmetic_is_a_flag():
     logit = reg(se + "Logit estimates, as in Table 1. * p<0.1, ** p<0.05, *** p<0.01.",
                 [_row("Training", "1.523**", se=["(0.287)"])], label="Table 4")
     assert table_checks(logit, None, None, None)["flags"] == []                  # positive estimates of a logit
+
+
+def test_eighth_round_what_is_under_the_coefficients_and_measurements_under_n_pct():
+    """The seventh re-check: "above 100%" only for rows whose own label says n (%); t statistics or p-values under the
+    coefficients said in other words (or shown by the numbers); confidence-level legends; physical weight never
+    downgrades an n/N flag, while weighting or valid-percent wording anywhere in the note does; binary means printed
+    in percent; an SD limit that depends on another row's N; Lancet decimals and brackets."""
+    def cell(raw: str) -> dict:
+        first = raw.split()[0].replace(",", "") if raw else ""
+        try:
+            v = float(first.strip("()[]").split("/")[0].replace("·", "."))
+        except ValueError:
+            v = None
+        return {"raw": raw, "value": v, "decimals": 0}
+
+    def tab(rows, cols=("Control (N = 200)", "Control (N = 200)", "Treatment (N = 180)", "Treatment (N = 180)"),
+            note="", title="") -> dict:
+        return {"label": "Table 1", "page": 1, "note": note, "title": title, "table": {
+            "classification": "descriptive", "layout": "columns", "columns": list(cols),
+            "rows": [{"label": lab, "kind": "value", "values": [cell(x) for x in vals]} for lab, vals in rows]}}
+    for note in ("Values are n (%) or mean (standard deviation).", "Values are n (%) or mean (s.d.).",
+                 "n (%) or M (SD).", "n (%) or median (IQR).", "n (%) or mean ± SD."):
+        t = tab([("Income (% of poverty line)", ("185", "(120)", "176", "(110)"))], note=note)
+        assert table_checks(t, None, {}, None)["n_flags"] == 0, note
+
+    se_rows = [_row("Training", "0.180**", "0.170**", se=["(2.25)", "(2.10)"])]
+
+    def reg(note="* p<0.1, ** p<0.05, *** p<0.01.", title="Estimates", rows=None, label="Table 3") -> dict:
+        return {"label": label, "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": ["(1)", "(2)"], "rows": rows or se_rows}}
+    for kw in ({"note": "t statistics are reported below the estimates. * p<0.1, ** p<0.05, *** p<0.01."},
+               {"note": "Probability values in parentheses. * p<0.1, ** p<0.05, *** p<0.01."},
+               {"title": "Earnings regressions (p-values in parentheses)"},
+               {"rows": [_row("Training", "0.180**", "0.170**", se=["[2.25]", "[2.10]"])],
+                "note": "t-statistics in brackets. * p<0.1, ** p<0.05, *** p<0.01."}):
+        assert table_checks(reg(**kw), None, None, None)["n_flags"] == 0, kw
+    body = {"sentences": [{"page": 2, "text": "Table 3 reports the estimates, with t-statistics in parentheses."}]}
+    assert table_checks(reg(), body, None, None)["n_flags"] == 0
+    assert table_checks(reg(), None, None, None)["n_flags"] == 0          # every starred estimate < the number under it
+    conf = reg(note="Standard errors in parentheses. Significantly different from zero at the 90% (*), 95% (**) and "
+                    "99% (***) confidence levels.", rows=[_row("Training", "0.180***", se=["(0.100)"])], label="Table 6")
+    res = table_checks(conf, None, None, None)
+    assert res["n_flags"] == 1 and "p<0.01" in res["checks"][0]                # z = 1.8 cannot give ***
+
+    slash = tab([("Readmitted, n/N (%)", ("30/190 (12.0)",))], cols=("Treatment",))
+    for kw in ({"rows": [("Low birth weight, n/N (%)", ("30/190 (12.0)",))]}, {"title": "Outcomes by birth weight category"},
+               {"rows": [("Estimated GFR < 60, n/N (%)", ("30/190 (12.0)",))]},
+               {"note": "Percentages are of patients with a recorded weight."}):
+        t = tab(**{"rows": [("Readmitted, n/N (%)", ("30/190 (12.0)",))], "cols": ("Treatment",), **kw})
+        assert table_checks(t, None, {}, None)["n_flags"] == 1, kw              # planted, not weighting
+    for note in ("Numbers are unweighted.", "All estimates use MEC examination weights.", "Valid percentages are shown.",
+                 "Percentages exclude missing values.", "Estimates account for oversampling."):
+        res = table_checks({**slash, "note": note}, None, {}, None)
+        assert res["n_flags"] == 0 and (res["flags"] or any("weighted" in x for x in res["skipped"])), note
+    women = tab([("Pregnant, n/N (% of women)", ("10/200 (10.0)",))], cols=("Treatment",))
+    assert table_checks(women, None, {}, None)["n_flags"] == 0
+    frac = tab([("Readmitted, n/N (%)", ("10.125/200 (5.1)",))], cols=("Treatment",))
+    assert any("fractional" in x for x in table_checks(frac, None, {}, None)["skipped"])
+    lancet = tab([("Smoker, n (%)", ("30 (15·0)",)), ("Diabetes, n (%)", ("40 [20.0]",))], cols=("All (N = 200)",))
+    assert table_checks(lancet, None, {}, None)["n_checked"] == 2
+
+    summ = {"label": "Table 2", "page": 1, "note": "Means of binary variables are shown in percent.", "table": {
+        "classification": "descriptive", "layout": "statistics_in_columns", "columns": ["Mean", "SD", "Min", "Max"],
+        "column_stats": ["mean", "sd", "min", "max"],
+        "rows": [_row("Female", "48.5", "50.0", "0", "1"), _row("Treated", ".50", ".53", "0", "1"),
+                 _row("Observations", "400")]}}
+    res = table_checks(summ, None, {}, None)
+    assert res["n_flags"] == 0, res["flags"]                                   # percent means; a row with few cases
