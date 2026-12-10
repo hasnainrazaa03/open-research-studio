@@ -1,11 +1,13 @@
 """Offering 1: document parsing, evidence labels, quote verification, reproduction + comparison."""
 import json
+import re
 import shutil
 
 import pytest
 
 from app.config import settings
 from app.models import StoredFile
+from app.services.execution import second_way
 from app.services.execution.runner import collect_outputs, execute, new_job_dir, run_system_script
 from app.services.papers import assistant
 from app.services.papers.document import build_document, find_quote
@@ -99,15 +101,24 @@ def test_parse_regression_table():
     assert row["se"][1]["value"] == 0.027
 
 
-def _run_plan(plan, assets):
+def _run_code(code, assets):
     job = new_job_dir("test")
     shutil.copyfile(assets / "rural_broadband_survey.csv", job / "inputs" / "rural_broadband_survey.csv")
-    (job / "code" / "main.py").write_text(generate_code(plan))
+    (job / "code" / "main.py").write_text(code)
     sel, res = execute(job, "template")
     out = collect_outputs(job, job / "collected")
     shutil.rmtree(job)
     assert res.exit_code == 0, res.stderr[-2000:]
-    return compare(plan, out["result"], "succeeded")
+    return out["result"]
+
+
+def _run_plan(plan, assets):
+    result = _run_code(generate_code(plan), assets)
+    # 7.1: every headline number computed a second way agrees with the main computation
+    result["crosscheck"] = second_way.compare(result)
+    cc = result["crosscheck"]
+    assert cc and cc["n_agree"] > 0 and cc["n_differ"] == 0 and not cc["skipped"], cc
+    return compare(plan, result, "succeeded")
 
 
 def test_reproduces_table_2_and_detects_discrepancy(sample, assets):
@@ -240,3 +251,55 @@ def test_variant_specs_all_combinations_or_one_at_a_time():
     mode, specs = proposed_specs({"sample": {"decisions": [dec(i, 4) for i in range(5)]}})
     assert len(specs) == MAX_VARIANTS
     assert proposed_specs({"sample": {"decisions": []}}) == ("none", [])
+
+
+def test_the_second_computation_catches_hc0_reported_as_hc1_for_logit(sample, assets):
+    """statsmodels computes HC0 for a logit whatever HC type is asked for. The template now gets true HC1; the
+    template as it was before 7.1 is caught by the second computation."""
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    plan["analysis"]["model"] = "logit"
+    assert {d["id"]: d["choice"] for d in plan["sample"]["decisions"]}["se_type"] == "HC1"
+    code = generate_code(plan)
+    assert "cov_kwds={'groups': np.arange(len(_model.endog))}" in code
+    fixed = _run_code(code, assets)
+    cc = second_way.compare(fixed)
+    assert cc["n_differ"] == 0 and cc["n_agree"] > 20
+    old = re.sub(r"_model = smf\.logit\((.*?)\)\nfit = _model\.fit\(disp=0, cov_type='cluster'[^\n]*\n",
+                 r"fit = smf.logit(\1).fit(disp=0, cov_type='HC1')\n", code)
+    assert old != code and "np.arange(len(_model.endog))" not in old
+    cc_old = second_way.compare(_run_code(old, assets))
+    differ = set(cc_old["differ_keys"])
+    assert differ and all(k.split(":")[0] in {"se", "p"} for k in differ), differ
+    assert {r["key"] for r in cc_old["rows"] if r["key"].startswith("coef:")} <= {r["key"] for r in cc_old["rows"] if r["status"] == "agree"}
+    # A different estimator: HC2/HC3 have no logit version here, so HC1 is used and the run says so
+    for d in plan["sample"]["decisions"]:
+        if d["id"] == "se_type":
+            d["choice"] = "HC3"
+    res3 = _run_code(generate_code(plan), assets)
+    assert any("HC3 standard errors are not available for logit" in w for w in res3["warnings"])
+    assert second_way.compare(res3)["n_differ"] == 0
+
+
+def test_group_counts_and_shares_follow_the_row_definition(sample, assets):
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-1"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    g = plan["analysis"]["group"]
+    plan["analysis"]["rows"] += [{"label": "Women (n)", "stat": "count", "variable": "female", "level": "1"},
+                                 {"label": "Region given", "stat": "count", "variable": "region", "level": None},
+                                 {"label": "Midwest", "stat": "mean", "variable": "region", "level": "Midwest"}]
+    result = _run_code(generate_code(plan), assets)
+    assert second_way.compare(result)["n_differ"] == 0
+    v = result["values"]
+    import pandas as pd
+
+    df = pd.read_csv(assets / "rural_broadband_survey.csv").dropna(subset=[g, "female", "region"])
+    # The plan's own sample steps may drop more rows; compare within the analytic sample's group sizes.
+    for gv in (0, 1):
+        n_group = v[f"stat:count:_|{g}={gv}"]
+        women = v[f"stat:count:female:1|{g}={gv}"]
+        assert 0 < women < n_group  # the number of women, not the group's size
+        assert v[f"stat:count:region|{g}={gv}"] == n_group
+        assert 0 < v[f"stat:mean:region:Midwest|{g}={gv}"] < 100  # a group table prints a category as a percentage

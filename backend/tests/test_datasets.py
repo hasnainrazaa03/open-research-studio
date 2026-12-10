@@ -9,6 +9,7 @@ from app.models import StoredFile
 from app.services.datasets.codegen import generate_code
 from app.services.datasets.interpret import interpret
 from app.services.datasets.questions import assess, suggestions, validate
+from app.services.execution import second_way
 from app.services.execution.runner import collect_outputs, execute, new_job_dir, run_system_script
 
 DATA = {"file_id": "x", "name": "district_indicators.csv", "sha256": "x"}
@@ -90,6 +91,12 @@ def test_each_method_runs_in_sandbox(profile, assets, method):
     assert res.exit_code == 0, res.stderr[-3000:]
     result = collected["result"]
     assert result["tables"] or result["charts"]
+    # 7.1: the headline numbers computed a second way agree with the main computation
+    cc = second_way.compare(result)
+    assert cc and cc["n_agree"] > 0, (cc, result.get("second"))
+    assert cc["n_differ"] == 0, [r for r in cc["rows"] if r["status"] != "agree"]
+    assert not [r for r in cc["rows"] if r["status"] == "unpaired"], cc["rows"]
+    assert not cc["skipped"], cc["skipped"]
     assert collected["environment"]["packages"]["pandas"]
     summary = interpret(plan, result)
     assert summary["headline"]
@@ -514,3 +521,33 @@ def test_describing_an_average_never_overrides_a_trend_a_prediction_a_cluster_or
     assert method("What is the average effect of spending on grad rate?")[0] == "regression"
     assert method("What is the median grad rate, and does spending predict it?")[0] == "prediction"
     assert method("What is the typical cluster of districts?")[0] == "clustering"
+
+
+def test_cramers_v_uses_the_uncorrected_chi_square_and_shares_are_not_rounded(profile, assets):
+    """On a 2 × 2 table the p-value keeps Yates' correction (scipy's default) but Cramér's V is defined from the
+    uncorrected statistic; the highest and lowest shares are kept unrounded for the summary."""
+    import numpy as np
+    import pandas as pd
+    from scipy import stats
+
+    out, _ = assess("How does title1 differ by locale?", profile, DATA)
+    plan = out["plan"]
+    plan.setdefault("preprocessing", {})["filters"] = [{"column": "locale", "op": "in", "value": ["Rural", "Town"]}]
+    assert not validate(plan, profile)[0]
+    job = new_job_dir("test")
+    shutil.copyfile(assets / "district_indicators.csv", job / "inputs" / "district_indicators.csv")
+    (job / "code" / "main.py").write_text(generate_code(plan, profile))
+    sel, res = execute(job, "template")
+    result = collect_outputs(job, job / "c")["result"]
+    shutil.rmtree(job)
+    assert res.exit_code == 0, res.stderr[-3000:]
+    counts = next(t for t in result["tables"] if t["id"] == "counts")  # the run's own table, after preparation
+    ct = pd.DataFrame(counts["rows"], columns=counts["columns"]).set_index(counts["columns"][0]).astype(float)
+    assert ct.shape == (2, 2)
+    plain = stats.chi2_contingency(ct, correction=False)[0]
+    v = result["values"]
+    assert abs(v["effect_size"] - np.sqrt(plain / ct.values.sum())) < 1e-12
+    assert abs(v["p"] - stats.chi2_contingency(ct)[1]) < 1e-12  # Yates-corrected
+    share = 100 * ct.div(ct.sum(axis=1), axis=0)[v["level"]]
+    assert abs(v["top_mean"] - share.max()) < 1e-12 and abs(v["bottom_mean"] - share.min()) < 1e-12
+    assert second_way.compare(result)["n_differ"] == 0

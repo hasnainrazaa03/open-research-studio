@@ -179,6 +179,16 @@ def _commitments_section(db: Session, project: Project) -> dict | None:
     return {"id": "commitments", "title": "Pre-committed and exploratory results", "blocks": blocks}
 
 
+def _crosscheck_fact(run: Run) -> dict | None:
+    """7.1: whether the run's headline numbers came out the same when computed a second way."""
+    cc = (run.outputs or {}).get("crosscheck")
+    if not cc:
+        return None
+    differ = [r["label"] for r in cc.get("rows", []) if r.get("status") == "differ"]
+    return {"label": "Computed two ways", "value": cc["summary"] + (" Differ: " + "; ".join(differ[:6]) + (
+        "…" if len(differ) > 6 else "") + "." if differ else "")}
+
+
 def _decision_label(d: dict) -> str:
     return next((o["label"] for o in d.get("options", []) if o.get("value") == d.get("choice")), str(d.get("choice")))
 
@@ -284,6 +294,8 @@ def paper_report(db: Session, project: Project) -> dict:
                       "value": f"{st['n_runs']}" + (f", of which {st['n_variants']} sensitivity variants" if st["n_variants"] else "")
                       + ("; another run is in progress" if st["in_progress"] else "")})
         facts.append({"label": "Ran in", "value": (run.sandbox or {}).get("label") or "—"})
+        if _crosscheck_fact(run):
+            facts.append(_crosscheck_fact(run))
         from .papers.sample_flow import paper_of
 
         paper = paper_of(db, run)
@@ -523,6 +535,8 @@ def dataset_report(db: Session, project: Project) -> dict:
         if earlier:
             facts.append({"label": "Earlier versions", "value": "; ".join(f"plan v{_plan_v(x)} (run {x.id})" for x in earlier[:5])
                           + " — replaced by the version shown"})
+        if _crosscheck_fact(r):
+            facts.append(_crosscheck_fact(r))
         res.append({"type": "facts", "items": facts})
         from .datasets.sweep import summary as sweep_summary
 

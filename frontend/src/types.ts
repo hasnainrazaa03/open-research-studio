@@ -145,6 +145,16 @@ export interface ChartSpec {
   line?: { slope: number; intercept: number };
 }
 
+export interface Crosscheck {
+  rows: { key: string; label: string; first: number | null; second: number | null; status: "agree" | "differ" | "unpaired"; note: string; how: string }[];
+  skipped: { key: string; label: string; why: string }[];
+  n_agree: number;
+  n_differ: number;
+  differ_keys: string[];
+  summary: string;
+  tolerance: string;
+}
+
 export interface ComparisonRow {
   id: string;
   label: string;
@@ -162,6 +172,8 @@ export interface ComparisonRow {
   verified?: boolean;
   /** "entered": added or changed by the reviewer; "pdf": read from the PDF text automatically. */
   origin?: "entered" | "pdf";
+  /** Its second computation (7.1) came out differently, so it is shown but not judged. */
+  disputed?: boolean;
   /** Coefficients: does the reproduction reach the same conclusion? (services/papers/verdicts.py) */
   checks?: { sign: "same" | "opposite" | "n/a"; band: "same" | "different" | "n/a"; p: number | null;
     computed_stars: number | null; reported_stars: number | null; ratio: number | null; relative_difference: number | null;
@@ -192,6 +204,8 @@ export interface Run extends RunLite {
     warnings?: string[];
     steps?: { step: string; rows: number }[];
     files?: { name: string; size_bytes: number }[];
+    /** The headline numbers computed a second way, beside the main computation (services/execution/second_way.py). */
+    crosscheck?: Crosscheck | null;
   };
   interpretation: {
     headline?: string;
@@ -216,6 +230,7 @@ export interface Run extends RunLite {
     rows?: ComparisonRow[];
     n_checked?: number;
     n_matched?: number;
+    n_disputed?: number;
     n_verified?: number;
     n_reported?: number;
     n_entered?: number;

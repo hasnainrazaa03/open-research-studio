@@ -9,7 +9,7 @@ import { DataTable } from "./DataTable";
 import { EvidenceBadge, Sources } from "./Evidence";
 import { Icon } from "./Icon";
 import { SweepPanel, SweepVariantCallout } from "./Sweep";
-import { Callout, ErrorBox, fmtDate, fmtNum, keepWhole, Spinner, Tabs } from "./ui";
+import { Callout, Disclosure, ErrorBox, fmtDate, fmtNum, keepWhole, Spinner, Tabs } from "./ui";
 
 export const VERDICT: Record<Verdict, { label: string; cls: string; icon: string; help: string }> = {
   matched: { label: "Matched", cls: "ok", icon: "check", help: "Every compared value matches the paper within the stated tolerance." },
@@ -238,7 +238,9 @@ function ComparisonPanel({ run }: { run: Run }) {
                   <td className="status">
                     {r.status === "match" && <span className="badge ok"><Icon name="check" size={12} stroke={2.6} />Match</span>}
                     {r.status === "mismatch" && <span className="badge bad"><Icon name="x" size={12} stroke={2.6} />Mismatch</span>}
-                    {r.status === "not_checked" && <span className="badge" title={r.reason}>Not checked</span>}
+                    {r.status === "not_checked" && (r.disputed
+                      ? <span className="badge bad" title={r.reason}><Icon name="alert" size={12} stroke={2.4} />Computations differ</span>
+                      : <span className="badge" title={r.reason}>Not checked</span>)}
                     {r.status === "not_checked" && r.reason && <div className="tiny subtle">{r.reason}</div>}
                   </td>
                   {c.rows!.some((x) => x.checks) && <td className="small">{r.checks ? <ConclusionCell ck={r.checks} rob={c.robustness?.rows?.[r.key]} /> : <span className="subtle">—</span>}</td>}
@@ -292,11 +294,57 @@ function InterpretationPanel({ run }: { run: Run }) {
   );
 }
 
+/** A number with enough significant digits to see where two computations part. */
+function sig(v: number | null, digits: number): string {
+  if (v === null || v === undefined) return "—";
+  return Number(v.toPrecision(digits)).toLocaleString(undefined, { maximumSignificantDigits: digits });
+}
+
+/** 7.1: the headline numbers computed a second way, beside the main computation. */
+function CrosscheckPanel({ run }: { run: Run }) {
+  const cc = run.outputs?.crosscheck;
+  if (!cc || run.code_origin === "uploaded") return null;
+  const differ = cc.rows.filter((r) => r.status === "differ");
+  const id = `crosscheck-${run.id}`;
+  const table = (rows: typeof cc.rows, digits: number) => (
+    <div className="table-wrap">
+      <table className="table compact">
+        <thead><tr><th>Number</th><th className="num">Main computation</th><th className="num">Second computation</th><th>How the second was computed</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.key}>
+            <td>{r.label}{r.note && <div className="tiny subtle">{r.note}</div>}</td>
+            <td className="num">{sig(r.first, digits)}</td>
+            <td className="num">{sig(r.second, digits)}</td>
+            <td className="small muted">{r.status === "differ" ? <span className="badge bad">Differs</span> : r.status === "unpaired" ? <span className="badge">Not paired</span> : null} {r.how}</td>
+          </tr>))}
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <section className="card card-pad stack tight" aria-labelledby={id}>
+      <div className="row between wrap">
+        <h3 id={id}>Computed two ways</h3>
+        {differ.length ? <span className="badge bad"><Icon name="alert" size={12} stroke={2.4} />{differ.length} differ</span>
+          : cc.n_agree ? <span className="badge ok"><Icon name="check" size={12} stroke={2.6} />{cc.n_agree} agree</span> : null}
+      </div>
+      <div className="small">{cc.summary}</div>
+      {differ.length > 0 && table(differ, 10)}
+      {cc.skipped.length > 0 && (
+        <ul className="clean small muted">{cc.skipped.map((x) => <li key={x.key}>{x.label ? <>{x.label}: </> : null}{x.why}</li>)}</ul>
+      )}
+      {cc.rows.length > 0 && <Disclosure summary={`Show all ${cc.rows.length} numbers side by side`}>{table(cc.rows, 7)}</Disclosure>}
+      <div className="footnote">The second computation is plain NumPy arithmetic written apart from the main code (it is at the end of the Code tab). It starts from the same prepared rows, so it checks the statistics, not the preparation. Two numbers agree when they differ by at most one part in a million.</div>
+    </section>
+  );
+}
+
 function ResultsBody({ run }: { run: Run }) {
   const o = run.outputs ?? {};
   return (
     <div className="stack loose">
       {run.kind === "reproduction" ? <ComparisonPanel run={run} /> : <InterpretationPanel run={run} />}
+      <CrosscheckPanel run={run} />
       {!!o.metrics?.length && (
         <div className="grid-4">
           {o.metrics.map((m) => (

@@ -1,0 +1,68 @@
+"""7.1 Computed two ways: lining up the two computations, and what a disagreement does to a reproduction's verdict."""
+from app.services.execution import second_way
+from app.services.papers.reproduction import compare
+
+
+def _outputs(values: dict, second: dict, skipped: dict | None = None) -> dict:
+    return {"values": values, "second": {"values": second, "how": {k: "test" for k in second}, "skipped": skipped or {}}}
+
+
+def test_numbers_agree_within_one_part_in_a_million_and_differ_beyond():
+    cc = second_way.compare(_outputs(
+        {"coef:(1):x": 0.123456789, "se:(1):x": 0.05, "n:(1)": 400, "p:(1):x": None, "r2:(1)": 0.2},
+        {"coef:(1):x": 0.123456789 * (1 + 3e-7), "se:(1):x": 0.05 * 1.0025, "n:(1)": 400, "p:(1):x": None,
+         "r2:(1)": None, "extra": 1.0}))
+    by = {r["key"]: r for r in cc["rows"]}
+    assert by["coef:(1):x"]["status"] == "agree"
+    assert by["se:(1):x"]["status"] == "differ"  # HC1 for HC0 at n = 400, k = 2 differs by 0.25%
+    assert by["n:(1)"]["status"] == "agree"
+    assert by["p:(1):x"]["status"] == "agree" and by["p:(1):x"]["note"] == "Not defined either way."
+    assert by["r2:(1)"]["status"] == "differ" and "Only the main computation" in by["r2:(1)"]["note"]
+    assert by["extra"]["status"] == "unpaired"
+    assert cc["n_differ"] == 2 and cc["n_agree"] == 3
+    assert sorted(cc["differ_keys"]) == ["r2:(1)", "se:(1):x"]
+    assert cc["summary"].startswith("2 of 5 headline numbers came out differently")
+
+
+def test_no_second_computation_means_no_crosscheck_and_skips_are_reported():
+    assert second_way.compare({"values": {"x": 1}}) is None
+    assert second_way.compare(None) is None
+    cc = second_way.compare(_outputs({"a": 1.0}, {"a": 1.0}, {"silhouette": "Not recomputed: sampled."}))
+    assert cc["n_agree"] == 1 and cc["skipped"] == [{"key": "silhouette", "label": "Silhouette score",
+                                                     "why": "Not recomputed: sampled."}]
+    assert "1 could not be recomputed" in cc["summary"]
+
+
+def test_labels_name_what_each_number_is():
+    assert second_way.label("coef:Model 1:educ") == "Coefficient on educ (Model 1)"
+    assert second_way.label("se:C(region)[T.West]") == "Standard error of C(region)[T.West]"
+    assert second_way.label("n:(2)") == "Observations ((2))"
+    assert second_way.label("r:age:income") == "Correlation of age and income"
+    assert second_way.label("stat:mean:age|female=1") == "mean of age (female=1)"
+    assert second_way.label("stat:pct:education:Bachelor's") == "pct of education = Bachelor's"
+    assert second_way.label("top_mean") == "Highest group value"
+
+
+def _plan(keys_and_reported):
+    return {"comparisons": [{"id": f"c{i}", "label": k, "key": k, "kind": "coef", "reported": rep,
+                             "tolerance": {"type": "abs", "value": 0.0005}} for i, (k, rep) in enumerate(keys_and_reported)]}
+
+
+def test_a_value_whose_computations_differ_is_never_counted_as_a_match():
+    plan = _plan([("coef:(1):x", 0.5), ("se:(1):x", 0.1)])
+    values = {"coef:(1):x": 0.5001, "se:(1):x": 0.1001}
+    ok = compare(plan, {"values": values, "crosscheck": {"differ_keys": []}}, "succeeded")
+    assert ok["verdict"] == "matched" and ok["n_matched"] == 2
+    bad = compare(plan, {"values": values, "crosscheck": {"differ_keys": ["se:(1):x"]}}, "succeeded")
+    se = next(r for r in bad["rows"] if r["key"] == "se:(1):x")
+    assert se["status"] == "not_checked" and se["disputed"] and "computed a second way" in se["reason"]
+    assert bad["verdict"] == "partial" and bad["n_matched"] == 1 and bad["n_checked"] == 1 and bad["n_disputed"] == 1
+    assert "1 value came out differently when computed a second way and was not judged" in bad["summary"]
+    # A mismatching value elsewhere: the dispute is still said once
+    plan2 = _plan([("coef:(1):x", 0.9), ("se:(1):x", 0.1)])
+    mixed = compare(plan2, {"values": values, "crosscheck": {"differ_keys": ["se:(1):x"]}}, "succeeded")
+    assert mixed["verdict"] == "not_matched" and mixed["summary"].count("second way") == 1
+    # Every value disputed: nothing can be judged
+    alld = compare(plan, {"values": values, "crosscheck": {"differ_keys": ["coef:(1):x", "se:(1):x"]}}, "succeeded")
+    assert alld["verdict"] == "could_not_check" and "none could be judged" in alld["summary"]
+    assert "could not be checked" not in alld["summary"]

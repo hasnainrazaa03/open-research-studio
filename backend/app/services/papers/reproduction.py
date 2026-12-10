@@ -14,6 +14,7 @@ import re
 from difflib import SequenceMatcher
 
 from ..execution.codegen import PRELUDE, comment, header, lit, safe_idents
+from ..execution.second_way import call, section
 from .document import source_for_sentence
 from .tables import parse_table, split_panels  # table parsing lives in tables.py; re-exported for callers and tests
 
@@ -825,9 +826,12 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
             L.append(f"df = df[df[{lit(col)}] > 0].copy()")
             L.append(f"log_step({lit('Kept rows with ' + t['column'] + ' > 0 (required for log)')}, df)")
             L.append(f"df[{lit(new)}] = np.log(df[{lit(col)}])")
-    L += ['log_step("Analytic sample", df)', 'RESULT["values"]["n:sample"] = int(len(df))', ""]
+    L += ['log_step("Analytic sample", df)', 'RESULT["values"]["n:sample"] = int(len(df))',
+          f"PREPARED = df[[c for c in {lit(sorted(ident.values()))} if c in df.columns]].copy()  "
+          "# the analytic sample, for the second computation at the end", ""]
 
     weight = weight_column(sample)
+    second: list[str] = []  # calls of the second computation (7.1), appended after the main one
     if a["type"] == "regression":
         se = sample.get("standard_errors", {})
         se_type = se.get("type", "nonrobust")
@@ -837,6 +841,9 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
               "# %%"]
         L.append(f"# Outcome: {comment(a['outcome'])} [{a.get('outcome_evidence', 'inferred')}]")
         L.append(f"# Standard errors: {comment(se_type)} {_ev(se) if not decisions.get('se_type') else _ev(decisions['se_type'])}")
+        if a["model"] == "logit" and se_type in {"HC2", "HC3"}:
+            L.append(f"RESULT['warnings'].append({lit(se_type + ' standard errors are not available for logit models here; HC1 was used instead, so standard errors can differ slightly from the paper.')})")
+            se_type = "HC1"
         if weight:
             L.append(f"# Weights: {comment(weight)} {_ev(decisions.get('weights') or sample['weights'])}")
         cat_cols = set()
@@ -860,7 +867,13 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                 fit_args.append(f"cov_type='cluster', cov_kwds={{'groups': df[{lit(ident[se['cluster']])}]}}")
             elif se_type in {"HC0", "HC1", "HC2", "HC3"}:
                 fit_args.append(f"cov_type={lit(se_type)}")
-            if a["model"] == "logit":
+            if a["model"] == "logit" and se_type in {"HC1", "HC2", "HC3"}:
+                # statsmodels computes HC0 for logit whatever HC type is asked for. HC1 is HC0 times n / (n - k), which
+                # is exactly what clustering with one cluster per row gives. HC2 and HC3 are not defined here for logit.
+                L.append(f"_model = smf.logit({lit(formula)}, data=df)")
+                L.append("fit = _model.fit(disp=0, cov_type='cluster', cov_kwds={'groups': np.arange(len(_model.endog))})"
+                         "  # HC1")
+            elif a["model"] == "logit":
                 L.append(f"fit = smf.logit({lit(formula)}, data=df).fit(disp=0{', ' + fit_args[0] if fit_args else ''})")
             elif weight:
                 L.append(f"fit = smf.wls({lit(formula)}, data=df, weights=to_number(df[{lit(ident[weight])}]))"
@@ -868,6 +881,25 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
             else:
                 L.append(f"fit = smf.ols({lit(formula)}, data=df).fit({', '.join(fit_args)})")
             L.append(f"models[{lit(m['name'])}] = fit")
+            cc_terms, cc_num = [], [ident[a["outcome"]]]
+            for t in m["terms"]:
+                name = ident[log_new[t]] if t in log_new else ident[t]
+                if t in m.get("categorical", []):
+                    cc_terms.append(("cat", name))
+                else:
+                    cc_terms.append(("num", name))
+                    cc_num.append(name)
+                if t in m.get("squared", []):
+                    cc_terms.append(("sq", name))
+            if weight:
+                cc_num.append(ident[weight])
+            cc_se = "cluster" if se_type == "cluster" and se.get("cluster") else (
+                se_type if se_type in {"HC0", "HC1", "HC2", "HC3"} else "nonrobust")
+            second.append(call("cc_regression", "PREPARED", ident[a["outcome"]], cc_terms, cc_num,
+                               "logit" if a["model"] == "logit" else ("wls" if weight else "ols"), cc_se,
+                               weights=ident[weight] if weight else None,
+                               cluster=ident[se["cluster"]] if cc_se == "cluster" else None,
+                               prefix=f"{m['name']}:", n_key=f"n:{m['name']}", r2_key=f"r2:{m['name']}"))
         L += [
             "INV = {v: k for k, v in RENAME.items()}",
             "def pretty(term):",
@@ -911,25 +943,30 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
               "# %%", "summary_rows = []"]
         if not whole:
             L.append(f"GROUP = {lit(ident[g])}")
+        def value_code(frame: str, stat: str, var, level) -> list[str]:
+            """``val`` for one statistic of ``frame`` ('df' or 'grp'). A count is the number of rows with the level,
+            of rows where the variable is present, or of rows. Otherwise a level makes it a statistic of a 0/1
+            indicator of that value: on the whole sample a mean is a share and 'pct' a percentage; in a group table a
+            category's row is the percentage of the group's rows with that value, as such tables print it."""
+            if stat == "count":
+                if var and level is not None:
+                    return [f"val = int(({frame}[{lit(ident[var])}].astype(str) == {lit(level)}).sum())"]
+                return [f"val = int({frame}[{lit(ident[var])}].notna().sum())" if var else f"val = len({frame})"]
+            if level is not None:
+                return [f"x = ({frame}[{lit(ident[var])}].astype(str) == {lit(level)}).astype(float)",
+                        "val = 100 * x.mean()" if frame == "grp" else f"val = {stat_code.get(stat, 'x.mean()')}"]
+            return [f"x = to_number({frame}[{lit(ident[var])}])", f"val = {stat_code.get(stat, 'x.mean()')}"]
+
         for r in a["rows"]:
             stat, var, level = r["stat"], r.get("variable"), r.get("level")
             key_base = f"stat:{stat}:{var or '_'}" + (f":{level}" if level else "")
             L.append(f"# {comment(r['label'])}: {stat}" + (f" of {comment(var)}" if var else "") +
                      (f" == {comment(level)}" if level else ""))
+            second.append(call("cc_summary", "PREPARED", key_base, stat, ident[var] if var else None, level,
+                               group=None if whole else ident[g], group_name=None if whole else g))
             if whole:
                 # One value per row and statistic, on the analytic sample (no grouping).
-                if stat == "count":
-                    if var and level is not None:
-                        L.append(f"val = int((df[{lit(ident[var])}].astype(str) == {lit(level)}).sum())")
-                    else:
-                        L.append(f"val = int(df[{lit(ident[var])}].notna().sum())" if var else "val = len(df)")
-                elif level is not None:
-                    # One category of a variable: the statistic of its 0/1 indicator (the mean is a share).
-                    L.append(f"x = (df[{lit(ident[var])}].astype(str) == {lit(level)}).astype(float)")
-                    L.append("val = 100 * x.mean()" if stat == "pct" else f"val = {stat_code.get(stat, 'x.mean()')}")
-                else:
-                    L.append(f"x = to_number(df[{lit(ident[var])}])")
-                    L.append(f"val = {stat_code.get(stat, 'x.mean()')}")
+                L += value_code("df", stat, var, level)
                 L.append(f"RESULT['values'][{lit(key_base)}] = float(val)")
                 L.append(f"summary_rows.append({{'row': {lit(r['label'])}, 'group': {lit(STAT_LABEL.get(stat, stat))}, "
                          "'value': float(val)})")
@@ -937,13 +974,7 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
             L.append("for gval, grp in df.groupby(GROUP):")
             L.append("    gkey = int(gval) if isinstance(gval, (int, float, np.integer, np.floating)) and "
                      "float(gval).is_integer() else gval")
-            if stat == "count":
-                L.append("    val = len(grp)")
-            elif level is not None:
-                L.append(f"    val = 100 * (grp[{lit(ident[var])}].astype(str) == {lit(level)}).mean()")
-            else:
-                L.append(f"    x = to_number(grp[{lit(ident[var])}])")
-                L.append(f"    val = {stat_code.get(stat, 'x.mean()')}")
+            L += ["    " + x for x in value_code("grp", stat, var, level)]
             L.append(f"    RESULT['values'][{lit(key_base + '|' + g + '=')} + str(gkey)] = float(val)")
             L.append(f"    summary_rows.append({{'row': {lit(r['label'])}, 'group': str(gkey), 'value': float(val)}})")
             if a.get("chart") and var and stat in {"mean", "median"}:
@@ -960,6 +991,7 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
               "summary = summary.round(4).astype(object).where(summary.notna(), '')  # not printed for that row",
               "add_table('summary', " + lit("Recomputed summary statistics" if whole else "Recomputed group statistics")
               + ", summary)", ""]
+    L += section(second)
     L += ["# %% [markdown]", "# ## 4. Save outputs", "# %%", "save()", ""]
     return "\n".join(L)
 
@@ -1003,6 +1035,8 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     legend = legend or {"levels": CONVENTIONAL, "source": None, "assumed": True, "where": "assumed"}
     stars = table_has_stars(plan.get("comparisons", []))
     values = (outputs or {}).get("values", {}) or {}
+    # Values whose second computation (7.1) came out differently are shown but never judged.
+    disputed = set(((outputs or {}).get("crosscheck") or {}).get("differ_keys") or [])
     rows = []
     for c in plan.get("comparisons", []):
         computed = values.get(c["key"])
@@ -1024,13 +1058,18 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
             limit = tol.get("value", 0) if tol.get("type") == "abs" else abs(reported) * tol.get("value", 0)
             row["difference"] = diff
             row["status"] = "match" if abs(diff) <= limit + 1e-12 else "mismatch"
-        if run_status == "succeeded":
+            if c["key"] in disputed:
+                row["status"], row["disputed"] = "not_checked", True
+                row["reason"] = ("This value came out differently when computed a second way, so it is not judged "
+                                 "against the paper.")
+        if run_status == "succeeded" and not row.get("disputed"):
             checks = value_checks(row, values, legend, stars)
             if checks:
                 row["checks"] = checks
         rows.append(row)
     checked = [r for r in rows if r["status"] in {"match", "mismatch"}]
     matched = [r for r in checked if r["status"] == "match"]
+    n_disputed = sum(1 for r in rows if r.get("disputed"))
     # Rows of the printed table left out of the plan (and not added back by hand since).
     compared_rows = {((c.get("source") or {}).get("row") or "") for c in plan.get("comparisons", [])}
     skipped = [x for x in plan.get("not_compared", []) if x.get("n_values") and x["row"] not in compared_rows]
@@ -1043,10 +1082,19 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
         verdict = "could_not_check"
         summary = (f"The run did not produce any of the {len(rows)} values the plan compares (their output keys do not "
                    "match what the code computed). Check the plan's variables and grouping against the table.")
+    elif not checked and n_disputed:
+        verdict = "could_not_check"
+        summary = (f"{n_disputed} value{'s' if n_disputed != 1 else ''} came out differently when computed a second "
+                   "way, so none could be judged against the paper.")
     elif not checked:
         verdict = "could_not_check"
         summary = ("No reported values were available to compare with. The recomputed values are shown, but whether "
                    "they match the paper could not be checked.")
+    elif len(matched) == len(checked) and n_disputed:
+        verdict = "partial"
+        summary = (f"All {len(checked)} judged values match the paper, but {n_disputed} value"
+                   f"{'s' if n_disputed != 1 else ''} came out differently when computed a second way and "
+                   f"{'were' if n_disputed != 1 else 'was'} not judged.")
     elif len(matched) == len(checked) and left_out:
         # Every compared value matches, but part of the table was never compared: not a full reproduction.
         verdict = "partial"
@@ -1063,15 +1111,19 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     else:
         verdict = "not_matched"
         summary = f"None of the {len(checked)} compared values match the paper within tolerance."
-    if len(checked) < len(rows):
-        summary += f" {len(rows) - len(checked)} value(s) could not be checked."
+    if n_disputed and "second way" not in summary:
+        summary += (f" {n_disputed} value{'s' if n_disputed != 1 else ''} came out differently when computed a second "
+                    "way and " + ("were" if n_disputed != 1 else "was") + " not judged.")
+    if len(checked) + n_disputed < len(rows):
+        summary += f" {len(rows) - len(checked) - n_disputed} value(s) could not be checked."
     # Reported values the reviewer confirmed against the PDF before approving (2.1). Read from the PDF text,
     # unconfirmed values may carry extraction errors, so the run record says how many were confirmed.
     comps = plan.get("comparisons", [])
     n_verified = sum(1 for c in comps if c.get("verified"))
     n_entered = sum(1 for c in comps if comparison_origin(c) == "entered")
     out = {"verdict": verdict, "summary": summary, "rows": rows, "n_checked": len(checked),
-           "n_matched": len(matched), "n_verified": n_verified, "n_entered": n_entered, "n_reported": len(rows),
+           "n_matched": len(matched), "n_disputed": n_disputed, "n_verified": n_verified, "n_entered": n_entered,
+           "n_reported": len(rows),
            "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", ""),
            "conclusion": conclusion_summary(rows) if run_status == "succeeded" else None,
            "legend": {**{k: legend.get(k) for k in ("levels", "source", "assumed", "where", "where_text", "page")},

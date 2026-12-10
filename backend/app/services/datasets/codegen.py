@@ -9,6 +9,7 @@ import math
 import re
 
 from ...config import settings
+from ..execution.second_way import call, section
 from ..execution.codegen import PRELUDE, comment, header, lit, safe_idents
 from .methods import METHODS
 
@@ -241,12 +242,14 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
           '    fail("Fewer than 10 rows remain after preparation.", '
           '"Check the filters and the missing values of the chosen columns; the Logs tab lists how many rows '
           'each step removed.")',
-          "RESULT['values']['n_used'] = int(len(df))", ""]
+          "RESULT['values']['n_used'] = int(len(df))",
+          "PREPARED = df.copy()  # the prepared rows, for the second computation at the end", ""]
     L += ["# %% [markdown]", f"# ## 3. {comment(meta['label'])}", "# %%"]
     gen = {"descriptive": _descriptive, "group_comparison": _group_comparison, "correlation": _correlation,
            "regression": _regression, "prediction": _prediction, "clustering": _clustering,
            "time_trend": _time_trend}[method]
     L += gen(v, o, ident, kinds, cols)
+    L += section(_second(method, v, o, ident, kinds))
     L += ["", "# %% [markdown]", "# ## 4. Save outputs", "# %%", "save()", ""]
     return "\n".join(L)
 
@@ -353,13 +356,18 @@ def _group_comparison(v, o, ident, kinds, cols) -> list[str]:
     else:
         L += ["df[Y] = df[Y].astype(str)",
               "ct = pd.crosstab(df[G], df[Y])",
-              "pct = (100 * ct.div(ct.sum(axis=1), axis=0)).round(1)",
+              "share = 100 * ct.div(ct.sum(axis=1), axis=0)",
+              "pct = share.round(1)",
               "add_table('crosstab', f'{LABEL[Y]} by {LABEL[G]} (row %)', pct.reset_index())",
               "add_table('counts', 'Counts', ct.reset_index())",
+              "# The p-value uses Yates' continuity correction on 2 × 2 tables (scipy's default); Cramér's V is",
+              "# defined from the uncorrected statistic.",
               "chi2, p, dof, _ = stats.chi2_contingency(ct)",
+              "chi2_plain = stats.chi2_contingency(ct, correction=False)[0]",
               "n = ct.values.sum()",
-              "v = np.sqrt(chi2 / (n * (min(ct.shape) - 1))) if min(ct.shape) > 1 else np.nan",
-              "add_metric('Chi-square p-value', p, f'chi2 = {chi2:.2f}, df = {dof}')",
+              "v = np.sqrt(chi2_plain / (n * (min(ct.shape) - 1))) if min(ct.shape) > 1 else np.nan",
+              "add_metric('Chi-square p-value', p, f'chi2 = {chi2:.2f}, df = {dof}'"
+              " + (\", with Yates' continuity correction\" if dof == 1 else ''))",
               "add_metric(\"Cramér's V\", v, 'Strength of association (0 = none, 1 = perfect)')",
               "level = ct.sum().idxmax() if ct.shape[1] > 2 else sorted(ct.columns)[-1]",
               "add_chart({'type': 'bar', 'id': 'shares', 'title': f'Share with {LABEL[Y]} = {level}, by {LABEL[G]}',",
@@ -367,8 +375,8 @@ def _group_comparison(v, o, ident, kinds, cols) -> list[str]:
               "           'n': int(ct.loc[k].sum())} for k in pct.sort_values(level, ascending=False).index]})",
               "RESULT['values'].update({'test': 'chi2', 'p': p, 'effect_size': v, 'effect_name': \"Cramér's V\",",
               "                         'level': str(level), 'outcome': LABEL[Y], 'group': LABEL[G],",
-              "                         'top_group': pct[level].idxmax(), 'top_mean': float(pct[level].max()),",
-              "                         'bottom_group': pct[level].idxmin(), 'bottom_mean': float(pct[level].min())})"]
+              "                         'top_group': share[level].idxmax(), 'top_mean': float(share[level].max()),",
+              "                         'bottom_group': share[level].idxmin(), 'bottom_mean': float(share[level].min())})"]
     return L
 
 
@@ -433,7 +441,15 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
     cov = (f"cov_type='cluster', cov_kwds={{'groups': pd.factorize(df[{lit(cl)}])[0]}}" if cl else "cov_type='HC1'")
     se_note = (f"Standard errors clustered by {o['cluster']}. " if cl else "Robust (HC1) standard errors. ") + (
         "Numeric predictors standardized (mean 0, SD 1), so their coefficients are per 1 SD. " if o.get("standardize") else "")
-    if binary:
+    if binary and not cl:
+        # statsmodels computes HC0 for logit whatever HC type is asked for; HC1 is HC0 times n / (n - k), which is
+        # exactly what clustering with one cluster per row gives.
+        L += ["_model = smf.logit(FORMULA, data=df)",
+              "fit = _model.fit(disp=0, cov_type='cluster', cov_kwds={'groups': np.arange(len(_model.endog))})  # HC1",
+              "margeff = fit.get_margeff().summary_frame()",
+              "RESULT['values']['model'] = 'logit'",
+              "add_metric('Pseudo R² (McFadden)', fit.prsquared)"]
+    elif binary:
         L += [f"fit = smf.logit(FORMULA, data=df).fit(disp=0, {cov})",
               "margeff = fit.get_margeff().summary_frame()",
               "RESULT['values']['model'] = 'logit'",
@@ -472,6 +488,7 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
               "        row['avg_marginal_effect'] = float(margeff.loc[term, 'dy/dx'])"]
     L += ["    rows.append(row)",
           "    RESULT['values'][f'coef:{pretty(term)}'] = float(fit.params[term])",
+          "    RESULT['values'][f'se:{pretty(term)}'] = float(fit.bse[term])",
           "    RESULT['values'][f'p:{pretty(term)}'] = float(fit.pvalues[term])",
           "coef = pd.DataFrame(rows)",
           f"note = {lit(se_note)} + ('Categorical predictors are compared with their first category '",
@@ -837,3 +854,169 @@ def _time_trend(v, o, ident, kinds, cols) -> list[str]:
           "                         'min_period': str(overall.loc[overall[V].idxmin(), 'period']),",
           "                         'max_period': str(overall.loc[overall[V].idxmax(), 'period'])})"]
     return L
+
+
+def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str]:
+    """The headline numbers of each method again, with the plain NumPy helpers of second_way (7.1). They start from
+    PREPARED (the rows after preparation); the time trend starts from the periods the main code assigned, and the
+    prediction metrics from the held-out predictions, since what they check is the arithmetic after those steps."""
+    if method == "descriptive":
+        num = [ident[n] for n in v.get("variables") or [] if kinds.get(ident[n]) in {"numeric", "year", "binary"}]
+        return [f"for _c in {lit(num)}:",
+                "    _x = cc_present(cc_arr(PREPARED[_c]))",
+                "    cc_put(f'mean:{LABEL[_c]}', cc_mean(_x), 'sum / count')",
+                "    cc_put(f'median:{LABEL[_c]}', cc_median(_x), 'middle of the sorted values')"]
+    if method == "group_comparison":
+        y, g = ident[v["outcome"]], ident[v["group"]]
+        L = [f"_g = PREPARED[{lit(g)}].astype(str).to_numpy()",
+             "_names, _counts = np.unique(_g, return_counts=True)",
+             "_keep = [n for n, k in zip(_names.tolist(), _counts.tolist()) if k >= 5]  # groups of 5 rows or more"]
+        if kinds.get(y) in {"numeric", "year"}:
+            return L + [
+                f"_y = cc_arr(PREPARED[{lit(y)}])",
+                "_groups = {n: _y[_g == n] for n in _keep}",
+                "_means = {n: cc_mean(x) for n, x in _groups.items()}",
+                "for _n, _m in _means.items():",
+                "    cc_put(f'mean:{_n}', _m, 'sum / count')",
+                "if len(_keep) == 2:",
+                "    _a, _b = _groups[_keep[0]], _groups[_keep[1]]",
+                "    _va, _vb = cc_sd(_a) ** 2 / len(_a), cc_sd(_b) ** 2 / len(_b)",
+                "    _diff, _se = cc_mean(_a) - cc_mean(_b), math.sqrt(_va + _vb)",
+                "    _dof = (_va + _vb) ** 2 / (_va ** 2 / (len(_a) - 1) + _vb ** 2 / (len(_b) - 1))",
+                "    _half = float(cc_sp.stdtrit(_dof, 0.975)) * _se",
+                "    cc_put('diff', _diff, 'difference of the two means')",
+                "    cc_put('diff_ci_low', _diff - _half, 'Welch–Satterthwaite t interval')",
+                "    cc_put('diff_ci_high', _diff + _half, 'Welch–Satterthwaite t interval')",
+                "    cc_put('p', cc_p_t(_diff / _se, _dof), \"Welch's t statistic and degrees of freedom\")",
+                "    _pooled = math.sqrt(((len(_a) - 1) * cc_sd(_a) ** 2 + (len(_b) - 1) * cc_sd(_b) ** 2) / (len(_a) + len(_b) - 2))",
+                "    cc_put('effect_size', _diff / _pooled if _pooled > 0 else float('nan'), 'difference / pooled SD')",
+                "elif len(_keep) > 2:",
+                "    _all = np.concatenate([_groups[n] for n in _keep])",
+                "    _grand, _k, _N = cc_mean(_all), len(_keep), len(_all)",
+                "    _ssb = sum(len(_groups[n]) * (_means[n] - _grand) ** 2 for n in _keep)",
+                "    _sst = float(np.sum((_all - _grand) ** 2))",
+                "    _F = (_ssb / (_k - 1)) / ((_sst - _ssb) / (_N - _k))",
+                "    cc_put('p', float(cc_sp.fdtrc(_k - 1, _N - _k, _F)), 'one-way ANOVA F statistic')",
+                "    cc_put('effect_size', _ssb / _sst if _sst > 0 else float('nan'), 'between-group / total sum of squares')",
+                "    _r, _ties = cc_ranks(_all)",
+                "    _H, _pos = 0.0, 0",
+                "    for _n in _keep:",
+                "        _H += float(np.sum(_r[_pos:_pos + len(_groups[_n])])) ** 2 / len(_groups[_n])",
+                "        _pos += len(_groups[_n])",
+                "    _H = (12 / (_N * (_N + 1)) * _H - 3 * (_N + 1)) / (1 - float(np.sum(_ties ** 3 - _ties)) / (_N ** 3 - _N))",
+                "    cc_put('p_kw', float(cc_sp.chdtrc(_k - 1, _H)), 'Kruskal–Wallis H on average ranks, ties corrected')",
+                "cc_put('top_mean', max(_means.values()), 'largest group mean')",
+                "cc_put('bottom_mean', min(_means.values()), 'smallest group mean')"]
+        return L + [
+            f"_o = PREPARED[{lit(y)}].astype(str).to_numpy()",
+            "_in = np.isin(_g, _keep)",
+            "_g, _o = _g[_in], _o[_in]",
+            "_rows, _cols = sorted(set(_g.tolist())), sorted(set(_o.tolist()))",
+            "_ct = np.array([[np.sum((_g == r) & (_o == c)) for c in _cols] for r in _rows], dtype=float)",
+            "_N = _ct.sum()",
+            "_E = np.outer(_ct.sum(axis=1), _ct.sum(axis=0)) / _N",
+            "_dof = (len(_rows) - 1) * (len(_cols) - 1)",
+            "_chi2 = float(np.sum((_ct - _E) ** 2 / _E))",
+            "_chi2_p = float(np.sum(np.maximum(np.abs(_ct - _E) - 0.5, 0) ** 2 / _E)) if _dof == 1 else _chi2",
+            "cc_put('p', float(cc_sp.chdtrc(_dof, _chi2_p)), 'chi-square from observed and expected counts'"
+            " + (', Yates-corrected' if _dof == 1 else ''))",
+            "cc_put('effect_size', math.sqrt(_chi2 / (_N * (min(_ct.shape) - 1))) if min(_ct.shape) > 1 else float('nan'),"
+            " \"Cramér's V from the uncorrected chi-square\")",
+            "_li = int(np.argmax(_ct.sum(axis=0))) if len(_cols) > 2 else len(_cols) - 1",
+            "_share = 100 * _ct[:, _li] / _ct.sum(axis=1)",
+            "cc_put('top_mean', float(np.max(_share)), 'largest share, from the counts')",
+            "cc_put('bottom_mean', float(np.min(_share)), 'smallest share, from the counts')"]
+    if method == "correlation":
+        vs = [ident[n] for n in v["variables"]]
+        return [f"_V = {lit(vs)}",
+                "for _i, _a in enumerate(_V):",
+                "    for _b in _V[_i + 1:]:",
+                "        _x, _y = cc_arr(PREPARED[_a]), cc_arr(PREPARED[_b])",
+                "        _ok = ~np.isnan(_x) & ~np.isnan(_y)",
+                "        cc_put(f'r:{LABEL[_a]}:{LABEL[_b]}', cc_pearson(_x[_ok], _y[_ok]), 'centred cross-products')",
+                "_ta, _tb = RENAME[RESULT['values']['top_a']], RENAME[RESULT['values']['top_b']]",
+                "_x, _y = cc_arr(PREPARED[_ta]), cc_arr(PREPARED[_tb])",
+                "_ok = ~np.isnan(_x) & ~np.isnan(_y)",
+                "_x, _y = _x[_ok], _y[_ok]",
+                "_r, _n = cc_pearson(_x, _y), len(_x)",
+                "cc_put('top_r', _r, 'centred cross-products')",
+                "cc_put('top_rho', cc_pearson(cc_ranks(_x)[0], cc_ranks(_y)[0]), 'Pearson correlation of average ranks')",
+                "cc_put('top_p', cc_p_t(_r * math.sqrt((_n - 2) / (1 - _r ** 2)), _n - 2) if abs(_r) < 1 else 0.0,"
+                " 't statistic with n − 2 degrees of freedom')",
+                "cc_put('top_n', _n, 'rows with both values')"]
+    if method == "regression":
+        y = ident[v["outcome"]]
+        preds = [ident[n] for n in v["predictors"]]
+        binary = kinds.get(y) in {"binary", "binary_text"}
+        cat = [p for p in preds if kinds.get(p) in {"categorical", "binary_text"}]
+        num = [p for p in preds if p not in cat]
+        cl = ident.get(o.get("cluster")) if o.get("cluster") else None
+        return [call("cc_regression", "PREPARED", y, [("cat", p) for p in cat] + [("num", p) for p in num],
+                     num + ([] if binary else [y]), "logit" if binary else "ols", "cluster" if cl else "HC1",
+                     cluster=cl, binary=binary, standardize=num if o.get("standardize") else [], text=cat)]
+    if method == "time_trend":
+        agg = o.get("agg", "mean")
+        fn = {"mean": "cc_mean", "median": "cc_median", "sum": "np.sum", "min": "np.min", "max": "np.max",
+              "count": "len"}.get(agg)
+        if not fn:
+            return [f"cc_skip('slope', {lit('Not recomputed: the aggregation ' + str(agg) + ' has no second computation.')})"]
+        return [f"_p, _v = cc_arr(df['period_num']), cc_arr(df[{lit(ident[v['value']])}])",
+                "_ok = ~np.isnan(_v)",
+                "_per = np.unique(_p)",
+                f"_vals = np.array([float({fn}(_v[(_p == q) & _ok])) for q in _per])",
+                "_X = np.column_stack([np.ones(len(_per)), _per - _per.min()])",
+                "_fit = cc_fit(_X, _vals, 'ols', 'nonrobust')",
+                "if isinstance(_fit, str):",
+                "    cc_skip('slope', 'Not recomputed: ' + _fit + '.')",
+                "else:",
+                "    _half = float(cc_sp.stdtrit(len(_per) - 2, 0.975)) * _fit['se'][1]",
+                f"    cc_put('slope', _fit['beta'][1], {lit('least squares (SVD) on the ' + agg + ' of each period')})",
+                "    cc_put('slope_ci_low', _fit['beta'][1] - _half, 't interval, n − 2 degrees of freedom')",
+                "    cc_put('slope_ci_high', _fit['beta'][1] + _half, 't interval, n − 2 degrees of freedom')",
+                f"cc_put('first_value', _vals[0], {lit(agg + ' of the first period')})",
+                f"cc_put('last_value', _vals[-1], {lit(agg + ' of the last period')})",
+                "cc_put('pct_change', 100 * (_vals[-1] - _vals[0]) / abs(_vals[0]) if _vals[0] else float('nan'),"
+                " 'last minus first, over the first')",
+                "cc_put('n_periods', len(_per), 'distinct periods')"]
+    if method == "prediction":
+        return ["_yt, _yp, _yb = np.asarray(y_test), np.asarray(pred), np.asarray(base)",
+                "if TASK == 'classification':",
+                "    cc_put('accuracy', float(np.mean(_yt == _yp)), 'share of held-out rows predicted correctly')",
+                "    cc_put('balanced_accuracy', float(np.mean([np.mean(_yp[_yt == c] == c) for c in np.unique(_yt)])),"
+                " 'mean of the recall of each class')",
+                "    cc_put('baseline', float(np.mean(_yt == _yb)), 'share correct when always predicting the commonest class')",
+                "    _cls = sorted(set(np.asarray(y).tolist()))",
+                "    if len(_cls) == 2:",
+                "        _s = pipe.predict_proba(X_test)[:, list(pipe.classes_).index(_cls[1])]",
+                "        _pos = _yt == _cls[1]",
+                "        _r = cc_ranks(_s)[0]",
+                "        _n1, _n0 = int(_pos.sum()), int((~_pos).sum())",
+                "        cc_put('auc', (float(np.sum(_r[_pos])) - _n1 * (_n1 + 1) / 2) / (_n1 * _n0) if _n1 and _n0 else float('nan'),"
+                " 'Mann–Whitney rank formula')",
+                "else:",
+                "    _yt, _yp, _yb = _yt.astype(float), _yp.astype(float), _yb.astype(float)",
+                "    cc_put('r2', 1 - float(np.sum((_yt - _yp) ** 2)) / float(np.sum((_yt - _yt.mean()) ** 2)), '1 − SSR / SST')",
+                "    cc_put('rmse', math.sqrt(float(np.mean((_yt - _yp) ** 2))), 'root mean squared error')",
+                "    cc_put('baseline_rmse', math.sqrt(float(np.mean((_yt - _yb) ** 2))), 'root mean squared error')"]
+    if method == "clustering":
+        return ["if len(Z) <= SIL_N:",
+                "    _Z, _lab = np.asarray(Z, dtype=float), np.asarray(km.labels_)",
+                "    _ks = np.unique(_lab)",
+                "    _size = {c: int(np.sum(_lab == c)) for c in _ks}",
+                "    _s = np.zeros(len(_Z))",
+                "    for _i0 in range(0, len(_Z), 200):",
+                "        _D = np.sqrt(((_Z[_i0:_i0 + 200, None, :] - _Z[None, :, :]) ** 2).sum(axis=2))",
+                "        _mean = np.column_stack([_D[:, _lab == c].sum(axis=1) for c in _ks])",
+                "        for _j in range(len(_D)):",
+                "            _own = _lab[_i0 + _j]",
+                "            _ci = int(np.searchsorted(_ks, _own))",
+                "            if _size[_own] < 2:",
+                "                continue  # a point alone in its cluster scores 0",
+                "            _a = _mean[_j, _ci] / (_size[_own] - 1)",
+                "            _b = min(_mean[_j, i] / _size[c] for i, c in enumerate(_ks) if c != _own)",
+                "            _s[_i0 + _j] = (_b - _a) / max(_a, _b) if max(_a, _b) > 0 else 0.0",
+                "    cc_put('silhouette', float(np.mean(_s)), 'mean over rows of (b − a) / max(a, b), from all distances')",
+                "else:",
+                "    cc_skip('silhouette', 'Not recomputed: on more than 3,000 rows the score is averaged over random '",
+                "            'samples drawn by scikit-learn.')"]
+    return []

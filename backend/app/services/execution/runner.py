@@ -24,6 +24,7 @@ from ...config import settings
 from ...db import session_scope
 from ...models import Run, StoredFile, utcnow
 from ...storage import file_path, project_dir
+from . import second_way
 from .sandbox import (BACKENDS, WORKER_DIR, WORKER_SCRIPTS_DIR, Backend, ExecResult, Limits, Selection,
                       select_backend)
 
@@ -432,6 +433,10 @@ def _execute_run(run_id: str) -> None:
                 outputs = {"files": collected["files"]}
                 if result is not None:
                     outputs.update(result)
+                    if not uploaded:  # the generated programs compute their headline numbers a second way (7.1)
+                        crosscheck = second_way.compare(outputs)
+                        if crosscheck:
+                            outputs["crosscheck"] = crosscheck
                 run.outputs = outputs
                 if res.exit_code == 0 and (result is not None or uploaded) and not res.killed_reason:
                     run.status = "succeeded"
