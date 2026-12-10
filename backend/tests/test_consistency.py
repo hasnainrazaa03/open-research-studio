@@ -896,3 +896,46 @@ def test_gate_recheck_stars_said_to_test_another_hypothesis_and_tables_named_to_
         assert res["n_flags"] == 0, sentence
     doc = {"sentences": [{"text": "Table 5 reports standard errors in parentheses.", "page": 1}]}
     assert table_checks(reg(legend.strip(), title="Table 5. Earnings", label="Table 5", rows=t5), doc, None, None)["n_flags"] > 0
+
+
+def test_gate_recheck_two_ordinary_sentences_keep_real_flags_and_clauses_belong_to_their_table():
+    """The second gate re-check: a results sentence is not a statement about the stars unless the stars are its subject;
+    a row's mean is not the table's estimates; "is one of" is not a test against one; a contrast stops at a verb; in a
+    sentence naming two tables, each clause belongs to the table it names."""
+    def reg(note, label="Table 2", rows=None) -> dict:
+        return {"label": label, "page": 2, "title": f"{label}. Training and earnings", "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": ["(1)", "(2)"],
+            "rows": rows or [_row("Training", "0.300***", "0.020***", se=["(0.100)", "(0.015)"])]}}
+    legend = " * p<0.10, ** p<0.05, *** p<0.01."
+    base = "Robust standard errors in parentheses."
+    keep = ["Column (2) tests robustness by adding controls relative to column (1).",
+            "Mean (SE) of the dependent variable in the control group is in the bottom row.",
+            "Means and standard errors of the dependent variable are reported at the bottom."]
+    for extra in keep:
+        assert table_checks(reg(base + " " + extra + legend), None, None, None)["n_flags"] == 1, extra
+    for body in ("In Table 2, the training coefficient falls by half relative to column (1) but remains significant.",
+                 "In Table 2, the coefficient in column (2) remains significant compared with column (1).",
+                 "Table 2 shows significant differences between groups in weekly earnings.",
+                 "In Table 2 we ask whether the training effect is one of the main drivers of earnings growth."):
+        assert table_checks(reg(base + legend), {"sentences": [{"text": body, "page": 1}]}, None, None)["n_flags"] == 1, body
+    for extra in ("Stars denote rejection of the null that the coefficient is one.",
+                  "For the stars, the null hypothesis is that the coefficient equals one.",
+                  "Stars denote the test that the coefficients in columns (1) and (2) are equal.",
+                  "Stars denote p-values from tests of equality across treatment arms.",
+                  "Stars indicate rejection of a unit elasticity."):
+        assert table_checks(reg(base + " " + extra + legend), None, None, None)["n_flags"] == 0, extra
+    assert table_checks(reg("Note: Means (standard errors in parentheses)." + legend), None, None, None)["n_flags"] == 0
+    # Table 5 prints t statistics; Table 6's sentence compares with it
+    t5 = [_row("Training", "0.097***", "0.120***", se=["(3.73)", "(4.10)"])]
+    for sentence in ("In comparison with Table 5, Table 6 reports standard errors in parentheses.",
+                     "Relative to the main baseline results reported in Table 5, Table 6 reports standard errors in parentheses.",
+                     "Table 6 (versus Table 5) reports standard errors in parentheses.",
+                     "While Table 5 reports t-statistics, Table 6 reports standard errors in parentheses."):
+        doc = {"sentences": [{"text": sentence, "page": 1}]}
+        assert table_checks(reg(legend.strip(), label="Table 5", rows=t5), doc, None, None)["n_flags"] == 0, sentence
+        t6 = table_checks(reg(legend.strip(), label="Table 6"), doc, None, None)
+        assert t6["n_flags"] == 1, sentence                                   # Table 6's own statement still counts
+    for sentence in ("Rather than t-statistics, Table 5 reports standard errors in parentheses.",
+                     "The numbers in parentheses are standard errors rather than t statistics in Table 5."):
+        doc = {"sentences": [{"text": sentence, "page": 1}]}
+        assert table_checks(reg(legend.strip(), label="Table 5", rows=t5), doc, None, None)["n_flags"] > 0, sentence

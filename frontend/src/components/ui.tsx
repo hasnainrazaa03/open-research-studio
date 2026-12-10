@@ -190,10 +190,24 @@ export function fmtDate(iso: string | null | undefined) {
 
 /** After "Try again" the button is gone: move focus to the panel that now shows the processing (or the page title). */
 export function focusProcessing() {
-  requestAnimationFrame(() => {
-    const el = document.getElementById("processing-status") ?? document.querySelector<HTMLElement>("main h1, .page h1");
-    if (el) { if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1"); el.focus(); }
-  });
+  const focusOn = (el: HTMLElement | null) => {
+    if (!el) return;
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus();
+    if (el.id !== "processing-status") return;
+    // When the processing ends its panel goes away, and with it the focus: move on to what replaced it (an error, the
+    // next step) or the page title, unless the person has gone somewhere else meanwhile.
+    const obs = new MutationObserver(() => {
+      if (el.isConnected) return;
+      obs.disconnect();
+      if (document.activeElement && document.activeElement !== document.body) return;
+      focusOn(document.getElementById("processing-status") ?? document.querySelector<HTMLElement>(
+        '.page [role="alert"], main [role="alert"], .next-step, main h1, .page h1'));
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    window.setTimeout(() => obs.disconnect(), 15 * 60 * 1000);
+  };
+  requestAnimationFrame(() => focusOn(document.getElementById("processing-status") ?? document.querySelector<HTMLElement>("main h1, .page h1")));
 }
 
 /** A moment in this computer's time zone, with the year (the run pages' times are local too). */

@@ -107,35 +107,47 @@ OTHER_TESTS = re.compile(
     r"hochberg|yekutieli|\bfdr\b|false discovery|family[- ]?wise|\bfwer\b|\bq[- ]?values?\b|\bromano\b|westfall|"
     r"sharpened", re.I)
 # Stars that test something other than "the coefficient is zero", said in the table's own note or caption, or in a
-# sentence that names the table ("the test that the coefficient equals one", "H0: beta = 1", "the significance of the
-# difference from column (1)", "significant differences between groups").
+# sentence about the stars that names the table: against one ("the hypothesis that the coefficient equals one",
+# "H0: beta = 1", "the null that the coefficient is one").
 OTHER_NULL = re.compile(
-    r"(?i)\b(tests?|testing|tested|hypothes[ie]s|whether)\s+(that\s+|whether\s+|of\s+)?(the\s+)?(\w+\s+){0,2}?"
+    r"(?i)\b(tests?|testing|tested|hypothes[ie]s|whether|null)\s+(is\s+)?(that\s+|whether\s+|of\s+)?(the\s+)?(\w+\s+){0,2}?"
     r"(coefficients?|estimates?|effects?|elasticit(y|ies)|parameters?|betas?|β|slopes?|ratios?)\s+"
-    r"(equals?|is equal to|are equal to|=|is|are)\s*(one|1|unity)\b"
+    r"(equals?|is equal to|are equal to|=|is|are)\s*(one|1|unity)\b(?!\s+of\b)"
     r"|\bH_?[0o]\s*:\s*[^.=]{0,25}=\s*(1|one)\b"
-    r"|\bdiffer\w*\s+(significantly\s+)?from\s+(one|1|unity)\b"
-    r"|\b(significan\w*|stars?)\b[^.]{0,40}\bdifferences?\s+(from|with|to|relative to|between|across)\s+(the\s+)?"
-    r"(columns?|col\.|models?|specifications?|groups?|arms?|conditions?|treatments?|"
-    r"the\s+(control|baseline|first|previous))")
-# A comparison with another column, model or specification ("differs significantly from column (1)", "a test of
-# equality with the estimate in column (1)", "tests against column 1 estimates"): read only in a sentence about stars,
-# significance or tests.
-OTHER_NULL_COLUMN = re.compile(r"(?i)\b(differ\w*|equal\w*|against|relative\s+to|compared\s+(with|to))\s+(\w+\s+){0,4}?"
-                               r"(in\s+)?(columns?|col\.|models?|specifications?)\s*\(?\s*\d")
-STAR_CONTEXT = re.compile(r"(?i)\bstars?\b|\bsignifican|\btests?\b|\*")
-# A sentence that opens by saying the estimates are means ("Means with standard errors in parentheses", "Group means
-# (SE)"): stars beside means usually test differences between groups, not that the mean is zero. Not a row's mean
-# ("Control mean (SE) in the bottom row").
-MEANS_SE = re.compile(r"(?i)^\W*((group|sample|cell)\s+)?means?\s+(with|and)\s+(their\s+)?(standard errors?|s\.\s?e\.|ses?\b)|"
-                      r"^\W*((group|sample|cell)\s+)?means?\s*[(\[]\s*(standard errors?|s\.\s?e\.|ses?)\s*[)\]]")
+    r"|\bdiffer\w*\s+(significantly\s+)?from\s+(one|1|unity)\b")
+# Comparisons the stars may test, read only in a sentence whose subject is the stars: another column, model or group
+# ("differs significantly from column (1)", "a test of equality with the estimate in column (1)", "the coefficients in
+# columns (1) and (2) are equal", "equality across treatment arms", "significant differences between groups", "a unit
+# elasticity").
+OTHER_NULL_COLUMN = re.compile(
+    r"(?i)\b(differ\w*|equal\w*|against|relative\s+to|compared\s+(with|to))\s+(\w+\s+){0,4}?(in\s+)?(columns?|col\.|models?|"
+    r"specifications?)\s*\(?\s*\d"
+    r"|\bdifferences?\s+(from|with|to|relative to|between|across)\s+(the\s+)?(columns?|col\.|models?|specifications?|groups?|"
+    r"arms?|conditions?|treatments?|the\s+(control|baseline|first|previous))"
+    r"|\b(coefficients?|estimates?|effects?)\s+(in|across|of)\s+(the\s+)?(columns?|models?|specifications?|groups?|arms?)\b"
+    r"[^.]{0,40}\b(are|is)\s+(the\s+)?(equal|same|identical)\b"
+    r"|\bequality\s+(across|between|among|of)\s+(the\s+)?(\w+\s+)?(arms?|groups?|columns?|conditions?|treatments?|models?|"
+    r"specifications?|coefficients?)"
+    r"|\bunit(ary)?\s+(elasticit\w*|coefficients?|pass-?through|effects?)")
+STAR_SUBJECT = re.compile(r"(?i)\b(stars?|asterisks?|significance\s+(levels?|stars?|markers?|symbols?|of\s+(the\s+)?"
+                          r"(difference|test))|superscripts?|daggers?)\b")
+# A sentence that opens by saying the estimates are means with their standard errors in brackets ("Means with standard
+# errors in parentheses", "Means (standard errors in parentheses)"): stars beside means usually test differences
+# between groups. Not a row's mean ("Mean (SE) of the dependent variable in the control group is in the bottom row").
+MEANS_SE = re.compile(r"(?i)^\W*(notes?\s*[:.]\s*)?((group|sample|cell)\s+)?means?\b(\s+with|\s+and|\s*[(\[])\s*(their\s+)?"
+                      r"(standard errors?|s\.\s?e\.|ses?\b)[^.]{0,30}\b(parenthes\w*|brackets?)")
+MEANS_OF_A_ROW = re.compile(r"(?i)dependent variable|control|bottom|\brows?\b|baseline|\bmeans? of\b")
 
 
-def _other_null(text: str) -> re.Match | None:
-    """The first sentence of ``text`` that says the stars test another hypothesis (or that the estimates are means)."""
+def _other_null(text: str, body: bool = False) -> re.Match | None:
+    """The first sentence of ``text`` that says the stars test another hypothesis (or that the estimates are means).
+    In the paper's body text only sentences about the stars count."""
     for sentence in _note_sentences(text):
-        m = OTHER_NULL.search(sentence) or MEANS_SE.search(sentence) or (
-            OTHER_NULL_COLUMN.search(sentence) if STAR_CONTEXT.search(sentence) else None)
+        about_stars = STAR_SUBJECT.search(sentence)
+        if body and not about_stars:
+            continue
+        m = OTHER_NULL.search(sentence) or (OTHER_NULL_COLUMN.search(sentence) if about_stars else None) or (
+            MEANS_SE.search(sentence) if not body and not MEANS_OF_A_ROW.search(sentence) else None)
         if m:
             return m
     return None
@@ -540,7 +552,7 @@ def _test_wording(target: dict, document: dict | None, panel: str | None = None)
     me = _own_table_id(re.sub(r",\s*panel\s+\w+$", "", target.get("label") or "", flags=re.I))
     for sent in (document or {}).get("sentences", []):
         text = sent.get("text") or ""
-        m = OTHER_TESTS.search(text) or (_other_null(text) if _names_table(text, me) else None)
+        m = OTHER_TESTS.search(text) or (_other_null(text, body=True) if _names_table(text, me) else None)
         if m:
             return f"p. {sent.get('page')}: “{_quote(m.string, m)}”"
     return None
@@ -567,11 +579,16 @@ def _own_table_id(base: str) -> str | None:
     return ident
 
 
-# A table named only to compare with: "unlike Table 5", "larger than those in Table 5", "compared with the estimates in
-# Table 5", "differs from Table 5" (up to four words between, none of them another table's name).
-CONTRAST_BEFORE = re.compile(r"(?i)\b(unlike|compared\s+(with|to)|in\s+contrast\s+(with|to)|contrary\s+to|as\s+opposed\s+to|"
-                             r"relative\s+to|differ(s|ent|ing)?\s+from|rather\s+than|instead\s+of|than)"
-                             r"(\s+(?!tables?\b)[\w'’-]+){0,4}\s*$")
+# A table named only to compare with: "unlike Table 5", "compared with the estimates in Table 5", "relative to the
+# results reported in Table 5", "differs from Table 5", "(versus Table 5)", "larger than those in Table 5", "rather than
+# Table 5". The words between stop at a verb ("Coefficients that differ from zero are starred in Table 5" is about it).
+CONTRAST_BEFORE = re.compile(
+    r"(?i)(\b(unlike|compared\s+(with|to)|in\s+comparison\s+(with|to)|in\s+contrast\s+(with|to)|contrary\s+to|"
+    r"as\s+opposed\s+to|relative\s+to|differ(s|ent|ing)?\s+from|versus|vs\.?)"
+    r"(\s+(?!(tables?|are|is|were|was|be|been|being|reports?|shows?|presents?)\b)[\w'’-]+){0,6}"
+    r"|\b(rather\s+than|instead\s+of)(\s+the)?"
+    r"|\bthan(\s+(the\s+)?(those|ones?|estimates?|coefficients?|results?|values?|figures?))?"
+    r"(\s+(reported|shown|presented|given))?\s+in(\s+the)?)\s*$")
 
 
 def _names_table(text: str, me: str | None) -> bool:
@@ -579,6 +596,17 @@ def _names_table(text: str, me: str | None) -> bool:
     about Table 5)."""
     return bool(me) and any(me in ids and not CONTRAST_BEFORE.search(text[max(0, pos - 60):pos])
                             for pos, ids in _tables_named(text))
+
+
+def _clauses_about(text: str, me: str | None) -> str:
+    """A sentence that names this table and others: only its clauses that name this table (not to contrast it).
+    "While Table 5 reports t-statistics, Table 6 reports standard errors in parentheses" says nothing about Table 5's
+    brackets. Clauses that name no table are left out too, since which table they describe is unclear."""
+    named = {i for _, ids in _tables_named(text) for i in ids}
+    if not me or named <= {me}:
+        return text
+    parts = re.split(r"(?i)\s*(?:[,;:]|\bwhile\b|\bwhereas\b|\bbut\b|\band\s+(?=its\b|it\b|those\b|they\b))\s*", text)
+    return ". ".join(p for p in parts if p and _names_table(p, me)) + "."
 
 
 def _tables_named(text: str) -> list[tuple[int, set[str]]]:
@@ -680,7 +708,8 @@ def _said_of_brackets(note: str, bracketed: bool = False) -> tuple[set[str], set
             into = below if is_below else found
             prev_end = conts[i - 1][1] if i else 0
             next_start = conts[i + 1][0] if i + 1 < len(conts) else len(sentence)
-            negated = {st for st in stats if re.search(r"(?i)\bnot\s+(the\s+)?$", sentence[max(0, st[0] - 8):st[0]])}
+            negated = {st for st in stats if re.search(r"(?i)\b(not|rather\s+than|instead\s+of)\s+(the\s+)?$",
+                                                         sentence[max(0, st[0] - 16):st[0]])}
             before = [st for st in stats if prev_end <= st[0] and st[1] <= cs and st not in negated]
             after = [st for st in stats if ce <= st[0] and st[1] <= next_start and st not in negated]
             into |= {st[2] for st in before}
@@ -1333,7 +1362,8 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     looks_like_t = bool(under) and all(abs(x) >= 1.6 for x in under)
     base_id = re.sub(r",\s*panel\s+\w+$", "", target.get("label") or "", flags=re.I)
     me_ = _own_table_id(base_id)
-    about = [x.get("text") or "" for x in (document or {}).get("sentences", []) if _names_table(x.get("text") or "", me_)]
+    about = [_clauses_about(x.get("text") or "", me_) for x in (document or {}).get("sentences", [])
+             if _names_table(x.get("text") or "", me_)]
     brk: set[str] = set()
     brk_where: dict[str, str] = {}
     below_brk: set[str] = set()

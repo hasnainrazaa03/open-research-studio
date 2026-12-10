@@ -125,18 +125,26 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   const doneRef = useRef<HTMLDivElement>(null);
   const commitRef = useRef<HTMLButtonElement>(null);
   const whyRef = useRef<HTMLDivElement>(null);
+  const arrivedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!reopened) return;
-    requestAnimationFrame(() => (commitRef.current ?? whyRef.current)?.focus());
+    // Arrived from "Load the latest version": focus the line that says where the person is (never the Commit button,
+    // where a stray Space would commit), unless they moved on while the version loaded.
+    const f = focusAfterSave;
+    if (f && f.planId === plan.id) focusIfStill(f, () => arrivedRef.current ?? whyRef.current);
     markArrivalUsed(plan.id);  // used now: a second mount within 3 s still sees it, a later visit does not
   }, [reopened, plan.id]);
-  const loadLatest = () => act.run(async () => {
+  const loadLatest = () => {
     const latestId = String((act.error as ApiError).data.latest_id ?? plan.id);
-    writeDraft(latestId, expect);  // what was typed goes with the user to the newer version
-    markArrived(latestId, true);
-    onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
-    requestAnimationFrame(() => commitRef.current?.isConnected && commitRef.current.focus());  // (the same panel, kept)
-  });
+    const f = armFocusAfterSave();
+    f.planId = latestId;
+    void act.run(async () => {
+      writeDraft(latestId, expect);  // what was typed goes with the user to the newer version
+      markArrived(latestId, true);
+      onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
+      focusIfStill(f, () => arrivedRef.current?.isConnected ? arrivedRef.current : whyRef.current);  // (the same panel, kept)
+    });
+  };
   const c = plan.commitment;
   const stale = isStale(act.error);
   if (c) {
@@ -168,6 +176,7 @@ export function CommitPanel({ plan, onChanged, dirty }: { plan: PlanRec; onChang
   return (
     <Disclosure summary="Commit this plan before running it (optional)" open={reopened}>
       <div className="stack tight commit-panel">
+        {reopened && <div className="commit-why small" role="status" tabIndex={-1} ref={arrivedRef}>Version {plan.version} is loaded. Review it, then commit it if it is the plan you mean to run.</div>}
         <div className="small muted">A commitment keeps this exact plan and a record of what you had already seen. The report then lists its runs as pre-committed and every other run of this analysis as exploratory, with how its plan deviates. It is kept on this computer with this computer's clock, so it is not proof of time; share its fingerprint with someone if you need that.</div>
         <label className="small" htmlFor={`expect-${plan.id}`}><strong>What do you expect to find, and what would change your mind?</strong> (optional)</label>
         <textarea id={`expect-${plan.id}`} className="input" rows={3} maxLength={4000} value={expect} onChange={(e) => setExpect(e.target.value)} />
@@ -209,8 +218,10 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
     // The version a save made is on screen (possibly in a new component): focus its review checkbox.
     // Not used up by the first panel: the page mounts the new version more than once, so every panel for it in the
     // few seconds after the first takes the focus, and the last one keeps it.
+    // Every panel for it takes the focus while the save is still armed (however slow the server), and the last one
+    // keeps it; a click, key or scroll anywhere disarms it.
     const f = focusAfterSave;
-    if (f && f.planId === plan.id && (!f.focused || Date.now() - f.focused < 4000)) {
+    if (f && f.planId === plan.id) {
       requestAnimationFrame(() => {
         const el = confirmRef.current ?? runRef.current;
         if (el && focusAfterSave === f) { el.focus(); f.focused ??= Date.now(); }
@@ -219,19 +230,29 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   }, [plan.id, plan.etag]);
   const recover = () => {
     const f = armFocusAfterSave();
+    f.planId = latestId ?? plan.id;  // the loaded version's panel takes the focus when it mounts
     void act.run(async () => {
       onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
       focusIfStill(f, () => confirmRef.current);
     });
   };
+  const dockRef = useRef<HTMLDivElement>(null);
   const save = () => {
+    if (act.busy) return;
     const f = armFocusAfterSave();
+    // The plan's fields are locked while it saves: an edit made then would be replaced by the saved version.
+    const sections = Array.from(dockRef.current?.closest(".card")?.querySelectorAll<HTMLElement>(".plan-section") ?? []);
+    sections.forEach((el) => { el.inert = true; el.setAttribute("aria-busy", "true"); });
     void act.run(async () => {
-      const p2 = await onSave();
-      if (!p2) { if (focusAfterSave === f) focusAfterSave = null; return; }
-      moveDraft(plan.id, p2.id);
-      if (focusAfterSave === f) f.planId = p2.id;  // the new version's panel takes the focus when it mounts
-      focusIfStill(f, () => confirmRef.current);
+      try {
+        const p2 = await onSave();
+        if (!p2) { if (focusAfterSave === f) focusAfterSave = null; return; }
+        moveDraft(plan.id, p2.id);
+        if (focusAfterSave === f) f.planId = p2.id;  // the new version's panel takes the focus when it mounts
+        focusIfStill(f, () => confirmRef.current);
+      } finally {
+        sections.forEach((el) => { el.inert = false; el.removeAttribute("aria-busy"); });
+      }
     });
   };
   return (
@@ -240,7 +261,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
     <>
     {/* Outside the sticky dock: it can be long, and must not cover the plan while it is open. */}
     {(planRuns.length === 0 || plan.commitment || arrived === plan.id) && <CommitPanel key={plan.id} plan={plan} onChanged={onChanged} dirty={dirty} />}
-    <div className="stack tight approve-dock">
+    <div className="stack tight approve-dock" ref={dockRef}>
       {!stale && <ErrorBox error={act.error} />}
       <div className="approve-bar">
         {stale && latestId && (
@@ -256,7 +277,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
             plan.status === "draft" ? "Nothing runs until you approve this plan." :
               plan.status === "approved" ? `Approved${planRuns.length ? ` · ${planRuns.length} run${planRuns.length > 1 ? "s" : ""}` : ""}. Editing creates a new version; past runs keep this one.` : "This version was replaced by a newer one."}
         </div>
-        {dirty && <button className="btn" disabled={act.busy} onClick={save}>{act.busy && <Spinner />}Save changes</button>}
+        {dirty && <button className="btn" aria-disabled={act.busy} onClick={save}>{act.busy && <Spinner />}{act.busy ? "Saving…" : "Save changes"}</button>}
         {!dirty && plan.status === "draft" && (
           <>
             <label className="checkbox small"><input ref={confirmRef} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
