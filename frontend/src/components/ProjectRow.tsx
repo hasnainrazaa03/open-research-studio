@@ -6,11 +6,18 @@ import { fmtBytes, timeAgo } from "./ui";
 
 export type StatusTone = "done" | "wait" | "bad" | "run" | "idle";
 
+const STAGE_LABEL: Record<string, string> = {
+  queued: "Waiting to start", extract: "Extracting the text", profile: "Profiling the data",
+  walkthrough: "Building the walkthrough", guide: "Drafting the guide",
+};
+/** A processing stage in words (the server's stage keys are internal). */
+export const stageLabel = (stage?: string) => (stage && STAGE_LABEL[stage]) || "Processing…";
+
 /** One plain-language status per project, derived from processing state and the latest run. */
 export function projectStatus(p: Project): { label: string; tone: StatusTone } {
   const proc = p.state?.processing;
   const r = p.last_run;
-  if (proc?.status === "running") return { label: proc.stage === "queued" ? "Waiting to start" : proc.stage || "Processing…", tone: "run" };
+  if (proc?.status === "running") return { label: stageLabel(proc.stage), tone: "run" };
   if (proc?.status === "error") return { label: "Needs attention", tone: "bad" };
   if (r) {
     if (r.status === "queued" || r.status === "running") return { label: "Run in progress", tone: "run" };

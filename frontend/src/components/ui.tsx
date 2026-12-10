@@ -188,6 +188,23 @@ export function fmtDate(iso: string | null | undefined) {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+/** After "Try again" the button is gone: move focus to the panel that now shows the processing (or the page title). */
+export function focusProcessing() {
+  requestAnimationFrame(() => {
+    const el = document.getElementById("processing-status") ?? document.querySelector<HTMLElement>("main h1, .page h1");
+    if (el) { if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1"); el.focus(); }
+  });
+}
+
+/** A moment in this computer's time zone, with the year (the run pages' times are local too). */
+export function fmtDateTime(iso: string | null | undefined) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** The same moment in UTC, for a tooltip beside a local time. */
+export const utcTitle = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+
 export function timeAgo(iso: string | null | undefined) {
   if (!iso) return "";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

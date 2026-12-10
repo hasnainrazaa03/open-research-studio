@@ -134,5 +134,5 @@ def recover_interrupted_processing() -> None:
                 p.state = {**(p.state or {}), "processing": {
                     "status": "error", "stage": proc.get("stage") or "", "detail": "",
                     "error": {"message": "Processing was interrupted because the server stopped.",
-                              "hint": "Try again.", "type": "internal"},
+                              "hint": "Try again: the file itself is not at fault.", "type": "interrupted"},
                     "updated_at": iso(utcnow())}}

@@ -7,7 +7,7 @@ import { Icon } from "../../components/Icon";
 import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { StatusBadge, VerdictBadge } from "../../components/RunView";
-import { LoadError, ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs } from "../../components/ui";
+import { LoadError, ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, focusProcessing, Loading, Tabs } from "../../components/ui";
 import { useAsyncAction, useDocumentTitle, useResource } from "../../hooks";
 import type { PaperState } from "../../types";
 import GuideTab from "./Guide";
@@ -40,7 +40,7 @@ export function ProcessingPanel({ state, onRetry }: { state: PaperState; onRetry
   const stages = STAGES.filter((s) => s.key !== "profile" || state.materials.has_data);
   const idx = stages.findIndex((s) => s.key === proc.stage);
   return (
-    <div className="card card-pad stack">
+    <div className="card card-pad stack" id="processing-status" tabIndex={-1}>
       <div className="row"><span className="spinner" /><strong>{proc.stage === "queued" ? "Waiting to start…" : "Preparing your project…"}</strong><span className="small muted">{proc.detail}</span></div>
       <div className="progress-steps">
         {stages.map((s, i) => (
@@ -183,7 +183,7 @@ export default function PaperProject() {
           </div>
         </div>
 
-        <ProcessingPanel state={s} onRetry={() => retry.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })} />
+        <ProcessingPanel state={s} onRetry={() => retry.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); focusProcessing(); })} />
         <ErrorBox error={retry.error} />
 
         <PaperNext s={s} tab={tab} planId={params.get("plan")} setTab={setTab} openPlan={(pid) => setParams((q) => { q.set("tab", "reproduce"); q.set("plan", pid); return q; })} />
@@ -222,7 +222,7 @@ export default function PaperProject() {
                 <tbody>{s.runs.map((r) => (
                   <tr key={r.id} className="clickable" onClick={() => nav(`/runs/${r.id}`)}>
                     <td><Link to={`/runs/${r.id}`}>{r.title}</Link></td><td><StatusBadge run={r} /></td><td><VerdictBadge verdict={r.verdict} /></td>
-                    <td className="small muted">{r.status === "not_executed" ? "Not executed" : r.sandbox?.label}</td><td className="small subtle">{fmtDate(r.created_at)}</td>
+                    <td className="small muted">{r.status === "not_executed" ? "Not executed" : r.sandbox?.label}</td><td className="small subtle nowrap">{fmtDate(r.created_at)}</td>
                   </tr>))}</tbody>
               </table>
             </div>

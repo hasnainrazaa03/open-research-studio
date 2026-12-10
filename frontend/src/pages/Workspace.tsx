@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
-import { StatusLine } from "../components/ProjectRow";
+import { stageLabel, StatusLine } from "../components/ProjectRow";
 import { StatusBadge, VerdictBadge } from "../components/RunView";
 import { RunsTable } from "../components/RunsTable";
 import { ConfirmDialog, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Spinner, Tabs, timeAgo } from "../components/ui";
@@ -82,7 +82,7 @@ export default function Workspace() {
                       <tr key={p.id}>
                         <td><Link to={projPath(p.kind, p.id)} title={p.title}>{displayTitle(p)}</Link>{p.is_sample && <span className="badge sample" style={{ marginLeft: 6, height: 20, fontSize: 11 }}>Sample</span>}</td>
                         <td><span className={`badge ${p.kind}`}>{p.kind === "paper" ? "Paper" : "Dataset"}</span></td>
-                        <td>{proc?.status === "running" ? <span className="badge info"><span className="pulse" />{proc.stage === "queued" ? "waiting to start" : proc.stage}</span> : <StatusLine p={p} />}</td>
+                        <td>{proc?.status === "running" ? <span className="badge info"><span className="pulse" />{stageLabel(proc.stage)}</span> : <StatusLine p={p} />}</td>
                         <td>{p.last_run ? <span className="row" style={{ gap: 4 }}><StatusBadge run={p.last_run} /><VerdictBadge verdict={p.last_run.verdict} /></span> : <span className="subtle">—</span>}</td>
                         <td className="num">{p.n_files} <span className="subtle tiny">({fmtBytes(p.storage_bytes)})</span></td>
                         <td className="num">{p.n_runs}</td>

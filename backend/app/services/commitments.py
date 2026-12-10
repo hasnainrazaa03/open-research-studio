@@ -323,7 +323,7 @@ def run_status(db: Session, run: Run) -> dict | None:
     devs = deviations(c, snap, run)
     n = len(devs)
     return {"status": "exploratory", "commitment": public(c), "deviations": devs,
-            "note": (f"deviates from the plan committed on {c['committed_at'][:16].replace('T', ' ')} UTC in {n} "
+            "note": (f"deviates from the committed plan (v{c.get('plan_version')}) in {n} "
                      f"field{'s' if n != 1 else ''}.") if devs else
                     "another plan version with the same content as the commitment."}
 

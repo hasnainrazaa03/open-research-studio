@@ -8,7 +8,7 @@ import { PlanStatus } from "../../components/PlanCommon";
 import { ProjectNotes } from "../../components/Notes";
 import { NextStep, ProjectTitle, type Fact } from "../../components/ProjectHeader";
 import { ExportMenu, RunView, SandboxBadge, StatusBadge } from "../../components/RunView";
-import { LoadError, ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, Loading, Tabs, UploadProgress } from "../../components/ui";
+import { LoadError, ConfirmDialog, Dropzone, EmptyState, ErrorBox, fmtBytes, fmtDate, focusProcessing, Loading, Tabs, UploadProgress } from "../../components/ui";
 import { useAsyncAction, useDocumentTitle, useHealth, useResource } from "../../hooks";
 import type { DatasetState, PlanRec, Run } from "../../types";
 import AnalysisPlanEditor from "./AnalysisPlan";
@@ -209,11 +209,11 @@ export default function DatasetProject() {
         <div className="callout bad" style={{ marginBottom: 16 }} role="alert"><Icon name="alert" className="ic" /><div className="grow">
           <strong>{proc.error?.message}</strong><div className="small">{proc.error?.hint}</div>
           {/* A problem in the file fails the same way every time: only a stopped or crashed worker is worth retrying. */}
-          {proc.error?.type === "sandbox_unavailable" ? <>
-            <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Try again</button></div>
+          {["sandbox_unavailable", "interrupted"].includes(proc.error?.type ?? "") ? <>
+            <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); focusProcessing(); })}><Icon name="refresh" size={14} />Try again</button></div>
           </> : ["runtime_error", "resource_limit", "internal"].includes(proc.error?.type ?? "") ? <>
             <div className="small" style={{ marginTop: 6 }}>Use “Replace file” above to upload a corrected version, or try again.</div>
-            <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); })}><Icon name="refresh" size={14} />Try again</button></div>
+            <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => up.run(async () => { await api.post(`/api/projects/${p.id}/process`); await st.reload(); focusProcessing(); })}><Icon name="refresh" size={14} />Try again</button></div>
           </> : <div className="small" style={{ marginTop: 6 }}>Use “Replace file” above to upload a corrected version.</div>}
         </div></div>
       )}
@@ -347,7 +347,7 @@ export default function DatasetProject() {
                   return (<tr key={r.id} className={`clickable${on ? " selected" : ""}`} onClick={() => go("results", { run: r.id })} aria-selected={on}>
                     <td><button className="linklike" style={{ textAlign: "left" }} onClick={(e) => { e.stopPropagation(); go("results", { run: r.id }); }}>{r.title}</button>{on && <span className="small subtle"> · shown above</span>}</td>
                     <td><StatusBadge run={r} /></td>
-                    <td>{pl ? <PlanStatus plan={pl} /> : "—"}</td><td className="small subtle">{fmtDate(r.created_at)}</td></tr>);
+                    <td>{pl ? <PlanStatus plan={pl} /> : "—"}</td><td className="small subtle nowrap">{fmtDate(r.created_at)}</td></tr>);
                 })}</tbody>
               </table></div>
             </div>

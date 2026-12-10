@@ -65,7 +65,8 @@ export function NextStep({ title, children, facts = [], action, busy }: {
   title: ReactNode; children?: ReactNode; facts?: Fact[]; action?: ReactNode; busy?: boolean;
 }) {
   return (
-    <section className="next-step card" aria-label="Next step">
+    // While busy it can take the focus (after "Try again", the button that had it is gone).
+    <section className="next-step card" aria-label="Next step" id={busy ? "processing-status" : undefined} tabIndex={busy ? -1 : undefined}>
       <span className={`next-ic${busy ? " busy" : ""}`} aria-hidden="true">{busy ? <Spinner /> : <Icon name="arrow" size={16} />}</span>
       <div className="grow next-main">
         <div className="kicker">{busy ? "In progress" : "Next step"}</div>

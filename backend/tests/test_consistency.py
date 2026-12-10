@@ -846,3 +846,53 @@ def test_twelfth_round_star_flags_need_a_standard_error_statement():
     ok = [_row("x", "0.220*", "0.350***", se=["(0.100)", "(0.100)"])]
     for lg in ("*0.01<P<0.05, **0.001<P<0.01, ***P<0.001.", "* p between 0.01 and 0.05, ** p between 0.001 and 0.01, *** p < 0.001."):
         assert table_checks(reg("Standard errors in parentheses. " + lg, ok), None, None, None)["flags"] == [], lg
+
+
+def test_gate_recheck_stars_said_to_test_another_hypothesis_and_tables_named_to_compare():
+    """The Phase 6 gate re-check: other wordings of a test against one or against another column (in the note, the
+    caption or a sentence naming the table) make star findings notes; a table named only to compare with is not
+    described by the sentence; brackets after "mean" are the means' standard errors."""
+    def reg(note, title="Table 2. Training and earnings", label="Table 2", rows=None) -> dict:
+        return {"label": label, "page": 2, "title": title, "note": note, "table": {
+            "classification": "regression", "layout": "columns", "columns": ["(1)", "(2)"],
+            "rows": rows or [_row("Training", "0.300***", "0.020***", se=["(0.100)", "(0.015)"])]}}
+    legend = " * p<0.10, ** p<0.05, *** p<0.01."
+    base = "Robust standard errors in parentheses." + legend
+    assert table_checks(reg(base), None, None, None)["n_flags"] == 1          # the control: 0.020 / 0.015 = 1.33
+    for wording in ("Stars refer to a test of H0: beta = 1.", "Stars refer to tests that the coefficient is one.",
+                    "Stars test whether the elasticity equals one.",
+                    "Stars indicate whether the estimate differs significantly from column (1).",
+                    "Significance stars refer to a test of equality with the estimate in column (1).",
+                    "Stars mark estimates significantly different from the coefficient in column (1).",
+                    "Stars denote significance of tests against column 1 estimates.",
+                    "Stars indicate significant differences between groups."):
+        res = table_checks(reg(base + " " + wording), None, None, None)
+        assert res["n_flags"] == 0 and any("not rest on a two-sided test" in f["text"] for f in res["flags"]), wording
+    # Not a statement about the stars: a column comparison in a sentence with no stars, significance or tests
+    assert table_checks(reg(base + " Column (2) adds controls relative to column (1)."), None, None, None)["n_flags"] == 1
+    # The same statements in the paper's text, in a sentence that names the table
+    for sentence in ("In Table 2, stars indicate the significance of the difference from column 1.",
+                     "Throughout Table 2, stars denote tests of the hypothesis that the coefficient equals one."):
+        doc = {"sentences": [{"text": sentence, "page": 1}]}
+        assert table_checks(reg(base), doc, None, None)["n_flags"] == 0, sentence
+    doc = {"sentences": [{"text": "In Table 3, stars indicate the significance of the difference from column 1.", "page": 1}]}
+    assert table_checks(reg(base), doc, None, None)["n_flags"] == 1          # about another table
+    # A flag's possible explanations name a test against another value
+    flag = next(f for f in table_checks(reg(base), None, None, None)["flags"] if f["severity"] == "flag")
+    assert "a test against a value other than zero" in flag["text"]
+    # Means with their standard errors: stars beside means test something else
+    for title in ("Table 2. Earnings by group, Mean (S.E.)", "Table 2. Earnings by group, means (standard errors)"):
+        assert table_checks(reg(legend.strip(), title=title), None, None, None)["n_flags"] == 0, title
+    note = "Means with standard errors in parentheses. Stars indicate significant differences between groups." + legend
+    assert table_checks(reg(note), None, None, None)["n_flags"] == 0
+    # Table 5 prints t statistics and its note has only the legend; the text describes Table 6, comparing with Table 5
+    t5 = [_row("Training", "0.097***", "0.120***", se=["(3.73)", "(4.10)"])]
+    for sentence in ("Table 6 reports standard errors in parentheses, and its estimates are larger than those in Table 5.",
+                     "Compared with the estimates in Table 5, those in Table 6 are larger; standard errors are in parentheses.",
+                     "Table 6 differs from Table 5 in that it reports standard errors in parentheses.",
+                     "Unlike Table 5, Table 6 reports standard errors in parentheses."):
+        doc = {"sentences": [{"text": sentence, "page": 1}]}
+        res = table_checks(reg(legend.strip(), title="Table 5. Earnings", label="Table 5", rows=t5), doc, None, None)
+        assert res["n_flags"] == 0, sentence
+    doc = {"sentences": [{"text": "Table 5 reports standard errors in parentheses.", "page": 1}]}
+    assert table_checks(reg(legend.strip(), title="Table 5. Earnings", label="Table 5", rows=t5), doc, None, None)["n_flags"] > 0

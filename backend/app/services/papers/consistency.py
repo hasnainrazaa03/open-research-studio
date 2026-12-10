@@ -106,12 +106,41 @@ OTHER_TESTS = re.compile(
     r"\b(adjusted|corrected)|(adjusted|corrected) (for )?multiple|corrected p|bonferroni|\bholm\b|[šs]id[áa]k|benjamini|"
     r"hochberg|yekutieli|\bfdr\b|false discovery|family[- ]?wise|\bfwer\b|\bq[- ]?values?\b|\bromano\b|westfall|"
     r"sharpened", re.I)
-# Stars that test something other than "the coefficient is zero", said in the table's own note or caption ("the test
-# that the coefficient equals one", "significance of the difference from column (1)").
-OTHER_NULL = re.compile(r"(?i)\b(tests?|testing|hypothes[ie]s)\s+(that|whether|of)\s+(the\s+)?(coefficients?|estimates?|"
-                        r"effects?)\s+(equals?|is equal to|are equal to|=)\s*(one|1|unity)\b|\b(significan\w*|stars?)\b[^.]{0,40}"
-                        r"\bdifferences?\s+(from|with|to|relative to|between)\s+(the\s+)?(columns?|col\.|models?|specifications?|"
-                        r"the\s+(control|baseline|first|previous))|\bdifferent\s+from\s+(one|1|unity)\b")
+# Stars that test something other than "the coefficient is zero", said in the table's own note or caption, or in a
+# sentence that names the table ("the test that the coefficient equals one", "H0: beta = 1", "the significance of the
+# difference from column (1)", "significant differences between groups").
+OTHER_NULL = re.compile(
+    r"(?i)\b(tests?|testing|tested|hypothes[ie]s|whether)\s+(that\s+|whether\s+|of\s+)?(the\s+)?(\w+\s+){0,2}?"
+    r"(coefficients?|estimates?|effects?|elasticit(y|ies)|parameters?|betas?|β|slopes?|ratios?)\s+"
+    r"(equals?|is equal to|are equal to|=|is|are)\s*(one|1|unity)\b"
+    r"|\bH_?[0o]\s*:\s*[^.=]{0,25}=\s*(1|one)\b"
+    r"|\bdiffer\w*\s+(significantly\s+)?from\s+(one|1|unity)\b"
+    r"|\b(significan\w*|stars?)\b[^.]{0,40}\bdifferences?\s+(from|with|to|relative to|between|across)\s+(the\s+)?"
+    r"(columns?|col\.|models?|specifications?|groups?|arms?|conditions?|treatments?|"
+    r"the\s+(control|baseline|first|previous))")
+# A comparison with another column, model or specification ("differs significantly from column (1)", "a test of
+# equality with the estimate in column (1)", "tests against column 1 estimates"): read only in a sentence about stars,
+# significance or tests.
+OTHER_NULL_COLUMN = re.compile(r"(?i)\b(differ\w*|equal\w*|against|relative\s+to|compared\s+(with|to))\s+(\w+\s+){0,4}?"
+                               r"(in\s+)?(columns?|col\.|models?|specifications?)\s*\(?\s*\d")
+STAR_CONTEXT = re.compile(r"(?i)\bstars?\b|\bsignifican|\btests?\b|\*")
+# A sentence that opens by saying the estimates are means ("Means with standard errors in parentheses", "Group means
+# (SE)"): stars beside means usually test differences between groups, not that the mean is zero. Not a row's mean
+# ("Control mean (SE) in the bottom row").
+MEANS_SE = re.compile(r"(?i)^\W*((group|sample|cell)\s+)?means?\s+(with|and)\s+(their\s+)?(standard errors?|s\.\s?e\.|ses?\b)|"
+                      r"^\W*((group|sample|cell)\s+)?means?\s*[(\[]\s*(standard errors?|s\.\s?e\.|ses?)\s*[)\]]")
+
+
+def _other_null(text: str) -> re.Match | None:
+    """The first sentence of ``text`` that says the stars test another hypothesis (or that the estimates are means)."""
+    for sentence in _note_sentences(text):
+        m = OTHER_NULL.search(sentence) or MEANS_SE.search(sentence) or (
+            OTHER_NULL_COLUMN.search(sentence) if STAR_CONTEXT.search(sentence) else None)
+        if m:
+            return m
+    return None
+
+
 # The note says the shares are of those who answered (so a row's N may be smaller than the table's).
 ANSWERED = re.compile(r"\banswered\b|\bresponded\b|\bnon-?missing\b|\bvalid (percent|percentages|responses|answers|"
                       r"cases)\b|\bexcluding missing\b|\bmissing\b[^.]{0,40}\bexcluded\b|\bavailable (data|cases)\b|"
@@ -502,13 +531,18 @@ def _test_wording(target: dict, document: dict | None, panel: str | None = None)
               ("the table's headings", " ".join(heads), False),
               ("the panel heading", panel or "", False)]
     for where, text, sentences in places:
-        m = OTHER_TESTS.search(text) or (OTHER_NULL.search(text) if sentences else None)
+        m = OTHER_TESTS.search(text)
         if m:
             return f"{where}: “{_quote(text, m) if sentences else _short_quote(text, m)}”"
-    for sent in (document or {}).get("sentences", []):
-        m = OTHER_TESTS.search(sent.get("text") or "")
+        m = _other_null(text) if sentences else None
         if m:
-            return f"p. {sent.get('page')}: “{_quote(sent['text'], m)}”"
+            return f"{where}: “{_quote(m.string, m)}”"
+    me = _own_table_id(re.sub(r",\s*panel\s+\w+$", "", target.get("label") or "", flags=re.I))
+    for sent in (document or {}).get("sentences", []):
+        text = sent.get("text") or ""
+        m = OTHER_TESTS.search(text) or (_other_null(text) if _names_table(text, me) else None)
+        if m:
+            return f"p. {sent.get('page')}: “{_quote(m.string, m)}”"
     return None
 
 
@@ -533,14 +567,17 @@ def _own_table_id(base: str) -> str | None:
     return ident
 
 
+# A table named only to compare with: "unlike Table 5", "larger than those in Table 5", "compared with the estimates in
+# Table 5", "differs from Table 5" (up to four words between, none of them another table's name).
 CONTRAST_BEFORE = re.compile(r"(?i)\b(unlike|compared\s+(with|to)|in\s+contrast\s+(with|to)|contrary\s+to|as\s+opposed\s+to|"
-                             r"relative\s+to|different\s+from|rather\s+than|instead\s+of|than\s+(in\s+)?)\s*(the\s+)?$")
+                             r"relative\s+to|differ(s|ent|ing)?\s+from|rather\s+than|instead\s+of|than)"
+                             r"(\s+(?!tables?\b)[\w'’-]+){0,4}\s*$")
 
 
 def _names_table(text: str, me: str | None) -> bool:
     """The text names this table other than to contrast it ("Unlike Table 5, Table 6 reports standard errors" is not
     about Table 5)."""
-    return bool(me) and any(me in ids and not CONTRAST_BEFORE.search(text[max(0, pos - 30):pos])
+    return bool(me) and any(me in ids and not CONTRAST_BEFORE.search(text[max(0, pos - 60):pos])
                             for pos, ids in _tables_named(text))
 
 
@@ -703,7 +740,10 @@ def _named_in_text(text: str, where: str, bracketed: bool = False) -> set[str]:
         out.add("standard errors")
     if where in {"caption", "headings"}:
         # "(standard errors, not t-statistics)", "(robust standard errors)": a caption's brackets that name them
-        for inner in re.findall(r"[(\[]([^()\[\]]{1,60})[)\]]", text):
+        for mb in re.finditer(r"[(\[]([^()\[\]]{1,60})[)\]]", text):
+            inner = mb.group(1)
+            if re.search(r"(?i)\b(means?|averages?)\s*$", text[:mb.start()]):
+                continue  # "Mean (S.E.)", "means (standard errors)": the standard errors of the means
             if re.match(r"(?i)\s*((robust|clustered|heteroskedasticity-robust|bootstrapped)\s+)*(standard errors?|"
                         r"std\.? ?errors?|s\.e\.)(\W|$)", inner) or re.fullmatch(r"\s*(robust|Robust)\s+SEs?\s*", inner):
                 out.add("standard errors")
@@ -1448,8 +1488,8 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
             col = cols[ci] if ci < len(cols) else str(ci + 1)
             arith = (f"|coefficient| / SE = {b:g} / {s:g} = {b / s:.2f}; at any value they round from, z is "
                      f"{z_lo:.2f}–{z_hi:.2f}, two-sided p = {_p_normal(z_hi):.3g}–{_p_normal(z_lo):.3g}; levels: {used}")
-            because = (f" See {other_test}: the stars may not rest on a two-sided test of the printed estimate."
-                       if other_test else "")
+            because = (f" See {other_test}: the stars may not rest on a two-sided test that the printed estimate is "
+                       "zero." if other_test else "")
             top = max((lv["stars"] for lv in levels), default=0)
             defined = {lv["stars"] for lv in levels}
             if 0 < printed <= top and printed not in defined:
@@ -1475,8 +1515,8 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
                     f"{_cap(star_text(printed))} printed, but the coefficient and its standard error "
                     + (f"give at most {star_text(most)}" if most else "are not significant at any level of the legend")
                     + ("." + because if other_test else
-                       ". Possible explanations: a one-sided test, a standard error other than the one printed, or a "
-                       "typo." + (" No legend was found, so the conventional levels were assumed."
+                       ". Possible explanations: a one-sided test, a test against a value other than zero (one, or "
+                       "another column's estimate), a standard error other than the one printed, or a typo." + (" No legend was found, so the conventional levels were assumed."
                                   if legend.get("assumed") else
                                   " The paper's legend lists more stars beside weaker levels; it was read in the usual "
                                   "order (more stars, smaller p), but it may mean what it says." if reordered else "")),

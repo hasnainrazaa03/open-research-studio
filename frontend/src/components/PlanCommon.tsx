@@ -5,7 +5,7 @@ import { useAsyncAction } from "../hooks";
 import type { Exposure, PlanRec, RunLite } from "../types";
 import { CodeView } from "./CodeView";
 import { Icon } from "./Icon";
-import { Disclosure, ErrorBox, Spinner } from "./ui";
+import { Disclosure, ErrorBox, fmtDateTime, Spinner, utcTitle } from "./ui";
 
 export function PlanStatus({ plan }: { plan: Pick<PlanRec, "status" | "version"> }) {
   if (plan.status === "approved") return <span className="badge ok"><Icon name="check" size={12} stroke={2.6} />Approved · v{plan.version}</span>;
@@ -41,7 +41,7 @@ export function CodePreview({ plan, label }: { plan: PlanRec; label: string }) {
 }
 
 /** Save / approve / run controls shared by both plan editors. */
-const utcTime = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+const utcTime = (iso: string) => <span className="nowrap" title={utcTitle(iso)}>{fmtDateTime(iso)}</span>;
 
 /** What a commitment records as already seen, in words. */
 export function ExposureList({ e }: { e: Exposure }) {
@@ -51,7 +51,7 @@ export function ExposureList({ e }: { e: Exposure }) {
     <ul className="clean small exposure-list">
       <li>Data: {e.data.name ?? "—"}{e.data.version != null ? ` (version ${e.data.version})` : ""}</li>
       {e.profile_shown && <li>The data profile (it is shown when the data is added)</li>}
-      <li>Raw rows: {e.raw_rows ? `opened in the app ${e.raw_rows.times} time${e.raw_rows.times === 1 ? "" : "s"} (first ${utcTime(e.raw_rows.first)})` : "not opened in the app"}
+      <li>Raw rows: {e.raw_rows ? <>opened in the app {e.raw_rows.times} time{e.raw_rows.times === 1 ? "" : "s"} (first {utcTime(e.raw_rows.first)})</> : "not opened in the app"}
         {e.finding_rows ? `; rows behind data-quality findings shown ${e.finding_rows.times} time${e.finding_rows.times === 1 ? "" : "s"}` : ""}</li>
       <li>Earlier runs: {e.earlier_runs.length ? `${e.earlier_runs.length}${same.length ? `, ${same.length} of this analysis` : ""}${shared.length ? `; they used ${shared.join(", ")}, which this plan uses too` : ""}` : "none"}</li>
       {e.questions.length > 0 && <li>Questions asked before: {e.questions.length}</li>}
@@ -91,14 +91,22 @@ function markArrivalUsed(id: string) {
 /** Where focus goes once the page shows the version a save made (the page swaps in a new plan id after saving).
  * It waits for the new version however slow the server is (up to a minute), but is given up as soon as the person
  * moves on (a click, a key or a scroll anywhere), so focus is never pulled back from where they went. */
-let focusAfterSave: { planId: string; at: number; focused?: number } | null = null;
-function expectFocusAfterSave(planId: string) {
-  const mine = { planId, at: Date.now() };
+type FocusAfterSave = { planId: string | null; at: number; focused?: number };
+let focusAfterSave: FocusAfterSave | null = null;
+/** Armed when Save is clicked (not when the server answers), so a click, key or scroll while the save itself is slow
+ * also counts as moving on. The plan id is filled in once the save returns. */
+function armFocusAfterSave(): FocusAfterSave {
+  const mine: FocusAfterSave = { planId: null, at: Date.now() };
   focusAfterSave = mine;
   const events = ["pointerdown", "keydown", "wheel"] as const;
   const drop = () => { if (focusAfterSave === mine) focusAfterSave = null; events.forEach((e) => window.removeEventListener(e, drop, true)); };
   events.forEach((e) => window.addEventListener(e, drop, true));
   window.setTimeout(drop, 60000);
+  return mine;
+}
+/** Focus ``el`` once the next frame is drawn, unless the person moved on since ``f`` was armed. */
+function focusIfStill(f: FocusAfterSave, el: () => HTMLElement | null | undefined) {
+  requestAnimationFrame(() => { if (focusAfterSave === f) el()?.focus(); });
 }
 
 /** A new version made by saving takes over what was typed for the old one. */
@@ -209,10 +217,23 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
       });
     }
   }, [plan.id, plan.etag]);
-  const recover = () => act.run(async () => {
-    onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
-    requestAnimationFrame(() => confirmRef.current?.focus());
-  });
+  const recover = () => {
+    const f = armFocusAfterSave();
+    void act.run(async () => {
+      onChanged(await api.get<PlanRec>(`/api/plans/${latestId}`));
+      focusIfStill(f, () => confirmRef.current);
+    });
+  };
+  const save = () => {
+    const f = armFocusAfterSave();
+    void act.run(async () => {
+      const p2 = await onSave();
+      if (!p2) { if (focusAfterSave === f) focusAfterSave = null; return; }
+      moveDraft(plan.id, p2.id);
+      if (focusAfterSave === f) f.planId = p2.id;  // the new version's panel takes the focus when it mounts
+      focusIfStill(f, () => confirmRef.current);
+    });
+  };
   return (
     // The whole block sticks to the bottom of the plan (not just the bar inside it), so errors and the refusal
     // box stay next to the buttons while the plan scrolls.
@@ -235,7 +256,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
             plan.status === "draft" ? "Nothing runs until you approve this plan." :
               plan.status === "approved" ? `Approved${planRuns.length ? ` · ${planRuns.length} run${planRuns.length > 1 ? "s" : ""}` : ""}. Editing creates a new version; past runs keep this one.` : "This version was replaced by a newer one."}
         </div>
-        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const p2 = await onSave(); if (p2) { moveDraft(plan.id, p2.id); expectFocusAfterSave(p2.id); } requestAnimationFrame(() => confirmRef.current?.focus()); })}>{act.busy && <Spinner />}Save changes</button>}
+        {dirty && <button className="btn" disabled={act.busy} onClick={save}>{act.busy && <Spinner />}Save changes</button>}
         {!dirty && plan.status === "draft" && (
           <>
             <label className="checkbox small"><input ref={confirmRef} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>
