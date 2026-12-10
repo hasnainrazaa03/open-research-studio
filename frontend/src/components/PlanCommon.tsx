@@ -88,8 +88,18 @@ function markArrivalUsed(id: string) {
   const v = readArrived(id);
   if (v && !v.used) { try { sessionStorage.setItem(arrivedKey(id), JSON.stringify({ ...v, used: Date.now() })); } catch { /* storage off */ } }
 }
-/** Where focus goes once the page shows the version a save made (the page swaps in a new plan id after saving). */
-let focusAfterSave: { planId: string; at: number } | null = null;
+/** Where focus goes once the page shows the version a save made (the page swaps in a new plan id after saving).
+ * It waits for the new version however slow the server is (up to a minute), but is given up as soon as the person
+ * moves on (a click, a key or a scroll anywhere), so focus is never pulled back from where they went. */
+let focusAfterSave: { planId: string; at: number; focused?: number } | null = null;
+function expectFocusAfterSave(planId: string) {
+  const mine = { planId, at: Date.now() };
+  focusAfterSave = mine;
+  const events = ["pointerdown", "keydown", "wheel"] as const;
+  const drop = () => { if (focusAfterSave === mine) focusAfterSave = null; events.forEach((e) => window.removeEventListener(e, drop, true)); };
+  events.forEach((e) => window.addEventListener(e, drop, true));
+  window.setTimeout(drop, 60000);
+}
 
 /** A new version made by saving takes over what was typed for the old one. */
 export function moveDraft(fromId: string, toId: string) {
@@ -190,9 +200,13 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
   useEffect(() => {
     // The version a save made is on screen (possibly in a new component): focus its review checkbox.
     // Not used up by the first panel: the page mounts the new version more than once, so every panel for it in the
-    // next few seconds takes the focus, and the last one keeps it.
-    if (focusAfterSave && focusAfterSave.planId === plan.id && Date.now() - focusAfterSave.at < 4000) {
-      requestAnimationFrame(() => (confirmRef.current ?? runRef.current)?.focus());
+    // few seconds after the first takes the focus, and the last one keeps it.
+    const f = focusAfterSave;
+    if (f && f.planId === plan.id && (!f.focused || Date.now() - f.focused < 4000)) {
+      requestAnimationFrame(() => {
+        const el = confirmRef.current ?? runRef.current;
+        if (el && focusAfterSave === f) { el.focus(); f.focused ??= Date.now(); }
+      });
     }
   }, [plan.id, plan.etag]);
   const recover = () => act.run(async () => {
@@ -221,7 +235,7 @@ export function PlanActions({ plan, dirty, onSave, onChanged, runs, tone, onRun 
             plan.status === "draft" ? "Nothing runs until you approve this plan." :
               plan.status === "approved" ? `Approved${planRuns.length ? ` · ${planRuns.length} run${planRuns.length > 1 ? "s" : ""}` : ""}. Editing creates a new version; past runs keep this one.` : "This version was replaced by a newer one."}
         </div>
-        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const p2 = await onSave(); if (p2) { moveDraft(plan.id, p2.id); focusAfterSave = { planId: p2.id, at: Date.now() }; } requestAnimationFrame(() => confirmRef.current?.focus()); })}>{act.busy && <Spinner />}Save changes</button>}
+        {dirty && <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const p2 = await onSave(); if (p2) { moveDraft(plan.id, p2.id); expectFocusAfterSave(p2.id); } requestAnimationFrame(() => confirmRef.current?.focus()); })}>{act.busy && <Spinner />}Save changes</button>}
         {!dirty && plan.status === "draft" && (
           <>
             <label className="checkbox small"><input ref={confirmRef} type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I reviewed the variables, decisions and code</label>

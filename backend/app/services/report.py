@@ -539,6 +539,7 @@ def dataset_report(db: Session, project: Project) -> dict:
             def n_fmt(n) -> str:
                 return f"{n:,}" if isinstance(n, int) else _fmt(n)
             rows = [["Primary (as planned)", "", n_fmt(sw["primary"]["n_used"]), fmt(sw["primary"]["values"]), ""]]
+            all_unchanged = bool(done) and all(v.get("unchanged") for v in done)
             for v in done:
                 held = [x for x in v["holds"].values() if x is not None]
                 chs = [(k, c) for k, c in (v.get("change") or {}).items() if c]
@@ -557,8 +558,9 @@ def dataset_report(db: Session, project: Project) -> dict:
                         pct = round(r_ * 100)
                         words = f"{'relative change' if fit else 'magnitude'} " + ("0%" if pct == 0 else
                                                                                    f"{'+' if pct > 0 else '−'}{abs(pct)}%")
-                if v.get("unchanged"):
-                    change = "changed nothing: the same rows, estimates and p-values, so it says nothing about robustness"
+                if v.get("unchanged"):  # (said once, above the table, when every variant changed nothing)
+                    change = "changed nothing" if all_unchanged else ("changed nothing: the same rows, estimates and "
+                                                                      "p-values, so it says nothing about robustness")
                 elif chs and all(c["diff"] == 0 for _, c in chs):
                     change = "estimates unchanged (only the standard errors differ)"
                 else:
@@ -570,7 +572,7 @@ def dataset_report(db: Session, project: Project) -> dict:
                              v["choice"]["primary"], n_fmt(v["n_used"]), fmt(v["values"]),
                              (("yes" if all(held) else f"no ({sum(1 for x in held if not x)} of {len(held)})")
                               if held else "not judged") + (f"; {change}" if change else "")])
-            if all(v.get("unchanged") for v in done):
+            if all_unchanged:
                 res.append({"type": "paragraph", "text": "No variant of the robustness sweep changed the data or the "
                                                         "result, so the sweep says nothing about how robust it is."})
             res.append({"type": "table", "title": "Robustness sweep (exploratory: variants of choices the plan settled)",

@@ -21,6 +21,7 @@ from .access import AccessControl
 from .access import config as access_config
 from .routers import auth, datasets, notes, papers, projects, runs
 from .services import plans as _plans  # noqa: F401  (registers run post-processors)
+from .services.common import recover_interrupted_processing
 from .services.execution.runner import recover_interrupted_runs
 from .services.execution.sandbox import prepare_docker
 from .logs import RequestLog, setup_logging
@@ -50,6 +51,7 @@ async def lifespan(_app: FastAPI):
         logging.getLogger("ors").error("The server did not start: %s", exc)
         raise
     recover_interrupted_runs()
+    recover_interrupted_processing()
     # In the background: remove containers a previous server process left behind (stopped mid-run), and check
     # Docker (which builds the worker image on a new server, if ORS_WORKER_AUTOBUILD is on).
     threading.Thread(target=prepare_docker, name="ors-docker", daemon=True).start()

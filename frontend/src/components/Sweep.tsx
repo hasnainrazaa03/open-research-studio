@@ -59,6 +59,7 @@ export function SweepPanel({ run }: { run: Run }) {
   const d = sw.data;
   if (!d || (!d.variants.length && !d.proposed.length)) return null;
   const names = Object.keys(d.primary.values).slice(0, 3);
+  const allUnchanged = d.variants.length > 0 && d.variants.every((v) => v.unchanged);
   const start = () => act.run(async () => {
     await api.post<{ run_ids: string[] }>(`/api/plans/${planId}/sweep`); await sw.reload();
     requestAnimationFrame(() => document.getElementById(`sweep-${planId}`)?.focus());
@@ -72,6 +73,7 @@ export function SweepPanel({ run }: { run: Run }) {
       </div>
       <div className="small muted">The plan settled {d.variants.length + d.proposed.length} choice{d.variants.length + d.proposed.length === 1 ? "" : "s"} that could reasonably have gone another way. Each variant changes one of them and runs as its own approved plan; all are shown, none is preferred, and none replaces the planned result.</div>
       <ErrorBox error={act.error} />
+      {allUnchanged && <div className="small" role="note"><strong>No variant changed the data or the result</strong>, so this sweep says nothing about how robust the result is.</div>}
       {d.variants.length > 0 ? (
         <div className="table-wrap"><table className="table compact sweep-table">
           <caption className="sr-only">The planned result beside each variant</caption>
@@ -90,7 +92,7 @@ export function SweepPanel({ run }: { run: Run }) {
                     {!v.running && Object.values(v.change ?? {}).some((ch) => ch && ch.relative != null && Math.abs(ch.relative) >= 0.5) && <> <span className="badge warn">large change</span></>}
                     {!v.running && (() => {
                       const changes = Object.entries(v.change ?? {}).filter(([, c]) => c);
-                      if (v.unchanged) return <div className="tiny subtle">changed nothing: the same rows, estimates and p-values, so it says nothing about robustness</div>;
+                      if (v.unchanged) return <div className="tiny subtle">{allUnchanged ? "changed nothing" : "changed nothing: the same rows, estimates and p-values, so it says nothing about robustness"}</div>;
                       if (changes.length && changes.every(([, c]) => c!.diff === 0)) return <div className="tiny subtle">estimates unchanged (only the standard errors differ)</div>;
                       // The largest change, named, in words.
                       const [key, ch] = changes.sort(([, a], [, b]) => Math.abs(b!.relative ?? 0) - Math.abs(a!.relative ?? 0))[0] ?? [];
@@ -104,9 +106,8 @@ export function SweepPanel({ run }: { run: Run }) {
           </tbody>
         </table></div>
       ) : (
-        <ul className="clean small">{d.proposed.map((c) => <li key={c.id}><strong>{c.label}</strong>: as planned, {c.primary}; the variant would have them {c.variant}.</li>)}</ul>
+        <ul className="clean small">{d.proposed.map((c) => <li key={c.id}><strong>{c.label}</strong>: {keepWhole(`as planned, ${c.primary}; the variant would have them ${c.variant}.`)}</li>)}</ul>
       )}
-      {d.variants.length > 0 && d.variants.every((v) => v.unchanged) && <div className="small" role="note">No variant changed the data or the result, so this sweep says nothing about how robust the result is.</div>}
       <div className="tiny subtle">{keepWhole(d.rule)}</div>
     </section>
   );

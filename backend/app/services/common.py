@@ -117,4 +117,22 @@ def submit_job(project_id: str, fn: Callable[[str], None], label: str) -> None:
                 "hint": "Try again. If it keeps failing, check the server log.",
                 "trace": traceback.format_exc()[-2000:]})
 
+    # Recorded before it waits: at most two jobs run at a time, and a page that found no state would read the
+    # project as failed. (The job replaces this with its first stage as soon as it starts.)
+    set_processing(project_id, "running", "queued", detail=f"Waiting to start the {label}: at most two jobs run "
+                                                           "at a time")
     _jobs.submit(wrapped)
+
+
+def recover_interrupted_processing() -> None:
+    """On startup, processing left running (or waiting) by a previous server process is marked as interrupted, so
+    the page offers to try again instead of waiting for ever."""
+    with _state_lock, session_scope() as db:
+        for p in db.scalars(select(Project)):
+            proc = (p.state or {}).get("processing") or {}
+            if proc.get("status") == "running":
+                p.state = {**(p.state or {}), "processing": {
+                    "status": "error", "stage": proc.get("stage") or "", "detail": "",
+                    "error": {"message": "Processing was interrupted because the server stopped.",
+                              "hint": "Try again.", "type": "internal"},
+                    "updated_at": iso(utcnow())}}

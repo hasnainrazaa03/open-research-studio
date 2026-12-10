@@ -90,7 +90,7 @@ function ownWork(s: DatasetState) {
 function DatasetNext({ s, step, planId, go }: { s: DatasetState; step: Step; planId: string | null; go: Go }) {
   const { ownPlans, ownRuns } = ownWork(s);
   const proc = s.project.state.processing;
-  if (proc?.status === "running") return <NextStep busy title="Profiling the data">{proc.detail}. The file is read in an isolated worker; the original is never changed.</NextStep>;
+  if (proc?.status === "running") return <NextStep busy title={proc.stage === "queued" ? "Waiting to profile the data" : "Profiling the data"}>{proc.detail}. The file is read in an isolated worker; the original is never changed.</NextStep>;
   if (!s.profile) return null;
   const pr = s.profile;
   const crit = pr.warnings.filter((w) => w.severity === "critical").length;

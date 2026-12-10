@@ -10,7 +10,7 @@ export type StatusTone = "done" | "wait" | "bad" | "run" | "idle";
 export function projectStatus(p: Project): { label: string; tone: StatusTone } {
   const proc = p.state?.processing;
   const r = p.last_run;
-  if (proc?.status === "running") return { label: proc.stage || "Processing…", tone: "run" };
+  if (proc?.status === "running") return { label: proc.stage === "queued" ? "Waiting to start" : proc.stage || "Processing…", tone: "run" };
   if (proc?.status === "error") return { label: "Needs attention", tone: "bad" };
   if (r) {
     if (r.status === "queued" || r.status === "running") return { label: "Run in progress", tone: "run" };

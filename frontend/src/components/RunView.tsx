@@ -178,17 +178,17 @@ function CommitmentStandingView({ s }: { s: NonNullable<Run["commitment"]> }) {
   const c = s.commitment;
   const when = c ? `${c.committed_at.slice(0, 10)} ${c.committed_at.slice(11, 16)} UTC` : "";
   if (s.status === "pre_committed" && c) {
-    return <Callout tone="ok" icon="lock" title={`Pre-committed: this run follows “${c.plan_title}” (v${c.plan_version}) as committed on ${when}`}>
+    return <Callout tone="ok" icon="lock" title={keepWhole(`Pre-committed: this run follows “${c.plan_title}” (v${c.plan_version}) as committed on ${when}`)}>
       <div className="small">Fingerprint <span className="mono">{c.fingerprint.slice(0, 16)}…</span>{c.intact ? "" : " (the record changed since it was committed)"}. The commitment is kept on this computer with its clock: it shows what was planned, not when.</div></Callout>;
   }
   if (s.status === "before" && c) {
     return <Callout tone="neutral" icon="history" title="Made before the commitment">
-      <div className="small">This run existed when plan v{c.plan_version} was committed on {when}, and is listed in that commitment's record of what had been seen.</div></Callout>;
+      <div className="small">This run existed when plan v{c.plan_version} was committed on <span className="nowrap">{when}</span>, and is listed in that commitment's record of what had been seen.</div></Callout>;
   }
   if (!c) return <div className="small muted"><Icon name="info" size={13} /> Exploratory: no pre-commitment covers this analysis.</div>;
   return (
     <Callout tone="warn" icon="lock" title={`Exploratory: ${s.note ? s.note.charAt(0).toLowerCase() + s.note.slice(1) : "differs from the commitment"}`}>
-      <div className="small">The committed plan (v{c.plan_version}, {when}) is the pre-committed analysis; this run is reported as exploratory beside it.</div>
+      <div className="small">The committed plan (v{c.plan_version}, <span className="nowrap">{when}</span>) is the pre-committed analysis; this run is reported as exploratory beside it.</div>
       {s.deviations.length > 0 && (
         <div className="table-wrap" style={{ marginTop: 6 }}><table className="table compact sweep-table">
           <caption className="sr-only">How this run's plan deviates from the commitment</caption>

@@ -41,7 +41,7 @@ export function ProcessingPanel({ state, onRetry }: { state: PaperState; onRetry
   const idx = stages.findIndex((s) => s.key === proc.stage);
   return (
     <div className="card card-pad stack">
-      <div className="row"><span className="spinner" /><strong>Preparing your project…</strong><span className="small muted">{proc.detail}</span></div>
+      <div className="row"><span className="spinner" /><strong>{proc.stage === "queued" ? "Waiting to start…" : "Preparing your project…"}</strong><span className="small muted">{proc.detail}</span></div>
       <div className="progress-steps">
         {stages.map((s, i) => (
           <div key={s.key} className={`progress-step${i < idx ? " done" : i === idx ? " current" : ""}`}>

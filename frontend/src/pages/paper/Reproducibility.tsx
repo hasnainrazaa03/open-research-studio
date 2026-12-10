@@ -100,7 +100,7 @@ export default function Reproducibility() {
             field comes from what the runs recorded; what only you can supply (authors, DOI, the ACRe level, the
             codechecker) is left empty. Each export states what was checked and what was not.
           </p>
-          <div className="small subtle">Filled by {r.app} on {utc(r.generated_at)}. The .zip adds the programs and outputs the lists name; the input data are left out and named by their SHA-256 checksums.</div>
+          <div className="small subtle">Filled by {r.app} on <span className="nowrap">{utc(r.generated_at)}</span>. The .zip adds the programs and outputs the lists name; the input data are left out and named by their SHA-256 checksums.</div>
           {r.is_sample && <div className="sample-banner" style={{ marginTop: 12 }}><Icon name="flask" />Sample project: simulated data and a fictional paper. The computations are real; the results are not research findings.</div>}
         </header>
 
