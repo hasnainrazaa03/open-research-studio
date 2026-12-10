@@ -326,7 +326,17 @@ def _group_comparison(v, o, ident, kinds, cols) -> list[str]:
               "add_chart({'type': 'box', 'id': 'box', 'title': f'Distribution of {LABEL[Y]} by {LABEL[G]}',",
               "           'x_label': LABEL[G], 'y_label': LABEL[Y], 'data': box})",
               "samples = [s.values for _, s in df.groupby(G)[Y]]",
-              "if len(samples) == 2:",
+              "_scale = max(float(np.max(np.abs(df[Y]))), 1e-300)",
+              "if len(samples) == 2 and all(np.std(s) <= 1e-9 * _scale for s in samples):",
+              "    # Neither group varies (beyond rounding noise): the t test and the effect size are not defined.",
+              "    a, b = samples",
+              "    names = sorted(df[G].unique())",
+              "    diff = a.mean() - b.mean()",
+              "    add_metric(f'Difference in means ({names[0]} − {names[1]})', diff, 'Neither group varies, so no test is possible')",
+              "    RESULT['warnings'].append('Neither group varies: every row of each group has the same value, so the t test '",
+              "                              'and the effect size are not defined.')",
+              "    RESULT['values'].update({'test': 'none', 'diff': diff, 'groups': names})",
+              "elif len(samples) == 2:",
               "    a, b = samples",
               "    names = sorted(df[G].unique())",
               "    t, p = stats.ttest_ind(a, b, equal_var=False)",
@@ -437,7 +447,12 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
         L += ["df[Y] = df[Y].astype(float)"]
     if o.get("standardize"):
         L += ["# Option: numeric predictors standardized (mean 0, SD 1) so coefficients are per 1 SD",
-              "for c in NUMERIC:", "    df[c] = (df[c] - df[c].mean()) / df[c].std()"]
+              "for c in NUMERIC:",
+              "    if df[c].std() > 0:",
+              "        df[c] = (df[c] - df[c].mean()) / df[c].std()",
+              "    else:",
+              "        RESULT['warnings'].append(LABEL[c] + ' does not vary in the rows used, so it was not standardized '",
+              "                                  '(and its coefficient cannot be estimated).')"]
     L += [f"FORMULA = {lit(formula)}"]
     cl = ident.get(o.get("cluster")) if o.get("cluster") else None
     cov = (f"cov_type='cluster', cov_kwds={{'groups': pd.factorize(df[{lit(cl)}])[0]}}" if cl else "cov_type='HC1'")
@@ -454,13 +469,17 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
               "'Remove that predictor, or check the filters that leave it constant.')",
               "margeff = fit.get_margeff().summary_frame()",
               "RESULT['values']['model'] = 'logit'",
-              "add_metric('Pseudo R² (McFadden)', fit.prsquared)"]
+              "add_metric('Pseudo R² (McFadden)', fit.prsquared)",
+              "if not fit.mle_retvals.get('converged', True):",
+              "    RESULT['warnings'].append('The logit fit did not converge: its estimates and standard errors may be wrong.')"]
     elif binary:
         L += ["try:",
               f"    fit = smf.logit(FORMULA, data=df).fit(disp=0, {cov})",
               "except np.linalg.LinAlgError:",
               "    fail('The model cannot be estimated: a predictor is constant or a combination of the others.', "
               "'Remove that predictor, or check the filters that leave it constant.')",
+              "if not fit.mle_retvals.get('converged', True):",
+              "    RESULT['warnings'].append('The logit fit did not converge: its estimates and standard errors may be wrong.')",
               "margeff = fit.get_margeff().summary_frame()",
               "RESULT['values']['model'] = 'logit'",
               "add_metric('Pseudo R² (McFadden)', fit.prsquared)"]
@@ -898,7 +917,7 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
                 "    _va, _vb = cc_sd(_a) ** 2 / len(_a), cc_sd(_b) ** 2 / len(_b)",
                 "    _diff, _se = cc_mean(_a) - cc_mean(_b), math.sqrt(_va + _vb)",
                 "    cc_put('diff', _diff, 'difference of the two means')",
-                "if len(_keep) == 2 and _se == 0:",
+                "if len(_keep) == 2 and _se <= 1e-9 * max(1e-300, float(np.max(np.abs(_y)))):  # within rounding noise",
                 "    for _k in ('diff_ci_low', 'diff_ci_high', 'p', 'effect_size'):",
                 "        cc_skip(_k, 'Not recomputed: neither group varies, so the t statistic and the effect size are '",
                 "                'not defined (whatever the main computation shows for them).')",
@@ -955,16 +974,17 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
                 "        _ok = ~np.isnan(_x) & ~np.isnan(_y)",
                 "        cc_put(f'r:{LABEL[_a]}:{LABEL[_b]}', cc_pearson(_x[_ok], _y[_ok]), 'centred cross-products',",
                 "               label=f'Correlation of {LABEL[_a]} and {LABEL[_b]}')",
-                "_ta, _tb = RENAME[RESULT['values']['top_a']], RENAME[RESULT['values']['top_b']]",
-                "_x, _y = cc_arr(PREPARED[_ta]), cc_arr(PREPARED[_tb])",
-                "_ok = ~np.isnan(_x) & ~np.isnan(_y)",
-                "_x, _y = _x[_ok], _y[_ok]",
-                "_r, _n = cc_pearson(_x, _y), len(_x)",
-                "cc_put('top_r', _r, 'centred cross-products')",
-                "cc_put('top_rho', cc_pearson(cc_ranks(_x)[0], cc_ranks(_y)[0]), 'Pearson correlation of average ranks')",
-                "cc_put('top_p', cc_p_t(_r * math.sqrt((_n - 2) / (1 - _r ** 2)), _n - 2) if abs(_r) < 1 else 0.0,"
+                "if True:  # the strongest pair, as one step (it never reuses the loop's columns)",
+                "    _by_label = {lab: c for c, lab in LABEL.items()}",
+                "    _tx, _ty = cc_arr(PREPARED[_by_label[RESULT['values']['top_a']]]), cc_arr(PREPARED[_by_label[RESULT['values']['top_b']]])",
+                "    _tok = ~np.isnan(_tx) & ~np.isnan(_ty)",
+                "    _tx, _ty = _tx[_tok], _ty[_tok]",
+                "    _r, _n = cc_pearson(_tx, _ty), len(_tx)",
+                "    cc_put('top_r', _r, 'centred cross-products')",
+                "    cc_put('top_rho', cc_pearson(cc_ranks(_tx)[0], cc_ranks(_ty)[0]), 'Pearson correlation of average ranks')",
+                "    cc_put('top_p', cc_p_t(_r * math.sqrt((_n - 2) / (1 - _r ** 2)), _n - 2) if abs(_r) < 1 else 0.0,"
                 " 't statistic with n − 2 degrees of freedom')",
-                "cc_put('top_n', _n, 'rows with both values')"]
+                "    cc_put('top_n', _n, 'rows with both values')"]
     if method == "regression":
         y = ident[v["outcome"]]
         preds = [ident[n] for n in v["predictors"]]

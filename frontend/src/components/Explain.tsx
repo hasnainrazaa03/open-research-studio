@@ -21,11 +21,12 @@ type Ctx = { open: (ref: string) => void };
 export const ExplainContext = createContext<Ctx | null>(null);
 
 /** A number that opens where it came from (plain text where there is nothing to explain, e.g. the authors' code). */
-export function Explainable({ refKey, label, children }: { refKey: string; label: string; children: ReactNode }) {
+export function Explainable({ refKey, label, text, children }: { refKey: string; label: string; text: string; children: ReactNode }) {
   const ctx = useContext(ExplainContext);
   if (!ctx) return <>{children}</>;
+  // The name starts with the number shown, so speech and voice control can find it by what is on screen.
   return (
-    <button type="button" className="num-link" onClick={() => ctx.open(refKey)} aria-label={`Where ${label} comes from`} title="Where this number comes from">
+    <button type="button" className="num-link" onClick={() => ctx.open(refKey)} aria-label={`${text}, ${label}: where it comes from`} title="Where this number comes from">
       {children}
     </button>
   );
@@ -128,7 +129,7 @@ export function ExplainDrawer({ runId, refKey, onClose, onShowCode }: { runId: s
               </table></div>
             </section>
           )}
-          <p className="footnote">Taken from the run record: the program noted which of its lines produced each output as it ran. Nothing here is recomputed.</p>
+          <p className="footnote">{ex.tracked ? "Taken from the run record: the program noted which of its lines produced each output as it ran. Nothing here is recomputed." : "Taken from the run record. Nothing here is recomputed."}</p>
         </div>
       )}
     </Drawer>

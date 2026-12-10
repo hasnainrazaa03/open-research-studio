@@ -29,7 +29,7 @@ HELPERS = r'''
 import math
 from scipy import special as cc_sp
 
-SECOND = {"values": {}, "how": {}, "labels": {}, "skipped": {}, "notes": []}
+SECOND = {"values": {}, "how": {}, "labels": {}, "skipped": {}, "notes": [], "unreliable": {}}
 
 
 def cc_put(key, value, how, label=None):
@@ -219,20 +219,33 @@ def cc_fit(X, y, model, se, w=None, groups=None, names=None):
         Xw, yw = X * sw[:, None], y * sw
         # From the singular value decomposition of the design itself (never X'X, which squares its condition number)
         U, sv, Vt = np.linalg.svd(Xw, full_matrices=False)
-        inv = np.where(sv > 1e-15 * sv.max(), 1 / sv, 0.0)
-        beta = Vt.T @ (inv * (U.T @ yw))
+        keep = sv > 1e-15 * sv.max()
+        inv = np.where(keep, 1 / sv, 0.0)
+        P = (Vt.T * inv) @ U.T  # the pseudo-inverse of the design (k × n)
+        beta = P @ yw
         e = yw - Xw @ beta
         bread = (Vt.T * inv ** 2) @ Vt
-        scores = Xw * e[:, None]
         dof = n - rank
+        # Robust and clustered errors from the pseudo-inverse itself: bread · meat · bread would square the design's
+        # condition number and lose every digit in a nearly collinear model.
         if se == "nonrobust":
             cov = bread * float(e @ e) / dof
         elif se in ("HC0", "HC1", "HC2", "HC3"):
-            h = np.einsum("ij,jk,ik->i", Xw, bread, Xw)
+            h = np.sum(U[:, keep] ** 2, axis=1)  # leverage
             u = e ** 2 * {"HC0": np.ones(n), "HC1": np.full(n, n / dof), "HC2": 1 / (1 - h), "HC3": 1 / (1 - h) ** 2}[se]
-            cov = bread @ (Xw.T @ (Xw * u[:, None])) @ bread
-        elif se != "cluster":
+            cov = (P * u) @ P.T
+        elif se == "cluster":
+            G = int(groups.max()) + 1
+            B = np.zeros((G, k))
+            np.add.at(B, groups, (P * e).T)
+            cov = B.T @ B * (G / (G - 1)) * ((n - 1) / (n - k))
+        else:
             return f"unknown standard-error type {se}"
+        cond = float(sv.max() / sv[keep].min()) if keep.any() else float("inf")
+        if not dep and cond > 1e6 and se in ("HC2", "HC3", "cluster"):
+            notes.append(f"The model's columns are nearly collinear (condition number {cond:.1e}): {se} standard errors "
+                         "computed the usual way (from the inverse of X'X) lose precision here, so a difference in them "
+                         "is more likely the main computation's; the second works from the decomposition of the design")
         wt = w if w is not None else np.ones(n)
         ybar = float(np.sum(wt * y) / np.sum(wt))
         tss = float(np.sum(wt * (y - ybar) ** 2))
@@ -243,7 +256,7 @@ def cc_fit(X, y, model, se, w=None, groups=None, names=None):
         if dep:
             notes.append(", ".join(dep) + " is constant or a combination of the other columns: its coefficient is not "
                          "identified, and both computations report one arbitrary solution")
-    if se == "cluster":
+    if se == "cluster" and model == "logit":
         G = int(groups.max()) + 1
         S = np.zeros((G, k))
         np.add.at(S, groups, scores)
@@ -252,7 +265,8 @@ def cc_fit(X, y, model, se, w=None, groups=None, names=None):
     with np.errstate(divide="ignore", invalid="ignore"):
         stat = beta / ses
     pv = [cc_p_t(t, dof) if use_t else cc_p_z(t) for t in stat]
-    return {"beta": beta, "se": ses, "p": pv, "n": n, "r2": r2, "notes": notes, "rank": rank, "ll": loglik}
+    return {"beta": beta, "se": ses, "p": pv, "n": n, "r2": r2, "notes": notes, "rank": rank, "ll": loglik,
+            "dependent": dep}
 
 
 def cc_regression(frame, outcome, terms, numeric, model, se, weights=None, cluster=None, prefix="", n_key="n",
@@ -268,15 +282,26 @@ def cc_regression(frame, outcome, terms, numeric, model, se, weights=None, clust
     else:
         y = cc_arr(y)
     for j, nm in enumerate(names):
-        if nm in standardize:
+        if nm in standardize and X[:, j].std(ddof=1) > 0:  # (a column that does not vary is left as it is)
             X[:, j] = (X[:, j] - X[:, j].mean()) / X[:, j].std(ddof=1)
     fit = cc_fit(X, y, model, se, w, g, [pretty(nm) for nm in names])
     how = ("logit by Newton's method" if model == "logit" else "least squares (SVD)" + (", weighted" if w is not None
            else "")) + f"; {se} standard errors"
+    labels = [pretty(nm) for nm in names]
     if isinstance(fit, str):
         cc_skip(prefix or "model", "Not recomputed: " + fit + ".")
+        if "do not exist" in fit or "not identified" in fit:
+            # The main computation's numbers for this model rest on estimates that do not exist: never judged.
+            for lab in labels:
+                for kind in ("coef", "se", "p"):
+                    SECOND["unreliable"][f"{kind}:{prefix}{lab}"] = fit
+            SECOND["unreliable"][r2_key] = fit
         return
     SECOND["notes"] += [(f"Model {prefix.rstrip(':')}: " if prefix else "") + x + "." for x in fit["notes"]]
+    for lab in fit.get("dependent") or []:  # a column that is not identified: its own numbers are arbitrary
+        for kind in ("coef", "se", "p"):
+            SECOND["unreliable"][f"{kind}:{prefix}{lab}"] = (f"{lab} is constant or a combination of the other "
+                                                              "columns, so its coefficient is not identified")
     for j, nm in enumerate(names):
         label = pretty(nm)
         cc_put(f"coef:{prefix}{label}", fit["beta"][j], how)
@@ -451,6 +476,11 @@ def _is_headline(key: str, value) -> bool:
         key.startswith(HEADLINE_PREFIXES) or key in FIXED_LABELS)
 
 
+def _bare(why: str) -> str:
+    """A reason without its "Not recomputed:" prefix, for a sentence that already says so."""
+    return re.sub(r"(?i)^not recomputed:\s*", "", why).strip() or why
+
+
 def _plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
@@ -494,7 +524,8 @@ def compare(outputs: dict | None, kind: str | None = None) -> dict | None:
             continue
         why = skipped_raw.get(key)
         if why is None:
-            why = next((w for k, w in skipped_raw.items() if k.endswith(":") and key.partition(":")[2].startswith(k)),
+            rest = key.partition(":")[2]
+            why = next((w for k, w in skipped_raw.items() if k.endswith(":") and (rest.startswith(k) or rest + ":" == k)),
                        None)
         if why is None and kind != "reproduction":
             why = skipped_raw.get("model") if key.startswith(("coef:", "se:", "p:")) or key in {"n", "r2", "r2_adj",
@@ -509,8 +540,9 @@ def compare(outputs: dict | None, kind: str | None = None) -> dict | None:
         if k and k in sv:
             continue
         why = next((w for pre, w in NOT_RECOMPUTED_WHY if name.startswith(pre)), None)
-        shown_only.append({"name": name, "why": why or ("its value was not recomputed" if k else
-                                                         "no second computation for this measure")})
+        shown_only.append({"name": name, "why": why or ""})
+    unreliable = [{"key": k, "label": given.get(k) or label(k, kind), "why": str(w)}
+                  for k, w in (second.get("unreliable") or {}).items() if k in values]
     differ = [r for r in rows if r["status"] == "differ"]
     agreed = [r for r in rows if r["status"] == "agree"]
     n_done = len(differ) + len(agreed)
@@ -523,13 +555,17 @@ def compare(outputs: dict | None, kind: str | None = None) -> dict | None:
     else:
         summary = ""
     if unchecked:
-        reasons = sorted({u["why"] for u in unchecked})
+        reasons = sorted({_bare(u["why"]) for u in unchecked})
         why = (f": {reasons[0][0].lower() + reasons[0][1:]}" if len(reasons) == 1 else " (reasons listed)").rstrip(".")
         summary += (f" {_plural(len(unchecked), 'other headline number')} could not be computed a second way{why}."
                     if summary else f"No headline number could be computed a second way{why}.")
     summary = summary.strip() or "No headline number could be computed a second way."
+    if unreliable:
+        summary += (f" {_plural(len(unreliable), 'number')} of the main computation rest on estimates that are not "
+                    "reliable and are not judged (see below).")
     notes = list(second.get("notes") or [])
     return {"rows": rows, "skipped": skipped, "unchecked": unchecked, "notes": notes, "shown_only": shown_only,
+            "unreliable": unreliable, "unreliable_keys": [u["key"] for u in unreliable],
             "n_agree": len(agreed), "n_differ": len(differ), "n_unchecked": len(unchecked),
             "differ_keys": [r["key"] for r in differ], "unchecked_keys": [u["key"] for u in unchecked],
             "summary": summary, "tolerance": f"relative difference up to {REL_TOL:g} (for a coefficient, also up to "

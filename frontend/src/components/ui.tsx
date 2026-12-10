@@ -84,6 +84,7 @@ export function Drawer({ title, subtitle, onClose, children, actions }: { title:
   const close = useRef(onClose);
   close.current = onClose;
   useTabTrap(ref);
+  const openedAt = useRef(Date.now());  // (the second click of a double-click must not close it at once)
   useEffect(() => {
     // Move focus into the drawer (its title is read first) and give it back to the opener when it closes.
     const opener = document.activeElement as HTMLElement | null;
@@ -94,7 +95,7 @@ export function Drawer({ title, subtitle, onClose, children, actions }: { title:
   }, []);
   return (
     <>
-      <div className="drawer-scrim" onClick={onClose} />
+      <div className="drawer-scrim" onClick={() => { if (Date.now() - openedAt.current > 400) onClose(); }} />
       <div className="drawer" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
         <div className="drawer-head">
           <div className="grow">

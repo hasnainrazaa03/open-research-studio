@@ -46,7 +46,10 @@ def interpret(plan: dict, result: dict | None) -> dict:
         else:
             headline = (f"Average {v['outcome']} is highest in {v['top_group']} ({_f(v['top_mean'])}) and lowest in "
                         f"{v['bottom_group']} ({_f(v['bottom_mean'])}).")
-            if v.get("test") == "welch_t":
+            if v.get("test") == "none":
+                findings.append(f"Difference in means ({v['groups'][0]} − {v['groups'][1]}): {_f(v.get('diff'))}. Neither "
+                                "group varies, so no test or effect size is possible.")
+            elif v.get("test") == "welch_t":
                 findings.append(f"Difference in means ({v['groups'][0]} − {v['groups'][1]}): {_f(v['diff'])} "
                                 f"(95% CI {_f(v['diff_ci_low'])} to {_f(v['diff_ci_high'])}); Welch t-test "
                                 f"{_p(v.get('p'))}; Cohen's d = {_f(v.get('effect_size'))}.")
@@ -82,6 +85,7 @@ def interpret(plan: dict, result: dict | None) -> dict:
             return bool(cluster) and (term == cluster or term.replace("C(", "").startswith(cluster + "[")
                                       or term.replace("C(", "").startswith(cluster + ")["))
         # Significant terms, the cluster variable's last: its own standard errors rest on very few clusters.
+        pvals = {t: (pv if pv is not None else 1.0) for t, pv in pvals.items()}  # (no p: not identified)
         sig = sorted(((t, c) for t, c in coefs.items() if pvals.get(t, 1) < 0.05),
                      key=lambda x: (of_cluster(x[0]), pvals.get(x[0], 1)))
         counted = [t for t in coefs if not of_cluster(t)]
@@ -230,6 +234,13 @@ def interpret(plan: dict, result: dict | None) -> dict:
                            + (", including the row filters above" if filters else "")
                            + "; the dropped rows may differ from those kept.")
     cc = result.get("crosscheck") or {}
+    gone = sorted({u["why"] for u in cc.get("unreliable") or [] if "do not exist" in u["why"] or "estimates are not "
+                   "identified" in u["why"]})
+    if gone:
+        # The second computation found the model's estimates do not exist (separation) or are not identified: the
+        # numbers above would describe nothing, so they are not read out.
+        headline = "The model's estimates are not reliable: " + gone[0][0].lower() + gone[0][1:].rstrip(".") + "."
+        findings = []
     if cc.get("n_differ"):
         # 7.1: a number the summary may quote came out differently when computed a second way.
         names = [r["label"] for r in cc.get("rows", []) if r.get("status") == "differ"]

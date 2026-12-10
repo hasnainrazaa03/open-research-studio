@@ -341,7 +341,10 @@ def paper_report(db: Session, project: Project) -> dict:
                            "columns": ["Value", "Paper", "Reproduced", "Difference", "Tolerance", "Status"],
                            "rows": [[r.get("label"), _fmt(r.get("reported_raw", r.get("reported"))), _fmt(r.get("computed")),
                                      _fmt(r.get("difference"), 3), (r.get("tolerance") or {}).get("label", ""),
-                                     STATUS.get(r.get("status"), r.get("status")) + (" (checked against the PDF)" if r.get("verified") else "")]
+                                     STATUS.get(r.get("status"), r.get("status")) + (" (checked against the PDF)" if r.get("verified") else "")
+                                     + (" (estimate not reliable)" if r.get("unreliable") else " (computations differ)"
+                                        if r.get("disputed") else " (not computed a second way)"
+                                        if r.get("not_recomputed") else "")]
                                     for r in rows],
                            # 7.2: each reproduced value opens where it came from on the run page
                            "link_col": 2, "links": [f"/runs/{run.id}?explain={quote(r['key'], safe='')}"

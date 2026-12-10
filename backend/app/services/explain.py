@@ -133,13 +133,17 @@ def cell_keys(run: Run) -> dict[str, dict[str, str]]:
                 for col, kind in (("estimate", "coef"), ("std_err", "se"), ("p_value", "p")):
                     put(ri, col, f"{kind}:{r[idx['term']]}")
         elif tid == "summary" and run.kind == "reproduction" and "row" in idx:
+            from .papers.reproduction import row_labels
+
             a = snap.get("analysis") or {}
             g = a.get("group")
             whole = not g and a.get("whole_sample")
+            shown = row_labels(a)
             for ri, r in enumerate(rows):
-                for spec in a.get("rows") or []:
-                    if spec.get("label") != r[idx["row"]]:
-                        continue
+                specs = [sp for sp, lab in zip(a.get("rows") or [], shown) if lab == r[idx["row"]]]
+                if g and len(specs) != 1:
+                    continue  # (a label the table cannot tell apart is not tied to one statistic)
+                for spec in specs:
                     stat, var, level = spec.get("stat"), spec.get("variable"), spec.get("level")
                     base = f"stat:{stat}:{var or '_'}" + (f":{level}" if level else "")
                     if whole:
@@ -162,6 +166,12 @@ def cell_keys(run: Run) -> dict[str, dict[str, str]]:
     return out
 
 
+def _row_name(row: list) -> str:
+    """A row's name: its leading text cells ("(2) · broadband", "math · reading")."""
+    texts = [str(x) for x in row[:3] if isinstance(x, str)]
+    return " · ".join(texts[:2]) if texts else str(row[0])
+
+
 def _printed_at(run: Run, key: str, keys: dict) -> dict | None:
     for tid, m in keys.items():
         for cell, k in m.items():
@@ -170,7 +180,7 @@ def _printed_at(run: Run, key: str, keys: dict) -> dict | None:
                 t = next(x for x in (run.outputs or {}).get("tables") or [] if x.get("id") == tid)
                 row = t["rows"][int(ri)]
                 return {"table_id": tid, "title": t.get("title"), "note": t.get("note") or "", "row_index": int(ri),
-                        "row_label": " · ".join(str(x) for x in row[:2] if isinstance(x, str)) or str(row[0]),
+                        "row_label": _row_name(row),
                         "column": col, "value": row[t["columns"].index(col)]}
     return None
 
@@ -219,11 +229,15 @@ def explain(run: Run, ref: str) -> dict:
         if t is None or not ri.isdigit() or int(ri) >= len(t.get("rows") or []) or col not in (t.get("columns") or []):
             raise KeyError(ref)
         row = t["rows"][int(ri)]
+        cell = row[t["columns"].index(col)]
+        if not isinstance(cell, (int, float)) or isinstance(cell, bool):
+            raise KeyError(ref)  # only numbers are explained
         out["printed"] = {"table_id": tid, "title": t.get("title"), "note": t.get("note") or "", "row_index": int(ri),
-                          "row_label": str(row[0]), "column": col, "value": row[t["columns"].index(col)]}
+                          "row_label": _row_name(row), "column": col, "value": cell}
         key = keys.get(tid, {}).get(f"{ri}:{col}")
-        out["label"] = f"{t.get('title')}: {row[0]}, {col}"
-        out["value"] = out["printed"]["value"]
+        out["label"] = f"{t.get('title')}: {_row_name(row)}, {col}"
+        # The number as recorded (unrounded) when the cell is a recorded value; the table prints it rounded.
+        out["value"] = _value_of(run, key) if key and _value_of(run, key) is not None else cell
         if not key:
             out["code"] = [x for x in [excerpt(code_lines, (lines.get("tables") or {}).get(tid),
                                                "Writes this table (the cell is computed in the lines above it)")] if x]
@@ -232,15 +246,23 @@ def explain(run: Run, ref: str) -> dict:
     elif ref.startswith("metric:"):
         name = ref[7:]
         m = next((x for x in outputs.get("metrics") or [] if x.get("name") == name), None)
-        if m is None:
+        if m is None or not isinstance(m.get("value"), (int, float)):
             raise KeyError(ref)
         out.update({"label": name, "value": m.get("value"), "description": m.get("description") or ""})
-        out["code"] = [x for x in [excerpt(code_lines, (lines.get("metrics") or {}).get(name), "Records this metric")]
-                       if x]
+        metric_line = excerpt(code_lines, (lines.get("metrics") or {}).get(name), "Shows it as a measure")
+        mk = second_way.METRIC_KEYS.get(name) or next((v for pre, v in second_way.METRIC_PREFIX_KEYS
+                                                         if name.startswith(pre)), None)
+        if mk and mk in (outputs.get("values") or {}) and _value_of(run, mk) is not None:
+            full = explain(run, mk)  # the value the tile shows: its fit, second computation and steps
+            full.update({"ref": ref, "label": name, "description": out["description"]})
+            full["code"] = full.get("code", []) + ([metric_line] if metric_line else [])
+            return full
+        out["code"] = [metric_line] if metric_line else []
         out["steps"] = _steps(run, code_lines)
         return out
-    if key not in (outputs.get("values") or {}):
-        raise KeyError(ref)
+    if key not in (outputs.get("values") or {}) or (not ref.startswith("cell:") and _value_of(run, key) is None
+                                                     and (outputs.get("values") or {}).get(key) is not None):
+        raise KeyError(ref)  # (a recorded text value, such as a group's name, is not a number)
     out["key"] = key
     out.setdefault("label", second_way.label(key))
     out.setdefault("value", _value_of(run, key))

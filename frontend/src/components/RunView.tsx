@@ -235,13 +235,15 @@ function ComparisonPanel({ run }: { run: Run }) {
                 <tr key={r.id}>
                   <td>{r.label}{r.source?.page && <div className="tiny subtle">{r.source.label}, p. {r.source.page}</div>}</td>
                   <td className="num">{r.verified && <span className="verified-mark" title="You checked this value against the PDF before approving"><Icon name="check" size={11} stroke={2.6} /><span className="sr-only">checked against the PDF</span></span>}{r.reported_raw ?? fmtNum(r.reported, 4)}{r.origin === "entered" && <div className="tiny subtle">entered by you</div>}</td>
-                  <td className="num">{r.computed === null ? "—" : <Explainable refKey={r.key} label={`the reproduced ${r.label}`}>{fmtNum(r.computed, 5)}</Explainable>}</td>
+                  <td className="num">{r.computed === null ? "—" : <Explainable refKey={r.key} label={`reproduced ${r.label}`} text={fmtNum(r.computed, 5)}>{fmtNum(r.computed, 5)}</Explainable>}</td>
                   <td className="num">{r.difference === null ? "—" : (r.difference > 0 ? "+" : "") + (Math.abs(r.difference) < 1 ? r.difference.toFixed(5) : fmtNum(r.difference, 3))}</td>
                   <td className="small muted">{r.tolerance?.label ?? `±${r.tolerance?.value}`}</td>
                   <td className="status">
                     {r.status === "match" && <span className="badge ok"><Icon name="check" size={12} stroke={2.6} />Match</span>}
                     {r.status === "mismatch" && <span className="badge bad"><Icon name="x" size={12} stroke={2.6} />Mismatch</span>}
-                    {r.status === "not_checked" && (r.disputed
+                    {r.status === "not_checked" && (r.unreliable
+                      ? <span className="badge bad" title={r.reason}><Icon name="alert" size={12} stroke={2.4} />Not reliable</span>
+                      : r.disputed
                       ? <span className="badge bad" title={r.reason}><Icon name="alert" size={12} stroke={2.4} />Computations differ</span>
                       : <span className="badge" title={r.reason}>Not checked</span>)}
                     {r.status === "not_checked" && r.reason && <div className="tiny subtle wrap-reason">{r.reason}</div>}
@@ -298,10 +300,19 @@ function InterpretationPanel({ run }: { run: Run }) {
   );
 }
 
+function focusTitle() {
+  const h = document.querySelector<HTMLElement>("main h1, .page h1");
+  if (h) { if (!h.hasAttribute("tabindex")) h.setAttribute("tabindex", "-1"); h.focus(); }
+}
+
+/** Columns that name a row (a period, a cluster, a k) rather than hold a computed number. */
+const IDENTIFIER_COLUMN = /^(period|year|k|cluster|group|row|id)$|_id$/i;
+
 /** A result table whose numbers open where they came from. */
 function ExplainTable({ t }: { runId: string; t: NonNullable<Run["outputs"]["tables"]>[number] }) {
   const ctx = useContext(ExplainContext);
-  return <DataTable columns={t.columns} rows={t.rows} maxHeight={360} onExplain={ctx ? (ri, col) => ctx.open(`cell:${t.id}:${ri}:${col}`) : undefined} />;
+  return <DataTable columns={t.columns} rows={t.rows} maxHeight={360} explainable={(col) => !IDENTIFIER_COLUMN.test(col)}
+    onExplain={ctx ? (ri, col) => ctx.open(`cell:${t.id}:${ri}:${col}`) : undefined} />;
 }
 
 /** A number with enough significant digits to see where two computations part. */
@@ -326,7 +337,7 @@ function CrosscheckPanel({ run }: { run: Run }) {
         <tbody>{rows.map((r) => (
           <tr key={r.key}>
             <th scope="row">{r.label}{r.note && <div className="tiny subtle">{r.note}</div>}</th>
-            <td className="num" data-label="Main">{r.status === "unpaired" ? sig(r.first, digits) : <Explainable refKey={r.key} label={r.label}>{sig(r.first, digits)}</Explainable>}</td>
+            <td className="num" data-label="Main">{r.status === "unpaired" ? sig(r.first, digits) : <Explainable refKey={r.key} label={r.label} text={sig(r.first, digits)}>{sig(r.first, digits)}</Explainable>}</td>
             <td className="num" data-label="Second">{sig(r.second, digits)}</td>
             <td className="small muted" data-label="How">{r.status === "differ" ? <span className="badge bad">Differs</span> : r.status === "unpaired" ? <span className="badge">Not paired</span> : null} {r.how}</td>
           </tr>))}
@@ -355,8 +366,17 @@ function CrosscheckPanel({ run }: { run: Run }) {
           </ul>
         </div>
       )}
+      {!!cc.unreliable?.length && (
+        <div className="callout bad small"><Icon name="alert" className="ic" /><div className="grow">
+          <strong>Not reliable, so not judged</strong>
+          <ul className="clean" style={{ marginTop: 4 }}>{[...new Set(cc.unreliable.map((u) => u.why))].map((why) => {
+            const labels = cc.unreliable!.filter((u) => u.why === why).map((u) => u.label);
+            return <li key={why}>{why.charAt(0).toUpperCase() + why.slice(1)} <span className="subtle">({labels.length === 1 ? labels[0] : `${labels.length} numbers: ${labels.slice(0, 4).join("; ")}${labels.length > 4 ? "…" : ""}`})</span></li>;
+          })}</ul>
+        </div></div>
+      )}
       {!!cc.shown_only?.length && (
-        <div className="small muted">Also shown on this run but not computed a second way: {cc.shown_only.map((m) => `${m.name} (${m.why})`).join("; ")}.</div>
+        <div className="small muted">Also shown on this run but not computed a second way: {cc.shown_only.map((m) => m.why ? `${m.name} (${m.why})` : m.name).join("; ")}.</div>
       )}
       {cc.rows.length > 0 && <Disclosure summary={cc.rows.length === 1 ? "Show the number side by side" : `Show all ${cc.rows.length} numbers side by side`}>{table(cc.rows, 7)}</Disclosure>}
       <div className="footnote">The second computation is plain NumPy arithmetic written apart from the main code (it is at the end of the Code tab). It starts from the same prepared rows, so it checks the statistics, not the preparation. Two numbers agree when they differ by at most one part in a million.</div>
@@ -375,7 +395,10 @@ function ResultsBody({ run }: { run: Run }) {
           {o.metrics.map((m) => (
             <div key={m.name} className="metric">
               <div className="k">{m.name}</div>
-              <div className="v num"><Explainable refKey={`metric:${m.name}`} label={m.name}>{/p-value/i.test(m.name) && typeof m.value === "number" && m.value < 0.001 ? "< 0.001" : fmtNum(m.value as number, 3)}</Explainable></div>
+              <div className="v num">{(() => {
+                const shown = /p-value/i.test(m.name) && typeof m.value === "number" && m.value < 0.001 ? "< 0.001" : fmtNum(m.value as number, 3);
+                return typeof m.value === "number" ? <Explainable refKey={`metric:${m.name}`} label={m.name} text={shown}>{shown}</Explainable> : shown;
+              })()}</div>
               {m.description && <div className="d">{m.description}</div>}
             </div>
           ))}
@@ -517,11 +540,12 @@ function Provenance({ run }: { run: Run }) {
   );
 }
 
-export function RunView({ run, compact = false, extra, explain: initialExplain }: { run: Run; compact?: boolean; extra?: ReactNode; explain?: string | null }) {
+export function RunView({ run, compact = false, extra, explain: initialExplain, onExplainClosed }: { run: Run; compact?: boolean; extra?: ReactNode; explain?: string | null; onExplainClosed?: () => void }) {
   const [tab, setTab] = useState<"results" | "code" | "logs" | "provenance">("results");
   // 7.2: the number whose origin is open, and the lines it pointed to in the Code tab.
   const [explain, setExplain] = useState<string | null>(initialExplain ?? null);
   const [codeFocus, setCodeFocus] = useState<Excerpt | null>(null);
+  const codeStatusRef = useRef<HTMLDivElement>(null);
   const explainCtx = useMemo(() => (run.status === "succeeded" && run.code_origin !== "uploaded"
     ? { open: (ref: string) => setExplain(ref) } : null), [run.status, run.code_origin]);
   const active = run.status === "queued" || run.status === "running";
@@ -541,8 +565,14 @@ export function RunView({ run, compact = false, extra, explain: initialExplain }
     <ExplainContext.Provider value={explainCtx}>
     <div className="stack loose">
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
-      {explain && explainCtx && <ExplainDrawer runId={run.id} refKey={explain} onClose={() => setExplain(null)}
-        onShowCode={(ex) => { setExplain(null); setCodeFocus(ex); setTab("code"); }} />}
+      {explain && explainCtx && <ExplainDrawer runId={run.id} refKey={explain}
+        onClose={() => {
+          setExplain(null);
+          onExplainClosed?.();
+          // Opened from a link, there is no number to return to: the page title takes the focus.
+          requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) focusTitle(); });
+        }}
+        onShowCode={(ex) => { setExplain(null); onExplainClosed?.(); setCodeFocus(ex); setTab("code"); requestAnimationFrame(() => codeStatusRef.current?.focus()); }} />}
       {used && current && used.file_id !== current.file_id && (
         <Callout tone="warn" title="This run used an earlier data file">
           It ran on {used.name} (version {used.version}); the project now uses {current.name} (version {current.version}). Its results describe the earlier file.
@@ -606,7 +636,7 @@ export function RunView({ run, compact = false, extra, explain: initialExplain }
                 <span>{run.code_origin === "template" ? "This is the exact script that ran. Comments in [brackets] show the evidence behind each step." : "Code supplied with the paper (read-only)."}</span>
                 <button className="btn xs" onClick={() => navigator.clipboard?.writeText(run.code)}>Copy</button>
               </div>
-              {codeFocus && <div className="small muted" role="status">Lines {codeFocus.start}–{codeFocus.end} are highlighted: {codeFocus.purpose.toLowerCase()}.</div>}
+              {codeFocus && <div className="small muted" tabIndex={-1} ref={codeStatusRef}>Lines {codeFocus.start}–{codeFocus.end} are highlighted: {codeFocus.purpose.toLowerCase()}.</div>}
               <CodeView code={run.code} maxHeight={compact ? 420 : 640} label="Code that ran" highlightLine={codeFocus?.line} highlightRange={codeFocus ? [codeFocus.start, codeFocus.end] : undefined} />
             </div>
           )}

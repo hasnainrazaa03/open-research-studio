@@ -36,7 +36,7 @@ def test_no_second_computation_means_no_crosscheck_and_unrecomputed_numbers_are_
                                                      "why": "Not recomputed: sampled."}]
     assert cc["unchecked"] == [{"key": "silhouette", "label": "Silhouette score", "why": "Not recomputed: sampled."}]
     assert cc["summary"] == ("The one headline number recomputed came out the same when computed a second way. 1 other "
-                             "headline number could not be computed a second way: not recomputed: sampled.")
+                             "headline number could not be computed a second way: sampled.")
     assert {m["name"] for m in cc["shown_only"]} == {"Silhouette score", "Cross-validated R² (train)", "Mean"}
     assert next(m for m in cc["shown_only"] if m["name"].startswith("Cross"))["why"] == "a refit on resampled training rows"
     # A model that could not be recomputed: every number of it is counted, with the model's reason
@@ -85,7 +85,8 @@ def test_a_value_whose_computations_differ_is_never_counted_as_a_match():
     se = next(r for r in bad["rows"] if r["key"] == "se:(1):x")
     assert se["status"] == "not_checked" and se["disputed"] and "computed a second way" in se["reason"]
     assert bad["verdict"] == "partial" and bad["n_matched"] == 1 and bad["n_checked"] == 1 and bad["n_disputed"] == 1
-    assert "1 value came out differently when computed a second way and was not judged" in bad["summary"]
+    assert bad["summary"] == ("The one judged value matches the paper, but 1 value came out differently when computed "
+                              "a second way, so not all were judged.")
     # A mismatching value elsewhere: the dispute is still said once
     plan2 = _plan([("coef:(1):x", 0.9), ("se:(1):x", 0.1)])
     mixed = compare(plan2, {"values": values, "crosscheck": {"differ_keys": ["se:(1):x"]}}, "succeeded")
@@ -108,3 +109,24 @@ def test_unrecomputed_values_are_said_and_disputed_p_values_withhold_the_conclus
     assert r2["status"] == "match" and "checks" not in r2 and "not judged" in r2["checks_withheld"]
     assert "checks" in r1
     assert "1 more coefficient was not judged" in (cmp["conclusion"] or {}).get("text", "")
+
+
+def test_values_resting_on_estimates_that_do_not_exist_are_never_judged():
+    plan = _plan([("coef:(1):x", 0.5), ("coef:(2):x", 0.4)])
+    values = {"coef:(1):x": 0.5001, "se:(1):x": 0.1, "p:(1):x": 0.001, "coef:(2):x": 0.4001, "se:(2):x": 0.1,
+              "p:(2):x": 0.001}
+    why = "some rows are predicted perfectly (separation): the logit estimates do not exist"
+    cc = {"differ_keys": [], "unchecked_keys": ["coef:(2):x", "se:(2):x", "p:(2):x"],
+          "unreliable": [{"key": k, "label": k, "why": why} for k in ("coef:(2):x", "se:(2):x", "p:(2):x")]}
+    cmp = compare(plan, {"values": values, "crosscheck": cc}, "succeeded")
+    r1, r2 = cmp["rows"]
+    assert r1["status"] == "match" and r2["status"] == "not_checked" and r2["unreliable"] and not r2.get("not_recomputed")
+    assert r2["reason"].startswith("Not judged: some rows are predicted perfectly")
+    assert cmp["verdict"] == "partial" and "rests on estimates that do not exist" in cmp["summary"]
+    # The second computation's own record of them
+    out = _outputs({"coef:(2):x": 0.4, "r2:(2)": 1.0}, {}, {"(2):": "Not recomputed: " + why + "."})
+    out["second"]["unreliable"] = {"coef:(2):x": why, "r2:(2)": why, "se:(2):gone": why}
+    res = second_way.compare(out, "reproduction")
+    assert {u["key"] for u in res["unreliable"]} == {"coef:(2):x", "r2:(2)"}    # only numbers the run reported
+    assert "rest on estimates that are not reliable" in res["summary"]
+    assert {u["why"] for u in res["unchecked"]} == {"Not recomputed: " + why + "."}  # n and R² keep the model's reason

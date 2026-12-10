@@ -154,6 +154,8 @@ export interface Crosscheck {
   notes?: string[];
   /** Measures shown on the run that have no second computation. */
   shown_only?: { name: string; why: string }[];
+  /** Numbers of the main computation resting on estimates that do not exist or are not identified: never judged. */
+  unreliable?: { key: string; label: string; why: string }[];
   n_unchecked?: number;
   n_agree: number;
   n_differ: number;
@@ -183,6 +185,8 @@ export interface ComparisonRow {
   disputed?: boolean;
   /** No second computation of this value (see the run's Computed two ways). */
   not_recomputed?: boolean;
+  /** Its estimate does not exist (separation) or is not identified: shown, never judged. */
+  unreliable?: boolean;
   /** The conclusion check is not judged: its standard error or p-value came out differently computed a second way. */
   checks_withheld?: string;
   /** Coefficients: does the reproduction reach the same conclusion? (services/papers/verdicts.py) */

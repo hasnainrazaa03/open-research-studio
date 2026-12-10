@@ -578,7 +578,12 @@ def test_explain_numbers_of_a_dataset_analysis(profile, assets):
     assert any(s["notes"] for s in e["steps"])                      # the listwise-deletion decision, at least
     m = explain(run, "metric:R²")
     assert m["value"] == next(x["value"] for x in result["metrics"] if x["name"] == "R²")
-    assert "add_metric('R²'" in m["code"][0]["text"]
+    assert any("add_metric('R²'" in c["text"] for c in m["code"]) and "fit = smf.ols" in m["code"][0]["text"]
+    assert m["second"]["status"] == "agree" and m["label"] == "R²"           # the tile gets the whole explanation
+    with pytest.raises(KeyError):
+        explain(run, "cell:coefficients:1:term")                               # a text cell is not a number
+    with pytest.raises(KeyError):
+        explain(run, "model")                                                  # nor a recorded text value
     ck = cell_keys(run)
     assert set(ck["coefficients"].values()) >= {k for k in result["values"] if k.startswith(("coef:", "se:", "p:"))}
     other = explain(run, "cell:vif:0:VIF") if any(t["id"] == "vif" for t in result["tables"]) else None
@@ -599,9 +604,13 @@ def _run_plan_on(name: str, text: str, plan: dict, profile: dict) -> dict:
 
 
 def _regression_plan(name: str, outcome: str, predictors: list[str], profile: dict, **options) -> dict:
-    out, _ = assess("Which factors are associated with revenue?", profile,
-                    {"file_id": name, "name": f"{name}.csv", "sha256": "x"})
-    plan = out["plan"]
+    plan = None
+    for col in [outcome, "revenue"] + [c["name"] for c in profile["columns"]]:  # any question that drafts a plan
+        out, _ = assess(f"Which factors are associated with {col}?", profile,
+                        {"file_id": name, "name": f"{name}.csv", "sha256": "x"})
+        if out["plan"]:
+            plan = out["plan"]
+            break
     assert plan, out
     plan["method"] = "regression"
     plan["variables"] = {"outcome": outcome, "predictors": predictors}
@@ -664,4 +673,55 @@ def test_second_computation_on_awkward_but_legitimate_models():
     keys = {r["key"] for r in cc["rows"] if r["status"] == "agree"}
     assert {"mean:a", "mean:b", "diff", "top_mean", "bottom_mean"} <= keys, cc
     assert not any(s["key"] == "check" for s in cc["skipped"])
-    assert any(u["key"] == "p" and "neither group varies" in u["why"] for u in cc["unchecked"])
+    assert res["values"]["test"] == "none" and "p" not in res["values"]      # no test where nothing varies
+    assert any(s["key"] == "p" and "neither group varies" in s["why"] for s in cc["skipped"])
+
+
+def test_second_computation_on_ill_conditioned_and_degenerate_data():
+    """The 7.1 re-check: robust errors in a nearly collinear model agree (both from the decomposition of the design);
+    a correlation with a column named Intercept checks the right pair; groups that vary only by rounding noise get no
+    test; a column left constant does not crash the summary; a model whose estimates do not exist is not read out."""
+    import random
+
+    rnd = random.Random(11)
+    rows = ["yv,x1,x2,z,Intercept,out,band,grp,noisy,sep_x,sep_y"]
+    for i in range(400):
+        x1, z = rnd.gauss(0, 1), rnd.gauss(0, 1)
+        icpt = rnd.gauss(0, 1)
+        sep_x = rnd.gauss(0, 1)
+        rows.append(f"{1 + x1 + z + rnd.gauss(0, 1):.6f},{x1:.9f},{x1 + rnd.gauss(0, 1e-6):.12f},{z:.6f},{icpt:.6f},"
+                    f"{icpt + rnd.gauss(0, 0.5):.6f},{'low' if i % 2 else 'high'},{'A' if i < 7 else 'B'},"
+                    f"{0.1 if i < 7 else 0.3},{sep_x:.6f},{int(sep_x > 0)}")
+    text = "\n".join(rows) + "\n"
+    prof = _profile_csv("ill", text)
+    res = _run_plan_on("ill", text, _regression_plan("ill", "yv", ["x1", "x2", "z"], prof), prof)
+    cc = res["crosscheck"]
+    assert cc["n_differ"] == 0, [r for r in cc["rows"] if r["status"] == "differ"]      # HC1, condition number ~1e6
+    out, _ = assess("Is there a relationship between Intercept and out?", prof, {"file_id": "ill", "name": "ill.csv", "sha256": "x"})
+    plan = out["plan"]
+    plan["method"], plan["variables"] = "correlation", {"variables": ["Intercept", "out", "z"]}
+    res = _run_plan_on("ill", text, plan, prof)
+    assert res["crosscheck"]["n_differ"] == 0 and not res["crosscheck"]["unchecked"], res["crosscheck"]
+    assert res["values"]["top_a"] == "Intercept (column)"
+    # Groups of 0.1 and 0.3 (float noise): no t test, no effect size
+    out, _ = assess("How does yv differ by grp?", prof, {"file_id": "ill", "name": "ill.csv", "sha256": "x"})
+    plan = out["plan"]
+    plan["method"], plan["variables"] = "group_comparison", {"outcome": "noisy", "group": "grp"}
+    plan["column_types"] = {**(plan.get("column_types") or {}), "noisy": "numeric"}
+    res = _run_plan_on("ill", text, plan, prof)
+    assert res["values"]["test"] == "none" and "effect_size" not in res["values"] and res["crosscheck"]["n_differ"] == 0
+    assert "no test or effect size" in " ".join(interpret(plan, res)["findings"])
+    # A filter that leaves a predictor constant: the summary is written, the column is said to be not identified
+    plan = _regression_plan("ill", "yv", ["x1", "band"], prof)
+    plan["column_types"] = {**(plan.get("column_types") or {}), "band": "categorical"}
+    plan.setdefault("preprocessing", {})["filters"] = [{"column": "band", "op": "==", "value": "low"}]
+    res = _run_plan_on("ill", text, plan, prof)
+    summary = interpret(plan, res)
+    assert summary["headline"] and res["crosscheck"]["n_differ"] == 0
+    # Separation: the estimates do not exist, so the summary does not read them out
+    plan = _regression_plan("ill", "sep_y", ["sep_x"], prof)
+    res = _run_plan_on("ill", text, plan, prof)
+    cc = res["crosscheck"]
+    assert cc["unreliable"] and all("do not exist" in u["why"] for u in cc["unreliable"])
+    summary = interpret(plan, res)
+    assert summary["headline"].startswith("The model's estimates are not reliable") and not summary["findings"]

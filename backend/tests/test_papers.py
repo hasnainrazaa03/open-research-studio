@@ -370,3 +370,27 @@ def test_a_logit_that_cannot_be_estimated_says_why_and_its_fit_is_explained(samp
     else:  # where it does not (numerics differ by platform), the second computation says so
         cc = second_way.compare(out["result"], "reproduction")
         assert any("female is constant" in s["why"] for s in cc["skipped"]) and cc["n_unchecked"] > 0, cc
+
+
+def test_a_repeated_row_label_in_a_group_table_is_kept_apart(sample, assets):
+    """Two rows with the same label in a group table each carry their statistic, so the table keeps both and a cell
+    explains its own statistic."""
+    from app.models import Run
+    from app.services.explain import cell_keys, explain
+
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-1"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    age = next(r for r in plan["analysis"]["rows"] if r.get("variable") == "age")
+    plan["analysis"]["rows"].append({**age, "stat": "median"})
+    code = generate_code(plan)
+    result = _run_code(code, assets)
+    labels = [r[0] for r in next(t for t in result["tables"] if t["id"] == "summary")["rows"]]
+    assert f"{age['label']} (mean)" in labels and f"{age['label']} (median)" in labels
+    run = Run(id="r4", kind="reproduction", code=code, outputs=result, plan_snapshot=plan, status="succeeded",
+              code_origin="template", comparison={})
+    ck = cell_keys(run)["summary"]
+    ri = labels.index(f"{age['label']} (median)")
+    col = next(c for c in next(t for t in result["tables"] if t["id"] == "summary")["columns"][1:])
+    key = ck[f"{ri}:{col}"]
+    assert key.startswith("stat:median:age") and explain(run, f"cell:summary:{ri}:{col}")["key"] == key

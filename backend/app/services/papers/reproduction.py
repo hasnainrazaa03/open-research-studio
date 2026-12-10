@@ -745,6 +745,19 @@ def _is_number(x) -> bool:
         return False
 
 
+def row_labels(analysis: dict) -> list[str]:
+    """The printed label of each summary row. In a group table (one column per group) two rows with the same label
+    would collapse into one: each then carries its statistic ("Age (median)")."""
+    rows = analysis.get("rows") or []
+    if not analysis.get("group"):
+        return [r.get("label", "") for r in rows]
+    labels = [r.get("label", "") for r in rows]
+    out = []
+    for r, lab in zip(rows, labels):
+        out.append(f"{lab} ({STAT_LABEL.get(r.get('stat'), r.get('stat'))})" if labels.count(lab) > 1 else lab)
+    return out
+
+
 def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
     data = plan["materials"]["data"]
     a = plan["analysis"]
@@ -882,7 +895,9 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                     L.append(f"    fit = smf.logit({lit(formula)}, data=df).fit(disp=0{', ' + fit_args[0] if fit_args else ''})")
                 L += ["except np.linalg.LinAlgError:",
                       f"    fail({lit('Model ' + str(m['name']) + ' cannot be estimated: in the analytic sample a variable is constant or a combination of the others.')}, "
-                      "'Check the filters (a filter on a model variable leaves it constant) and the model terms.')"]
+                      "'Check the filters (a filter on a model variable leaves it constant) and the model terms.')",
+                      "if not fit.mle_retvals.get('converged', True):",
+                      f"    RESULT['warnings'].append({lit('The logit fit of model ' + str(m['name']) + ' did not converge: its estimates and standard errors may be wrong.')})"]
             elif weight:
                 L.append(f"fit = smf.wls({lit(formula)}, data=df, weights=to_number(df[{lit(ident[weight])}]))"
                          f".fit({', '.join(fit_args)})")
@@ -965,7 +980,8 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                         "val = 100 * x.mean()" if frame == "grp" else f"val = {stat_code.get(stat, 'x.mean()')}"]
             return [f"x = to_number({frame}[{lit(ident[var])}])", f"val = {stat_code.get(stat, 'x.mean()')}"]
 
-        for r in a["rows"]:
+        for r, shown in zip(a["rows"], row_labels(a)):
+            r = {**r, "label": shown}
             stat, var, level = r["stat"], r.get("variable"), r.get("level")
             key_base = f"stat:{stat}:{var or '_'}" + (f":{level}" if level else "")
             L.append(f"# {comment(r['label'])}: {stat}" + (f" of {comment(var)}" if var else "") +
@@ -1047,6 +1063,7 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     cc = (outputs or {}).get("crosscheck") or {}
     disputed = set(cc.get("differ_keys") or [])
     unchecked = set(cc.get("unchecked_keys") or [])
+    unreliable = {u["key"]: u["why"] for u in cc.get("unreliable") or []}
     rows = []
     for c in plan.get("comparisons", []):
         computed = values.get(c["key"])
@@ -1072,12 +1089,17 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
                 row["status"], row["disputed"] = "not_checked", True
                 row["reason"] = ("This value came out differently when computed a second way, so it is not judged "
                                  "against the paper.")
-        if c["key"] in unchecked and run_status == "succeeded":
+            elif c["key"] in unreliable:
+                # The second computation found the estimate does not exist (separation) or is not identified.
+                row["status"], row["disputed"], row["unreliable"] = "not_checked", True, True
+                why = unreliable[c["key"]]
+                row["reason"] = f"Not judged: {why[0].lower() + why[1:]}."
+        if c["key"] in unchecked and run_status == "succeeded" and not row.get("unreliable"):
             row["not_recomputed"] = True
         # The conclusion check rests on the coefficient, its standard error and p-value: not judged when any of them
         # came out differently when computed a second way.
         trio = {f"{k}:{c['key'].partition(':')[2]}" for k in ("coef", "se", "p")} if c["key"].startswith("coef:") else set()
-        if trio & disputed and not row.get("disputed"):
+        if trio & (disputed | set(unreliable)) and not row.get("disputed"):
             row["checks_withheld"] = ("Its standard error or p-value came out differently when computed a second way, "
                                       "so whether the conclusion is the same is not judged.")
         if run_status == "succeeded" and not row.get("disputed") and not row.get("checks_withheld"):
@@ -1088,6 +1110,18 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     checked = [r for r in rows if r["status"] in {"match", "mismatch"}]
     matched = [r for r in checked if r["status"] == "match"]
     n_disputed = sum(1 for r in rows if r.get("disputed"))
+    n_unreliable = sum(1 for r in rows if r.get("unreliable"))
+
+    def withheld(also: str = "") -> str:
+        """Why values were not judged: their two computations differ, or their estimates do not exist."""
+        parts = []
+        if n_disputed - n_unreliable:
+            k = n_disputed - n_unreliable
+            parts.append(f"{k} value{'s' if k != 1 else ''} came out differently when computed a second way")
+        if n_unreliable:
+            parts.append(f"{n_unreliable} value{'s' if n_unreliable != 1 else ''} rest{'s' if n_unreliable == 1 else ''} "
+                         "on estimates that do not exist or are not identified")
+        return " and ".join(parts) + also
     # Rows of the printed table left out of the plan (and not added back by hand since).
     compared_rows = {((c.get("source") or {}).get("row") or "") for c in plan.get("comparisons", [])}
     skipped = [x for x in plan.get("not_compared", []) if x.get("n_values") and x["row"] not in compared_rows]
@@ -1102,17 +1136,15 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
                    "match what the code computed). Check the plan's variables and grouping against the table.")
     elif not checked and n_disputed:
         verdict = "could_not_check"
-        summary = (f"{n_disputed} value{'s' if n_disputed != 1 else ''} came out differently when computed a second "
-                   "way, so none could be judged against the paper.")
+        summary = withheld(", so none could be judged against the paper.")
     elif not checked:
         verdict = "could_not_check"
         summary = ("No reported values were available to compare with. The recomputed values are shown, but whether "
                    "they match the paper could not be checked.")
     elif len(matched) == len(checked) and n_disputed:
         verdict = "partial"
-        summary = (f"All {len(checked)} judged values match the paper, but {n_disputed} value"
-                   f"{'s' if n_disputed != 1 else ''} came out differently when computed a second way and "
-                   f"{'were' if n_disputed != 1 else 'was'} not judged.")
+        summary = ((f"All {len(checked)} judged values match" if len(checked) != 1 else "The one judged value matches")
+                   + " the paper, but " + withheld(", so not all were judged."))
     elif len(matched) == len(checked) and left_out:
         # Every compared value matches, but part of the table was never compared: not a full reproduction.
         verdict = "partial"
@@ -1129,9 +1161,9 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     else:
         verdict = "not_matched"
         summary = f"None of the {len(checked)} compared values match the paper within tolerance."
-    if n_disputed and "second way" not in summary:
-        summary += (f" {n_disputed} value{'s' if n_disputed != 1 else ''} came out differently when computed a second "
-                    "way and " + ("were" if n_disputed != 1 else "was") + " not judged.")
+    if n_disputed and "not judged" not in summary and "not all were judged" not in summary \
+            and "none could be judged" not in summary:
+        summary += " " + withheld("; those were not judged.")
     n_unrecomputed = sum(1 for r in rows if r.get("not_recomputed"))
     if n_unrecomputed:
         summary += (f" {n_unrecomputed} compared value{'s' if n_unrecomputed != 1 else ''} could not be computed a second "

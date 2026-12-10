@@ -275,7 +275,8 @@ def conclusion_summary(rows: list[dict]) -> dict | None:
         text = f"The conclusion differs for {len(diff)} of {n} coefficient{plural}: {named(diff, 'reasons')}."
     elif len(same) == n:
         verdict = "same"
-        text = (f"Same conclusion for all {n} coefficient{plural}: the sign and the significance band agree with the "
+        text = (("Same conclusion for the one coefficient" if n == 1 else f"Same conclusion for all {n} coefficients")
+                + ": the sign and the significance band agree with the "
                 "paper" + (f", although {numeric_miss} differ{'s' if numeric_miss == 1 else ''} numerically"
                            if numeric_miss else "") + ".")
     elif all(r["checks"]["band"] == "n/a" for r in checked) and \

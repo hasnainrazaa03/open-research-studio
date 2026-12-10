@@ -12,7 +12,7 @@ import type { Run } from "../types";
 
 export default function RunPage() {
   const { id } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const run = useResource<Run>(`/api/runs/${id}`, (r) => r.status === "queued" || r.status === "running");
   useDocumentTitle(run.data?.title, useAppName());
   const rp = run.data?.project;
@@ -41,7 +41,8 @@ export default function RunPage() {
             {r.status !== "queued" && r.status !== "running" && <div className="row wrap between" style={{ marginTop: 14, gap: 10 }}><ExportMenu run={r} /><CompareWith run={r} /></div>}
           </div>
         </div>
-        <RunView run={r} extra={<DecisionVariants run={r} />} explain={params.get("explain")} />
+        <RunView run={r} extra={<DecisionVariants run={r} />} explain={params.get("explain")}
+          onExplainClosed={() => { if (params.has("explain")) { const next = new URLSearchParams(params); next.delete("explain"); setParams(next, { replace: true }); } }} />
         {p && <div style={{ marginTop: 20 }}><RunNotes projectId={p.id} kind={p.kind} run={r} /></div>}
       </div>
     </SourceProvider>
