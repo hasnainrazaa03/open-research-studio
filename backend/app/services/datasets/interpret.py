@@ -236,5 +236,12 @@ def interpret(plan: dict, result: dict | None) -> dict:
         caveats.insert(0, f"{cc['n_differ']} headline number{'s' if cc['n_differ'] != 1 else ''} came out differently "
                           "when computed a second way (" + "; ".join(names[:4]) + ("…" if len(names) > 4 else "") +
                           "). Do not rely on this summary until the difference is understood: see Computed two ways.")
+    if cc.get("n_unchecked"):
+        why = sorted({u["why"] for u in cc.get("unchecked") or []})
+        caveats.insert(0, f"{cc['n_unchecked']} headline number{'s' if cc['n_unchecked'] != 1 else ''} could not be "
+                          "computed a second way" + (f": {why[0][0].lower() + why[0][1:]}" if len(why) == 1 else
+                                                     " (see Computed two ways)").rstrip(".") + ".")
+    for note in cc.get("notes") or []:
+        caveats.insert(0, note)
     return {"headline": headline, "findings": findings, "caveats": caveats, "not_shown": not_shown,
             "result_type": METHODS[m]["result_type"], "generated_by": "deterministic templates from result values"}

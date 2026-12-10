@@ -340,3 +340,33 @@ def test_explain_a_reproduced_number(sample, assets):
         explain(run, "coef:(9):nothing")
     with pytest.raises(KeyError):
         explain(run, "cell:coefficients:999:coef")
+
+
+def test_a_logit_that_cannot_be_estimated_says_why_and_its_fit_is_explained(sample, assets):
+    from app.models import Run
+    from app.services.explain import explain
+
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    plan["analysis"]["model"] = "logit"
+    code = generate_code(plan)
+    result = _run_code(code, assets)
+    run = Run(id="r3", kind="reproduction", code=code, outputs=result, plan_snapshot=plan, status="succeeded",
+              code_origin="template", comparison={})
+    fit = explain(run, "coef:(2):broadband")["code"][0]
+    assert "smf.logit" in fit["text"] and "LinAlgError" in fit["text"] and "fit = " in code.splitlines()[fit["line"] - 1]
+    # Women only: female is constant, and the run stops with a sentence instead of a singular-matrix traceback
+    plan["sample"]["filters"].append({"column": "female", "op": "==", "value": 1, "evidence": "user",
+                                      "description": "Women only"})
+    job = new_job_dir("test")
+    shutil.copyfile(assets / "rural_broadband_survey.csv", job / "inputs" / "rural_broadband_survey.csv")
+    (job / "code" / "main.py").write_text(generate_code(plan))
+    sel, res = execute(job, "template")
+    out = collect_outputs(job, job / "collected")
+    shutil.rmtree(job)
+    if res.exit_code != 0:  # where inverting the singular matrix fails, the run stops with a sentence
+        assert "cannot be estimated" in res.stderr and "constant" in res.stderr
+    else:  # where it does not (numerics differ by platform), the second computation says so
+        cc = second_way.compare(out["result"], "reproduction")
+        assert any("female is constant" in s["why"] for s in cc["skipped"]) and cc["n_unchecked"] > 0, cc

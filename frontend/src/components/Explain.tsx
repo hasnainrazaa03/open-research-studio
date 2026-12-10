@@ -33,7 +33,11 @@ export function Explainable({ refKey, label, children }: { refKey: string; label
 
 function show(v: unknown): string {
   if (v === null || v === undefined) return "—";
-  if (typeof v === "number") return Number.isInteger(v) ? v.toLocaleString() : Number(v.toPrecision(8)).toLocaleString(undefined, { maximumSignificantDigits: 8 });
+  if (typeof v === "number") {
+    const a = Math.abs(v);
+    if (a !== 0 && (a < 1e-4 || a >= 1e9)) return v.toExponential(6);
+    return Number.isInteger(v) ? v.toLocaleString() : Number(v.toPrecision(8)).toLocaleString(undefined, { maximumSignificantDigits: 8 });
+  }
   return String(v);
 }
 

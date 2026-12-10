@@ -968,3 +968,5 @@ main:focus { outline: none; }
 .explain h4 { font-size: 13px; font-weight: 700; color: var(--ink-2); margin: 0; }
 .code-view.excerpt { max-height: 240px; font-size: 12px; }
 .code-view tr.hl-soft td { background: rgba(124, 92, 255, .07); }
+.cmp-table .wrap-reason { white-space: normal; max-width: 260px; }
+.cc-table th[scope=row] { font-weight: 500; color: var(--ink); }

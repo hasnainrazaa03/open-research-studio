@@ -867,14 +867,22 @@ def generate_code(plan: dict, plan_id: str = "", plan_version: int = 1) -> str:
                 fit_args.append(f"cov_type='cluster', cov_kwds={{'groups': df[{lit(ident[se['cluster']])}]}}")
             elif se_type in {"HC0", "HC1", "HC2", "HC3"}:
                 fit_args.append(f"cov_type={lit(se_type)}")
-            if a["model"] == "logit" and se_type in {"HC1", "HC2", "HC3"}:
-                # statsmodels computes HC0 for logit whatever HC type is asked for. HC1 is HC0 times n / (n - k), which
-                # is exactly what clustering with one cluster per row gives. HC2 and HC3 are not defined here for logit.
-                L.append(f"_model = smf.logit({lit(formula)}, data=df)")
-                L.append("fit = _model.fit(disp=0, cov_type='cluster', cov_kwds={'groups': np.arange(len(_model.endog))})"
-                         "  # HC1")
-            elif a["model"] == "logit":
-                L.append(f"fit = smf.logit({lit(formula)}, data=df).fit(disp=0{', ' + fit_args[0] if fit_args else ''})")
+            if a["model"] == "logit":
+                # A logit cannot be estimated when a variable is constant in the analytic sample or a combination of
+                # the others (statsmodels then stops on a singular matrix): said in words.
+                L.append("try:")
+                if se_type in {"HC1", "HC2", "HC3"}:
+                    # statsmodels computes HC0 for logit whatever HC type is asked for. HC1 is HC0 times n / (n - k),
+                    # which is exactly what clustering with one cluster per row gives. HC2 and HC3 are not defined
+                    # here for logit.
+                    L.append(f"    _model = smf.logit({lit(formula)}, data=df)")
+                    L.append("    fit = _model.fit(disp=0, cov_type='cluster', cov_kwds={'groups': np.arange(len(_model.endog))})"
+                             "  # HC1")
+                else:
+                    L.append(f"    fit = smf.logit({lit(formula)}, data=df).fit(disp=0{', ' + fit_args[0] if fit_args else ''})")
+                L += ["except np.linalg.LinAlgError:",
+                      f"    fail({lit('Model ' + str(m['name']) + ' cannot be estimated: in the analytic sample a variable is constant or a combination of the others.')}, "
+                      "'Check the filters (a filter on a model variable leaves it constant) and the model terms.')"]
             elif weight:
                 L.append(f"fit = smf.wls({lit(formula)}, data=df, weights=to_number(df[{lit(ident[weight])}]))"
                          f".fit({', '.join(fit_args)})")
@@ -1036,7 +1044,9 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     stars = table_has_stars(plan.get("comparisons", []))
     values = (outputs or {}).get("values", {}) or {}
     # Values whose second computation (7.1) came out differently are shown but never judged.
-    disputed = set(((outputs or {}).get("crosscheck") or {}).get("differ_keys") or [])
+    cc = (outputs or {}).get("crosscheck") or {}
+    disputed = set(cc.get("differ_keys") or [])
+    unchecked = set(cc.get("unchecked_keys") or [])
     rows = []
     for c in plan.get("comparisons", []):
         computed = values.get(c["key"])
@@ -1062,7 +1072,15 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
                 row["status"], row["disputed"] = "not_checked", True
                 row["reason"] = ("This value came out differently when computed a second way, so it is not judged "
                                  "against the paper.")
-        if run_status == "succeeded" and not row.get("disputed"):
+        if c["key"] in unchecked and run_status == "succeeded":
+            row["not_recomputed"] = True
+        # The conclusion check rests on the coefficient, its standard error and p-value: not judged when any of them
+        # came out differently when computed a second way.
+        trio = {f"{k}:{c['key'].partition(':')[2]}" for k in ("coef", "se", "p")} if c["key"].startswith("coef:") else set()
+        if trio & disputed and not row.get("disputed"):
+            row["checks_withheld"] = ("Its standard error or p-value came out differently when computed a second way, "
+                                      "so whether the conclusion is the same is not judged.")
+        if run_status == "succeeded" and not row.get("disputed") and not row.get("checks_withheld"):
             checks = value_checks(row, values, legend, stars)
             if checks:
                 row["checks"] = checks
@@ -1114,6 +1132,10 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     if n_disputed and "second way" not in summary:
         summary += (f" {n_disputed} value{'s' if n_disputed != 1 else ''} came out differently when computed a second "
                     "way and " + ("were" if n_disputed != 1 else "was") + " not judged.")
+    n_unrecomputed = sum(1 for r in rows if r.get("not_recomputed"))
+    if n_unrecomputed:
+        summary += (f" {n_unrecomputed} compared value{'s' if n_unrecomputed != 1 else ''} could not be computed a second "
+                    "way (see Computed two ways).")
     if len(checked) + n_disputed < len(rows):
         summary += f" {len(rows) - len(checked) - n_disputed} value(s) could not be checked."
     # Reported values the reviewer confirmed against the PDF before approving (2.1). Read from the PDF text,
@@ -1122,12 +1144,20 @@ def compare(plan: dict, outputs: dict, run_status: str, legend: dict | None = No
     n_verified = sum(1 for c in comps if c.get("verified"))
     n_entered = sum(1 for c in comps if comparison_origin(c) == "entered")
     out = {"verdict": verdict, "summary": summary, "rows": rows, "n_checked": len(checked),
-           "n_matched": len(matched), "n_disputed": n_disputed, "n_verified": n_verified, "n_entered": n_entered,
+           "n_matched": len(matched), "n_disputed": n_disputed,
+           "n_not_recomputed": sum(1 for r in rows if r.get("not_recomputed")), "n_verified": n_verified,
+           "n_entered": n_entered,
            "n_reported": len(rows),
            "causes": likely_causes(plan, rows, values), "scope": plan.get("scope_statement", ""),
            "conclusion": conclusion_summary(rows) if run_status == "succeeded" else None,
            "legend": {**{k: legend.get(k) for k in ("levels", "source", "assumed", "where", "where_text", "page")},
                       "table_has_stars": stars}}
+    withheld = sum(1 for r in rows if r.get("checks_withheld"))
+    if withheld and out.get("conclusion"):
+        out["conclusion"] = {**out["conclusion"], "text": out["conclusion"]["text"] + (
+            f" {withheld} more coefficient{'s were' if withheld != 1 else ' was'} not judged: "
+            f"{'their' if withheld != 1 else 'its'} standard error or p-value came out differently when computed a "
+            "second way.")}
     out["provenance"] = provenance_sentence(out)
     return out
 

@@ -148,6 +148,13 @@ export interface ChartSpec {
 export interface Crosscheck {
   rows: { key: string; label: string; first: number | null; second: number | null; status: "agree" | "differ" | "unpaired"; note: string; how: string }[];
   skipped: { key: string; label: string; why: string }[];
+  /** Headline numbers of the main computation with no second computation, and why. */
+  unchecked?: { key: string; label: string; why: string }[];
+  /** Said of the model as a whole (a column that is not identified). */
+  notes?: string[];
+  /** Measures shown on the run that have no second computation. */
+  shown_only?: { name: string; why: string }[];
+  n_unchecked?: number;
   n_agree: number;
   n_differ: number;
   differ_keys: string[];
@@ -174,6 +181,10 @@ export interface ComparisonRow {
   origin?: "entered" | "pdf";
   /** Its second computation (7.1) came out differently, so it is shown but not judged. */
   disputed?: boolean;
+  /** No second computation of this value (see the run's Computed two ways). */
+  not_recomputed?: boolean;
+  /** The conclusion check is not judged: its standard error or p-value came out differently computed a second way. */
+  checks_withheld?: string;
   /** Coefficients: does the reproduction reach the same conclusion? (services/papers/verdicts.py) */
   checks?: { sign: "same" | "opposite" | "n/a"; band: "same" | "different" | "n/a"; p: number | null;
     computed_stars: number | null; reported_stars: number | null; ratio: number | null; relative_difference: number | null;

@@ -584,3 +584,84 @@ def test_explain_numbers_of_a_dataset_analysis(profile, assets):
     other = explain(run, "cell:vif:0:VIF") if any(t["id"] == "vif" for t in result["tables"]) else None
     if other:
         assert "key" not in other and "add_table('vif'" in other["code"][0]["text"]
+
+
+def _run_plan_on(name: str, text: str, plan: dict, profile: dict) -> dict:
+    job = new_job_dir("test")
+    (job / "inputs" / f"{name}.csv").write_text(text)
+    (job / "code" / "main.py").write_text(generate_code(plan, profile))
+    sel, res = execute(job, "template")
+    result = collect_outputs(job, job / "c")["result"]
+    shutil.rmtree(job)
+    assert res.exit_code == 0, res.stderr[-3000:]
+    result["crosscheck"] = second_way.compare(result, "analysis")
+    return result
+
+
+def _regression_plan(name: str, outcome: str, predictors: list[str], profile: dict, **options) -> dict:
+    out, _ = assess("Which factors are associated with revenue?", profile,
+                    {"file_id": name, "name": f"{name}.csv", "sha256": "x"})
+    plan = out["plan"]
+    assert plan, out
+    plan["method"] = "regression"
+    plan["variables"] = {"outcome": outcome, "predictors": predictors}
+    plan["options"] = {**(plan.get("options") or {}), **options}
+    return plan
+
+
+def test_second_computation_on_awkward_but_legitimate_models():
+    """The 7.1 re-check: an outlier is not separation; real separation, a constant or duplicated column and a huge
+    outcome scale are said plainly and never flagged as a difference; one failure keeps the rest."""
+    import random
+    from decimal import Decimal
+
+    rnd = random.Random(7)
+    rows = ["y,x,z,x_twice,d,revenue,sep_x,sep_y,grp,const_y,Q1: score,Intercept"]
+    for i in range(300):
+        x = 40.0 if i == 0 else rnd.gauss(0, 1)
+        z = rnd.gauss(0, 1)
+        y = 1 if i == 0 else int(rnd.random() < 1 / (1 + 2.718281828 ** (-(0.8 * x - 0.2 * z))))
+        d = i % 2
+        sep_x = rnd.gauss(0, 1)
+        rows.append(f"{y},{x:.6f},{z:.6f},{Decimal(f'{x:.6f}') * 2},{d},{1.5e9 + rnd.gauss(0, 1e8):.2f},{sep_x:.6f},{int(sep_x > 0)},"
+                    f"{'a' if i < 150 else 'b'},{10.5 if i < 150 else 20.5},{rnd.gauss(5, 1):.4f},{rnd.gauss(0, 1):.4f}")
+    text = "\n".join(rows) + "\n"
+    prof = _profile_csv("awk", text)
+    # A valid outlier: statsmodels converges and the second computation agrees (no "separation")
+    res = _run_plan_on("awk", text, _regression_plan("awk", "y", ["x", "z"], prof), prof)
+    cc = res["crosscheck"]
+    assert cc["n_differ"] == 0 and cc["n_unchecked"] == 0 and cc["n_agree"] >= 12, cc
+    # Real separation: not recomputed, said, and the summary warns
+    plan = _regression_plan("awk", "sep_y", ["sep_x"], prof)
+    res = _run_plan_on("awk", text, plan, prof)
+    cc = res["crosscheck"]
+    assert cc["n_agree"] == 0 and cc["n_unchecked"] >= 6 and "separation" in cc["summary"], cc
+    caveats = " ".join(interpret(plan, res)["caveats"])
+    assert "could not be computed a second way" in caveats and "separation" in caveats
+    # A duplicated column: degrees of freedom from the rank, nothing flagged, the column named
+    res = _run_plan_on("awk", text, _regression_plan("awk", "revenue", ["x", "x_twice", "d"], prof), prof)
+    cc = res["crosscheck"]
+    assert cc["n_differ"] == 0, [r for r in cc["rows"] if r["status"] == "differ"]
+    assert any("x_twice" in n and "not identified" in n for n in cc["notes"])
+    # A huge outcome scale with a coefficient that is zero either way: noise is not a difference
+    res = _run_plan_on("awk", text, _regression_plan("awk", "revenue", ["d"], prof), prof)
+    assert res["crosscheck"]["n_differ"] == 0
+    # Labels: a colon in a column name, and a column named Intercept kept apart from the intercept
+    res = _run_plan_on("awk", text, _regression_plan("awk", "y", ["Q1: score", "Intercept"], prof), prof)
+    cc = res["crosscheck"]
+    labels = {r["key"]: r["label"] for r in cc["rows"]}
+    assert labels["coef:Q1: score"] == "Coefficient on Q1: score"
+    assert "coef:Intercept (column)" in labels and "coef:Intercept" in labels
+    assert cc["n_differ"] == 0 and cc["n_unchecked"] == 0
+    # Two groups that do not vary: the means and the difference are recomputed, the t test is said to be undefined
+    out, _ = assess("How does revenue differ by grp?", prof, {"file_id": "awk", "name": "awk.csv", "sha256": "x"})
+    plan = out["plan"]
+    assert plan and plan["method"] == "group_comparison", out
+    plan["variables"] = {"outcome": "const_y", "group": "grp"}
+    plan["column_types"] = {**(plan.get("column_types") or {}), "const_y": "numeric"}  # as a type correction would
+    res = _run_plan_on("awk", text, plan, prof)
+    cc = res["crosscheck"]
+    keys = {r["key"] for r in cc["rows"] if r["status"] == "agree"}
+    assert {"mean:a", "mean:b", "diff", "top_mean", "bottom_mean"} <= keys, cc
+    assert not any(s["key"] == "check" for s in cc["skipped"])
+    assert any(u["key"] == "p" and "neither group varies" in u["why"] for u in cc["unchecked"])

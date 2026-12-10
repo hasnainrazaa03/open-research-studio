@@ -11,17 +11,33 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 
 TEMPLATE_VERSION = "1.0"
 
 
+def _plain(value) -> bool:
+    """Strings, finite numbers, booleans and None, in lists, tuples and string-keyed dicts: their repr is a literal."""
+    if isinstance(value, (str, bool, int)) or value is None:
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, (list, tuple)):
+        return all(_plain(v) for v in value)
+    if isinstance(value, dict):
+        return all(isinstance(k, str) and _plain(v) for k, v in value.items())
+    return False
+
+
 def lit(value) -> str:
-    """A safe Python literal for strings, numbers, lists and dicts."""
+    """A safe Python literal for strings, numbers, lists and dicts (written as plain Python where repr is exact)."""
     if isinstance(value, str):
         return repr(value)
     if isinstance(value, (int, float, bool)) or value is None:
         return repr(value)
+    if _plain(value):
+        return repr(list(value) if isinstance(value, tuple) else value)
     return "json.loads(" + repr(json.dumps(value, ensure_ascii=False)) + ")"
 
 
@@ -74,9 +90,10 @@ LINES = {"values": {}, "tables": {}, "metrics": {}, "second": {}}
 
 
 def where():
-    """The line of the program's top level that is running (the call that led here)."""
+    """The line of the program's top level that is running (the call that led here); the statements of the second
+    computation count as top level."""
     f = sys._getframe(1)
-    while f.f_back is not None and f.f_code.co_name != "<module>":
+    while f.f_back is not None and f.f_code.co_name not in ("<module>", "second_computation"):
         f = f.f_back
     return f.f_lineno
 

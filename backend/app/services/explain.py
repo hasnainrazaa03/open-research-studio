@@ -61,25 +61,32 @@ def excerpt(code_lines: list[str], line: int | None, purpose: str) -> dict | Non
 
 
 def _fit_excerpt(run: Run, code_lines: list[str], model: str | None) -> dict | None:
-    """The lines that fit the model a coefficient comes from."""
+    """The lines that fit the model a coefficient comes from (with the try/except around a logit fit)."""
     if run.kind == "reproduction" and model is not None:
         target = f"models[{model!r}] = fit"
         idx = next((i for i, ln in enumerate(code_lines) if ln.strip() == target), None)
         if idx is None:
             return None
         start = idx
-        while start > 0 and re.match(r"\s*(fit|_model)\s*=", code_lines[start - 1]):
+        while start > 0 and idx - start < 10 and not code_lines[start - 1].strip().startswith("# Model") \
+                and code_lines[start - 1].strip() and not code_lines[start - 1].startswith("models["):
             start -= 1
         if start > 0 and code_lines[start - 1].strip().startswith("# Model"):
             start -= 1
-        return {"start": start + 1, "end": idx + 1, "line": idx + 1, "purpose": f"Fits model {model}",
+        fit_line = next((i for i in range(start, idx + 1) if re.match(r"\s*fit\s*=", code_lines[i])), idx)
+        return {"start": start + 1, "end": idx + 1, "line": fit_line + 1, "purpose": f"Fits model {model}",
                 "text": "\n".join(code_lines[start:idx + 1])}
-    idx = next((i for i, ln in enumerate(code_lines) if re.match(r"fit = (smf\.|_model\.fit|sm\.OLS)", ln)), None)
+    idx = next((i for i, ln in enumerate(code_lines) if re.match(r"\s*fit = (smf\.|_model\.fit|sm\.OLS)", ln)), None)
     if idx is None:
         return None
-    start = idx - 1 if idx > 0 and code_lines[idx - 1].startswith("_model = ") else idx
-    return {"start": start + 1, "end": idx + 1, "line": idx + 1, "purpose": "Fits the model",
-            "text": "\n".join(code_lines[start:idx + 1])}
+    start, end = idx, idx
+    while start > 0 and code_lines[start - 1].strip() in {"try:"} | {ln for ln in [code_lines[start - 1].strip()]
+                                                                     if ln.startswith("_model = ")}:
+        start -= 1
+    if end + 1 < len(code_lines) and code_lines[end + 1].startswith("except np.linalg.LinAlgError"):
+        end += 2
+    return {"start": start + 1, "end": end + 1, "line": idx + 1, "purpose": "Fits the model",
+            "text": "\n".join(code_lines[start:end + 1])}
 
 
 def _settings(code_lines: list[str], key: str) -> list[str]:
@@ -251,9 +258,8 @@ def explain(run: Run, ref: str) -> dict:
         out["second"] = {**cc, "code": excerpt(code_lines, (lines.get("second") or {}).get(key),
                                                 "Computes it a second way")}
     elif outputs.get("crosscheck"):
-        skip = next((s for s in outputs["crosscheck"].get("skipped") or [] if s.get("key") in {key, "model", "check"}
-                     or key.startswith(s.get("key", "\0") + ":")), None)
-        out["second"] = {"status": "skipped", "note": skip["why"] if skip else "Not computed a second way."}
+        un = next((u for u in outputs["crosscheck"].get("unchecked") or [] if u.get("key") == key), None)
+        out["second"] = {"status": "skipped", "note": un["why"] if un else "Not computed a second way."}
     if run.kind == "reproduction":
         row = next((r for r in (run.comparison or {}).get("rows") or [] if r.get("key") == key), None)
         if row and not ref.startswith("cell:"):

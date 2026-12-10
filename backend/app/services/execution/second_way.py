@@ -12,6 +12,7 @@ makes after the run.
 from __future__ import annotations
 
 import math
+import re
 
 from .codegen import lit
 
@@ -28,21 +29,29 @@ HELPERS = r'''
 import math
 from scipy import special as cc_sp
 
-SECOND = {"values": {}, "how": {}, "skipped": {}}
+SECOND = {"values": {}, "how": {}, "labels": {}, "skipped": {}, "notes": []}
 
 
-def cc_put(key, value, how):
+def cc_put(key, value, how, label=None):
     try:
         value = float(value)
     except (TypeError, ValueError):
         value = float("nan")
     SECOND["values"][key] = value if math.isfinite(value) else None
     SECOND["how"][key] = how
+    if label:
+        SECOND["labels"][key] = label
     LINES["second"][key] = where()
 
 
 def cc_skip(key, why):
     SECOND["skipped"][key] = why
+
+
+def cc_fail(exc):
+    """One part of the check stopped; the parts after it still run."""
+    SECOND["skipped"].setdefault("check", f"Part of the second computation stopped ({type(exc).__name__}: {exc}); "
+                                          "the numbers it would have given are listed as not recomputed.")
 
 
 def cc_arr(values):
@@ -134,33 +143,64 @@ def cc_design(frame, outcome, terms, numeric, weights=None, cluster=None, text=(
     return np.column_stack(cols), sub[outcome], names, w, g
 
 
-def cc_fit(X, y, model, se, w=None, groups=None):
+def cc_dependent(X, names):
+    """Columns that add nothing to those before them (constant after the intercept, or a combination)."""
+    keep, out = [], []
+    for j in range(X.shape[1]):
+        trial = keep + [j]
+        if np.linalg.matrix_rank(X[:, trial]) > len(keep):
+            keep = trial
+        else:
+            out.append(names[j])
+    return out
+
+def cc_fit(X, y, model, se, w=None, groups=None, names=None):
     """Estimates, standard errors, p-values, N and R² (pseudo R² for logit), or the reason none could be computed.
-    OLS/WLS: least squares solved by SVD. Logit: Newton's method. Standard errors: classical, HC0-HC3 or clustered,
-    each from its own sandwich formula. p-values from the t distribution for classical OLS/WLS standard errors and
-    from the normal distribution otherwise (the convention statsmodels follows)."""
+    OLS/WLS: least squares from the singular value decomposition of the design; a column that adds nothing to the others is named, and degrees of freedom
+    use the rank (n − rank for classical and HC1 errors, n − k for clustered ones, as statsmodels counts them).
+    Logit: Newton's method with step halving; separation is told apart from a slow fit by fitted probabilities of
+    0 or 1. Standard errors: classical, HC0-HC3 or clustered, each from its own sandwich formula. p-values from the
+    t distribution for classical OLS/WLS standard errors and from the normal distribution otherwise."""
     n, k = X.shape
-    if n <= k:
+    sv_x = np.linalg.svd(X, compute_uv=False)
+    rank = int(np.sum(sv_x > sv_x.max() * k * np.finfo(float).eps))  # (the rank as statsmodels counts it)
+    dep = cc_dependent(X, names) if rank < k and names else []
+    if n <= rank:
         return "fewer rows than coefficients"
+    notes = []
     if model == "logit":
+        if rank < k:
+            return (", ".join(dep) or "a column") + " is constant or a combination of the other columns, so the logit estimates are not identified"
         beta = np.zeros(k)
-        separated = ("the predictors predict the outcome perfectly for some rows (separation), so the logit "
-                     "estimates do not exist and the main computation's are not reliable either")
-        for it in range(200):
+        def ll_of(b):
+            eta = X @ b
+            return float(np.sum(y * eta - np.logaddexp(0, eta)))
+        ll = ll_of(beta)
+        converged = False
+        for _ in range(100):
             p = cc_sp.expit(X @ beta)
             H = X.T @ (X * (p * (1 - p))[:, None])
             try:
                 step = np.linalg.solve(H, X.T @ (y - p))
             except np.linalg.LinAlgError:
-                return separated if it else "a variable is constant or a combination of the others"
-            beta = beta + step
-            if np.max(np.abs(X @ beta)) > 30:
-                return separated
-            if np.max(np.abs(step)) <= 1e-11 * max(1.0, float(np.max(np.abs(beta)))):
                 break
-        else:
-            return "Newton's method did not converge"
+            t = 1.0
+            while t > 1e-6:
+                new = beta + t * step
+                ll_new = ll_of(new)
+                if ll_new >= ll - 1e-12:
+                    break
+                t /= 2
+            beta, ll = new, ll_new
+            if np.max(np.abs(t * step)) <= 1e-10 * max(1.0, float(np.max(np.abs(beta)))):
+                converged = True
+                break
         p = cc_sp.expit(X @ beta)
+        if not converged:
+            if np.min(np.minimum(p, 1 - p)) < 1e-8:
+                return ("some rows are predicted perfectly (separation): the logit estimates do not exist, and the main "
+                        "computation's are not reliable either")
+            return "Newton's method did not converge"
         bread = np.linalg.inv(X.T @ (X * (p * (1 - p))[:, None]))
         scores = X * (y - p)[:, None]
         if se == "nonrobust":
@@ -169,24 +209,27 @@ def cc_fit(X, y, model, se, w=None, groups=None):
             cov = bread @ (scores.T @ scores) @ bread * (n / (n - k) if se == "HC1" else 1.0)
         elif se != "cluster":
             return f"{se} is not defined here for logit models"
-        ll = float(np.sum(y * np.log(p) + (1 - y) * np.log(1 - p)))
         ybar = float(np.mean(y))
         ll0 = n * (ybar * math.log(ybar) + (1 - ybar) * math.log(1 - ybar)) if 0 < ybar < 1 else float("nan")
         r2 = 1 - ll / ll0
-        use_t = False
+        use_t, dof = False, n - k
+        loglik = ll
     else:
         sw = np.sqrt(w) if w is not None else np.ones(n)
         Xw, yw = X * sw[:, None], y * sw
-        beta = np.linalg.lstsq(Xw, yw, rcond=None)[0]
+        # From the singular value decomposition of the design itself (never X'X, which squares its condition number)
+        U, sv, Vt = np.linalg.svd(Xw, full_matrices=False)
+        inv = np.where(sv > 1e-15 * sv.max(), 1 / sv, 0.0)
+        beta = Vt.T @ (inv * (U.T @ yw))
         e = yw - Xw @ beta
-        bread = np.linalg.pinv(Xw.T @ Xw)
+        bread = (Vt.T * inv ** 2) @ Vt
         scores = Xw * e[:, None]
+        dof = n - rank
         if se == "nonrobust":
-            cov = bread * float(e @ e) / (n - k)
+            cov = bread * float(e @ e) / dof
         elif se in ("HC0", "HC1", "HC2", "HC3"):
             h = np.einsum("ij,jk,ik->i", Xw, bread, Xw)
-            u = e ** 2 * {"HC0": np.ones(n), "HC1": np.full(n, n / (n - k)), "HC2": 1 / (1 - h),
-                          "HC3": 1 / (1 - h) ** 2}[se]
+            u = e ** 2 * {"HC0": np.ones(n), "HC1": np.full(n, n / dof), "HC2": 1 / (1 - h), "HC3": 1 / (1 - h) ** 2}[se]
             cov = bread @ (Xw.T @ (Xw * u[:, None])) @ bread
         elif se != "cluster":
             return f"unknown standard-error type {se}"
@@ -195,19 +238,25 @@ def cc_fit(X, y, model, se, w=None, groups=None):
         tss = float(np.sum(wt * (y - ybar) ** 2))
         r2 = 1 - float(e @ e) / tss if tss > 0 else float("nan")
         use_t = se == "nonrobust"
+        ssr = float(e @ e)
+        loglik = None if w is not None else -n / 2 * (math.log(2 * math.pi) + math.log(ssr / n) + 1) if ssr > 0 else None
+        if dep:
+            notes.append(", ".join(dep) + " is constant or a combination of the other columns: its coefficient is not "
+                         "identified, and both computations report one arbitrary solution")
     if se == "cluster":
         G = int(groups.max()) + 1
         S = np.zeros((G, k))
         np.add.at(S, groups, scores)
         cov = bread @ (S.T @ S) @ bread * (G / (G - 1)) * ((n - 1) / (n - k))
-    ses = np.sqrt(np.diag(cov))
-    stat = beta / ses
-    pv = [cc_p_t(t, n - k) if use_t else cc_p_z(t) for t in stat]
-    return {"beta": beta, "se": ses, "p": pv, "n": n, "r2": r2}
+    ses = np.sqrt(np.maximum(np.diag(cov), 0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        stat = beta / ses
+    pv = [cc_p_t(t, dof) if use_t else cc_p_z(t) for t in stat]
+    return {"beta": beta, "se": ses, "p": pv, "n": n, "r2": r2, "notes": notes, "rank": rank, "ll": loglik}
 
 
 def cc_regression(frame, outcome, terms, numeric, model, se, weights=None, cluster=None, prefix="", n_key="n",
-                  r2_key="r2", binary=False, standardize=(), text=()):
+                  r2_key="r2", binary=False, standardize=(), text=(), extra=False):
     X, y, names, w, g = cc_design(frame, outcome, terms, numeric, weights, cluster, text)
     if binary:  # the outcome as 0/1: 1 = the second of its two values in sorted order (as text)
         ys = y.astype(str).to_numpy()
@@ -221,12 +270,13 @@ def cc_regression(frame, outcome, terms, numeric, model, se, weights=None, clust
     for j, nm in enumerate(names):
         if nm in standardize:
             X[:, j] = (X[:, j] - X[:, j].mean()) / X[:, j].std(ddof=1)
-    fit = cc_fit(X, y, model, se, w, g)
+    fit = cc_fit(X, y, model, se, w, g, [pretty(nm) for nm in names])
     how = ("logit by Newton's method" if model == "logit" else "least squares (SVD)" + (", weighted" if w is not None
            else "")) + f"; {se} standard errors"
     if isinstance(fit, str):
         cc_skip(prefix or "model", "Not recomputed: " + fit + ".")
         return
+    SECOND["notes"] += [(f"Model {prefix.rstrip(':')}: " if prefix else "") + x + "." for x in fit["notes"]]
     for j, nm in enumerate(names):
         label = pretty(nm)
         cc_put(f"coef:{prefix}{label}", fit["beta"][j], how)
@@ -234,6 +284,12 @@ def cc_regression(frame, outcome, terms, numeric, model, se, weights=None, clust
         cc_put(f"p:{prefix}{label}", fit["p"][j], how)
     cc_put(n_key, fit["n"], "rows with every model variable present")
     cc_put(r2_key, fit["r2"], "1 − log-likelihood / null log-likelihood" if model == "logit" else "1 − SSR / SST")
+    if extra:  # the analysis's other model measures
+        if model != "logit":
+            cc_put("r2_adj", 1 - (fit["n"] - 1) / (fit["n"] - fit["rank"]) * (1 - fit["r2"]),
+                   "1 − (n − 1) / (n − rank) × (1 − R²)")
+        if fit.get("ll") is not None:
+            cc_put("aic", 2 * fit["rank"] - 2 * fit["ll"], "2 × rank − 2 × log-likelihood")
 
 
 def cc_stat(stat, x):
@@ -283,16 +339,30 @@ def cc_summary(frame, key, stat, var, level, group=None, group_name=None):
 '''.strip("\n")
 
 
+def _statements(lines: list[str]) -> list[list[str]]:
+    """Top-level statements (a line and the indented or else/elif lines that belong to it)."""
+    out: list[list[str]] = []
+    for ln in lines:
+        if out and (ln.startswith((" ", "\t")) or not ln.strip() or re.match(r"(else|elif|except|finally)\b", ln)):
+            out[-1].append(ln)
+        else:
+            out.append([ln])
+    return out
+
+
 def section(lines: list[str]) -> list[str]:
-    """The program's last analysis section: the helpers, the given calls, and the result recorded beside the first."""
+    """The program's last analysis section: what is recomputed (each statement guarded, so one failure keeps the
+    rest), then the plain NumPy helpers it uses, then the call."""
+    body = []
+    for st in _statements(lines):
+        body += ["    try:"] + ["        " + ln if ln else "" for ln in st] + [
+            "    except Exception as _exc:  # the check must never stop the analysis itself", "        cc_fail(_exc)"]
     return (["", "# %% [markdown]", "# ## Computed a second way (independent check)",
              "# The headline numbers again, from the same prepared rows, with plain NumPy formulas written apart from",
-             "# the code above. The workbench compares the two; a number that differs is flagged and never judged.",
-             "# %%", HELPERS, ""]
-            + ["try:"] + ["    " + ln if ln else "" for ln in lines]
-            + ["except Exception as _exc:  # the check must never stop the analysis itself",
-               "    cc_skip('check', f'The second computation stopped: {type(_exc).__name__}: {_exc}')",
-               "RESULT['second'] = SECOND", ""])
+             "# the code above (the helpers are below the list of what is recomputed). The workbench compares the two;",
+             "# a number that differs is flagged and never judged.",
+             "# %%", "def second_computation():"] + (body or ["    pass"])
+            + ["", "", HELPERS, "", "", "second_computation()", "RESULT['second'] = SECOND", ""])
 
 
 # ------------------------------------------------------------------------------------------------
@@ -309,58 +379,99 @@ def _num(x):
     return v if math.isfinite(v) else None
 
 
-def agree(a, b) -> bool:
-    return abs(a - b) <= REL_TOL * max(abs(a), abs(b)) + ABS_TOL
+def agree(a, b, scale: float | None = None) -> bool:
+    """Equal to one part in a million, or (for a coefficient) to a millionth of its standard error: noise in a
+    coefficient that is zero either way is not a disagreement."""
+    floor = max(ABS_TOL, REL_TOL * abs(scale)) if scale else ABS_TOL
+    return abs(a - b) <= REL_TOL * max(abs(a), abs(b)) + floor
 
 
-def label(key: str) -> str:
-    """A reader's name for an output key ('coef:Model 1:educ' → 'Coefficient on educ (Model 1)')."""
-    kind, _, rest = key.partition(":")
+FIXED_LABELS = {
+    "n": "Observations", "r2": "R²", "r2_adj": "Adjusted R²", "aic": "AIC", "diff": "Difference in means",
+    "diff_ci_low": "Difference, 95% CI low", "diff_ci_high": "Difference, 95% CI high", "p": "p-value",
+    "p_kw": "Kruskal–Wallis p-value", "effect_size": "Effect size", "top_mean": "Highest group value",
+    "bottom_mean": "Lowest group value", "top_r": "Strongest correlation", "top_rho": "Its Spearman correlation",
+    "top_p": "Its p-value", "top_n": "Its rows", "slope": "Average change per period", "slope_ci_low": "Change, 95% CI low",
+    "slope_ci_high": "Change, 95% CI high", "first_value": "First period's value", "last_value": "Last period's value",
+    "pct_change": "Change in %", "n_periods": "Periods", "accuracy": "Accuracy (test set)",
+    "balanced_accuracy": "Balanced accuracy (test set)", "baseline": "Baseline accuracy", "auc": "ROC AUC (test set)",
+    "macro_f1": "Macro F1 (test set)", "rmse": "RMSE (test set)", "mae": "MAE (test set)",
+    "baseline_rmse": "Baseline RMSE", "silhouette": "Silhouette score"}
+HEADLINE_PREFIXES = ("coef:", "se:", "p:", "n:", "r2:", "stat:", "mean:", "median:", "r:")
+NOT_HEADLINE = {"n:sample"}
+# Metrics shown on a run and the recorded value each one is (a metric with none is listed as not recomputed).
+METRIC_KEYS = {"R²": "r2", "Adjusted R²": "r2_adj", "AIC": "aic", "Observations": "n", "Pseudo R² (McFadden)": "r2",
+               "Accuracy (test set)": "accuracy", "Balanced accuracy (test set)": "balanced_accuracy",
+               "Baseline accuracy": "baseline", "Macro F1 (test set)": "macro_f1", "ROC AUC (test set)": "auc",
+               "R² (test set)": "r2", "RMSE (test set)": "rmse", "MAE (test set)": "mae", "Baseline RMSE": "baseline_rmse",
+               "Welch t-test p-value": "p", "ANOVA p-value": "p", "Kruskal–Wallis p-value": "p_kw",
+               "Cohen's d": "effect_size", "Eta squared": "effect_size", "Chi-square p-value": "p",
+               "Cramér's V": "effect_size", "Periods": "n_periods"}
+METRIC_PREFIX_KEYS = (("Difference in means", "diff"), ("Average change per", "slope"), ("Change from", "pct_change"))
+NOT_RECOMPUTED_WHY = (("Cross-validated", "a refit on resampled training rows"),)
+
+
+def label(key: str, kind: str | None = None) -> str:
+    """A reader's name for an output key: 'coef:(2):educ' in a reproduction → 'Coefficient on educ, model (2)';
+    'coef:Q1: score' in an analysis → 'Coefficient on Q1: score' (analysis keys have no model part)."""
+    head, _, rest = key.partition(":")
     names = {"coef": "Coefficient on", "se": "Standard error of", "p": "p-value of", "mean": "Mean of",
-             "median": "Median of", "r": "Correlation of"}
-    if kind in {"coef", "se", "p"}:
-        model, sep, term = rest.rpartition(":")
-        return f"{names[kind]} {term}" + (f" ({model})" if sep and model else "")
-    if kind in {"n", "r2"} and rest:
-        return ("Observations" if kind == "n" else "R²") + f" ({rest})"
-    if kind == "r":
+             "median": "Median of"}
+    if head in {"coef", "se", "p"} and rest:
+        if kind == "reproduction" or (kind is None and ":" in rest):
+            model, _, term = rest.partition(":")
+            return f"{names[head]} {term}, model {model}"
+        return f"{names[head]} {rest}"
+    if head in {"n", "r2"} and rest:
+        return ("Observations" if head == "n" else "R²") + f", model {rest}"
+    if head == "r" and rest:
         a, _, b = rest.partition(":")
         return f"Correlation of {a} and {b}"
-    if kind == "stat":
+    if head == "stat":
         stat, _, var = rest.partition(":")
         var, _, grp = var.partition("|")
         words = {"count": "Count", "pct": "Percent", "mean": "Mean", "median": "Median", "sd": "SD", "min": "Minimum",
                  "max": "Maximum"}.get(stat, stat)
         return (words if var in {"", "_"} else f"{words} of {var.replace(':', ' = ')}") + (f" ({grp})" if grp else "")
-    if kind in {"mean", "median"} and rest:
-        return f"{names[kind]} {rest}"
-    fixed = {"n": "Observations", "r2": "R²", "diff": "Difference in means", "diff_ci_low": "Difference, 95% CI low",
-             "diff_ci_high": "Difference, 95% CI high", "p": "p-value", "p_kw": "Kruskal–Wallis p-value",
-             "effect_size": "Effect size", "top_mean": "Highest group value", "bottom_mean": "Lowest group value",
-             "top_r": "Strongest correlation", "top_rho": "Its Spearman correlation", "top_p": "Its p-value",
-             "top_n": "Its rows", "slope": "Average change per period", "slope_ci_low": "Change, 95% CI low",
-             "slope_ci_high": "Change, 95% CI high", "first_value": "First period's value",
-             "last_value": "Last period's value", "pct_change": "Change in %", "n_periods": "Periods",
-             "accuracy": "Accuracy (test set)", "balanced_accuracy": "Balanced accuracy (test set)",
-             "baseline": "Baseline accuracy", "auc": "ROC AUC (test set)", "rmse": "RMSE (test set)",
-             "baseline_rmse": "Baseline RMSE", "silhouette": "Silhouette score"}
-    if key == "r2" or key.startswith("r2"):
-        return "R²"
-    return fixed.get(key, key)
+    if head in {"mean", "median"} and rest:
+        return f"{names[head]} {rest}"
+    return FIXED_LABELS.get(key, key)
 
 
-def compare(outputs: dict | None) -> dict | None:
-    """Each recomputed number beside the first computation's, with whether they agree. None when the program had no
-    second computation (an older run, or the authors' own code)."""
+def _skip_label(key: str, kind: str | None) -> str:
+    if key in {"check", "model"}:
+        return ""
+    if key.endswith(":"):
+        return f"Model {key[:-1]}"
+    return label(key, kind)
+
+
+def _is_headline(key: str, value) -> bool:
+    return (_num(value) is not None or value is None) and key not in NOT_HEADLINE and (
+        key.startswith(HEADLINE_PREFIXES) or key in FIXED_LABELS)
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def compare(outputs: dict | None, kind: str | None = None) -> dict | None:
+    """Each recomputed number beside the first computation's, with whether they agree, and every headline number
+    that was not recomputed (with why). None when the program had no second computation (an older run, or the
+    authors' own code)."""
     second = (outputs or {}).get("second")
     if not isinstance(second, dict):
         return None
     values = (outputs or {}).get("values") or {}
     how = second.get("how") or {}
+    given = second.get("labels") or {}
+    sv = second.get("values") or {}
+    skipped_raw = second.get("skipped") or {}
     rows = []
-    for key, v2 in (second.get("values") or {}).items():
+    for key, v2 in sv.items():
         v1 = values.get(key)
         a, b = _num(v1), _num(v2)
+        scale = _num(values.get("se:" + key.partition(":")[2])) if key.startswith("coef:") else None
         if key not in values:
             status, note = "unpaired", "The main computation did not report this number."
         elif a is None and b is None:
@@ -368,28 +479,61 @@ def compare(outputs: dict | None) -> dict | None:
         elif a is None or b is None:
             status, note = "differ", ("Only the second computation" if a is None else "Only the main computation") + \
                 " gives a number."
-        elif agree(a, b):
+        elif (key.startswith("p:") or key in {"p", "p_kw", "top_p"}) and max(a, b) < 1e-12:
+            status, note = "agree", ""  # both far below any significance level (and at the edge of float precision)
+        elif agree(a, b, scale):
             status, note = "agree", ""
         else:
             status, note = "differ", ""
-        rows.append({"key": key, "label": label(key), "first": a, "second": b, "status": status, "note": note,
-                     "how": how.get(key, "")})
-    skipped = [{"key": k, "label": label(k) if k not in {"check", "model"} else "", "why": str(w)}
-               for k, w in (second.get("skipped") or {}).items()]
+        rows.append({"key": key, "label": given.get(key) or label(key, kind), "first": a, "second": b,
+                     "status": status, "note": note, "how": how.get(key, "")})
+    # Headline numbers of the main computation with no second computation, and why.
+    unchecked = []
+    for key, v in values.items():
+        if key in sv or not _is_headline(key, v):
+            continue
+        why = skipped_raw.get(key)
+        if why is None:
+            why = next((w for k, w in skipped_raw.items() if k.endswith(":") and key.partition(":")[2].startswith(k)),
+                       None)
+        if why is None and kind != "reproduction":
+            why = skipped_raw.get("model") if key.startswith(("coef:", "se:", "p:")) or key in {"n", "r2", "r2_adj",
+                                                                                               "aic"} else None
+        why = why or skipped_raw.get("check") or "Not computed a second way."
+        unchecked.append({"key": key, "label": label(key, kind), "why": why})
+    skipped = [{"key": k, "label": _skip_label(k, kind), "why": str(w)} for k, w in skipped_raw.items()]
+    shown_only = []
+    for m in (outputs or {}).get("metrics") or []:
+        name = m.get("name") or ""
+        k = METRIC_KEYS.get(name) or next((v for pre, v in METRIC_PREFIX_KEYS if name.startswith(pre)), None)
+        if k and k in sv:
+            continue
+        why = next((w for pre, w in NOT_RECOMPUTED_WHY if name.startswith(pre)), None)
+        shown_only.append({"name": name, "why": why or ("its value was not recomputed" if k else
+                                                         "no second computation for this measure")})
     differ = [r for r in rows if r["status"] == "differ"]
     agreed = [r for r in rows if r["status"] == "agree"]
+    n_done = len(differ) + len(agreed)
     if differ:
-        summary = (f"{len(differ)} of {len(differ) + len(agreed)} headline numbers came out differently when computed a "
-                   "second way. Do not rely on them until the difference is understood.")
+        summary = (f"{len(differ)} of {n_done} headline numbers came out differently when computed a second way. Do "
+                   "not rely on them until the difference is understood.")
     elif agreed:
-        summary = f"All {len(agreed)} headline numbers came out the same when computed a second way."
+        summary = ("The one headline number recomputed came out the same when computed a second way." if n_done == 1
+                   else f"All {n_done} headline numbers came out the same when computed a second way.")
     else:
-        summary = "No headline number could be computed a second way."
-    if skipped:
-        summary += f" {len(skipped)} could not be recomputed (reasons listed)."
-    return {"rows": rows, "skipped": skipped, "n_agree": len(agreed), "n_differ": len(differ),
-            "differ_keys": [r["key"] for r in differ], "summary": summary,
-            "tolerance": f"relative difference up to {REL_TOL:g}"}
+        summary = ""
+    if unchecked:
+        reasons = sorted({u["why"] for u in unchecked})
+        why = (f": {reasons[0][0].lower() + reasons[0][1:]}" if len(reasons) == 1 else " (reasons listed)").rstrip(".")
+        summary += (f" {_plural(len(unchecked), 'other headline number')} could not be computed a second way{why}."
+                    if summary else f"No headline number could be computed a second way{why}.")
+    summary = summary.strip() or "No headline number could be computed a second way."
+    notes = list(second.get("notes") or [])
+    return {"rows": rows, "skipped": skipped, "unchecked": unchecked, "notes": notes, "shown_only": shown_only,
+            "n_agree": len(agreed), "n_differ": len(differ), "n_unchecked": len(unchecked),
+            "differ_keys": [r["key"] for r in differ], "unchecked_keys": [u["key"] for u in unchecked],
+            "summary": summary, "tolerance": f"relative difference up to {REL_TOL:g} (for a coefficient, also up to "
+                                              f"{REL_TOL:g} of its standard error)"}
 
 
 def call(fn: str, frame: str, *args, **kwargs) -> str:

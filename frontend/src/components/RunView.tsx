@@ -228,7 +228,7 @@ function ComparisonPanel({ run }: { run: Run }) {
       {!!c.rows?.length && (
         <div className="table-wrap">
           <table className="table cmp-table">
-            <thead><tr><th>Reported result</th><th className="num">Paper</th><th className="num">Reproduced</th><th className="num">Difference</th><th>Tolerance</th><th>Status</th>{c.rows.some((r) => r.checks) && <th>Conclusion</th>}</tr></thead>
+            <thead><tr><th>Reported result</th><th className="num">Paper</th><th className="num">Reproduced</th><th className="num">Difference</th><th>Tolerance</th><th>Status</th>{c.rows.some((r) => r.checks || r.checks_withheld) && <th>Conclusion</th>}</tr></thead>
             <tbody>
               {c.rows.map((r) => (
                 <tr key={r.id}>
@@ -243,9 +243,10 @@ function ComparisonPanel({ run }: { run: Run }) {
                     {r.status === "not_checked" && (r.disputed
                       ? <span className="badge bad" title={r.reason}><Icon name="alert" size={12} stroke={2.4} />Computations differ</span>
                       : <span className="badge" title={r.reason}>Not checked</span>)}
-                    {r.status === "not_checked" && r.reason && <div className="tiny subtle">{r.reason}</div>}
+                    {r.status === "not_checked" && r.reason && <div className="tiny subtle wrap-reason">{r.reason}</div>}
+                    {r.not_recomputed && <div className="tiny subtle wrap-reason">Not computed a second way</div>}
                   </td>
-                  {c.rows!.some((x) => x.checks) && <td className="small">{r.checks ? <ConclusionCell ck={r.checks} rob={c.robustness?.rows?.[r.key]} /> : <span className="subtle">—</span>}</td>}
+                  {c.rows!.some((x) => x.checks || x.checks_withheld) && <td className="small">{r.checks ? <ConclusionCell ck={r.checks} rob={c.robustness?.rows?.[r.key]} /> : r.checks_withheld ? <span className="subtle wrap-reason">{r.checks_withheld}</span> : <span className="subtle">—</span>}</td>}
                 </tr>
               ))}
             </tbody>
@@ -305,6 +306,8 @@ function ExplainTable({ t }: { runId: string; t: NonNullable<Run["outputs"]["tab
 /** A number with enough significant digits to see where two computations part. */
 function sig(v: number | null, digits: number): string {
   if (v === null || v === undefined) return "—";
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-4 || a >= 1e7)) return v.toExponential(Math.max(digits - 1, 1));  // 1.5e-142, not 150 digits
   return Number(v.toPrecision(digits)).toLocaleString(undefined, { maximumSignificantDigits: digits });
 }
 
@@ -316,19 +319,23 @@ function CrosscheckPanel({ run }: { run: Run }) {
   const id = `crosscheck-${run.id}`;
   const table = (rows: typeof cc.rows, digits: number) => (
     <div className="table-wrap">
-      <table className="table compact">
-        <thead><tr><th>Number</th><th className="num">Main computation</th><th className="num">Second computation</th><th>How the second was computed</th></tr></thead>
+      <table className="table compact sweep-table cc-table">
+        <caption className="sr-only">Headline numbers from the main and the second computation</caption>
+        <thead><tr><th scope="col">Number</th><th className="num" scope="col">Main computation</th><th className="num" scope="col">Second computation</th><th scope="col">How the second was computed</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.key}>
-            <td>{r.label}{r.note && <div className="tiny subtle">{r.note}</div>}</td>
-            <td className="num">{r.status === "unpaired" ? sig(r.first, digits) : <Explainable refKey={r.key} label={r.label}>{sig(r.first, digits)}</Explainable>}</td>
-            <td className="num">{sig(r.second, digits)}</td>
-            <td className="small muted">{r.status === "differ" ? <span className="badge bad">Differs</span> : r.status === "unpaired" ? <span className="badge">Not paired</span> : null} {r.how}</td>
+            <th scope="row">{r.label}{r.note && <div className="tiny subtle">{r.note}</div>}</th>
+            <td className="num" data-label="Main">{r.status === "unpaired" ? sig(r.first, digits) : <Explainable refKey={r.key} label={r.label}>{sig(r.first, digits)}</Explainable>}</td>
+            <td className="num" data-label="Second">{sig(r.second, digits)}</td>
+            <td className="small muted" data-label="How">{r.status === "differ" ? <span className="badge bad">Differs</span> : r.status === "unpaired" ? <span className="badge">Not paired</span> : null} {r.how}</td>
           </tr>))}
         </tbody>
       </table>
     </div>
   );
+  const unchecked = cc.unchecked ?? [];
+  const byWhy = new Map<string, string[]>();
+  unchecked.forEach((u) => byWhy.set(u.why, [...(byWhy.get(u.why) ?? []), u.label]));
   return (
     <section className="card card-pad stack tight" aria-labelledby={id}>
       <div className="row between wrap">
@@ -338,10 +345,19 @@ function CrosscheckPanel({ run }: { run: Run }) {
       </div>
       <div className="small">{cc.summary}</div>
       {differ.length > 0 && table(differ, 10)}
-      {cc.skipped.length > 0 && (
-        <ul className="clean small muted">{cc.skipped.map((x) => <li key={x.key}>{x.label ? <>{x.label}: </> : null}{x.why}</li>)}</ul>
+      {!!cc.notes?.length && <ul className="clean small">{cc.notes.map((n, i) => <li key={i}><Icon name="alert" size={13} /> {n}</li>)}</ul>}
+      {byWhy.size > 0 && (
+        <div className="small">
+          <strong>Not computed a second way</strong>
+          <ul className="clean muted" style={{ marginTop: 4 }}>{[...byWhy].map(([why, labels]) => (
+            <li key={why}>{why} <span className="subtle">({labels.length === 1 ? labels[0] : `${labels.length} numbers: ${labels.slice(0, 4).join("; ")}${labels.length > 4 ? "…" : ""}`})</span></li>))}
+          </ul>
+        </div>
       )}
-      {cc.rows.length > 0 && <Disclosure summary={`Show all ${cc.rows.length} numbers side by side`}>{table(cc.rows, 7)}</Disclosure>}
+      {!!cc.shown_only?.length && (
+        <div className="small muted">Also shown on this run but not computed a second way: {cc.shown_only.map((m) => `${m.name} (${m.why})`).join("; ")}.</div>
+      )}
+      {cc.rows.length > 0 && <Disclosure summary={cc.rows.length === 1 ? "Show the number side by side" : `Show all ${cc.rows.length} numbers side by side`}>{table(cc.rows, 7)}</Disclosure>}
       <div className="footnote">The second computation is plain NumPy arithmetic written apart from the main code (it is at the end of the Code tab). It starts from the same prepared rows, so it checks the statistics, not the preparation. Two numbers agree when they differ by at most one part in a million.</div>
     </section>
   );

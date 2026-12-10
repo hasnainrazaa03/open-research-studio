@@ -187,8 +187,14 @@ def _crosscheck_fact(run: Run) -> dict | None:
     if not cc:
         return None
     differ = [r["label"] for r in cc.get("rows", []) if r.get("status") == "differ"]
-    return {"label": "Computed two ways", "value": cc["summary"] + (" Differ: " + "; ".join(differ[:6]) + (
-        "…" if len(differ) > 6 else "") + "." if differ else "")}
+    parts = [cc["summary"]]
+    if differ:
+        parts.append("Differ: " + "; ".join(differ[:6]) + (" and more" if len(differ) > 6 else "") + ".")
+    reasons = sorted({u["why"] for u in cc.get("unchecked") or []})
+    if len(reasons) > 1:
+        parts.append("Not recomputed: " + " ".join(reasons))
+    parts += list(cc.get("notes") or [])
+    return {"label": "Computed two ways", "value": " ".join(parts)}
 
 
 def _decision_label(d: dict) -> str:

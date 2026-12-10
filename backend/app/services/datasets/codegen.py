@@ -84,6 +84,8 @@ def generate_code(plan: dict, profile: dict, plan_id: str = "", plan_version: in
           '"The plan refers to columns that are not in this file. Edit the plan.")',
           "df = df[list(RENAME)].rename(columns=RENAME)",
           "LABEL = {v: k for k, v in RENAME.items()}  # safe identifier -> original name, for display",
+          "# A column named 'Intercept' is shown as such, apart from the model's intercept",
+          "LABEL = {k: (v + ' (column)' if v.strip().lower() == 'intercept' else v) for k, v in LABEL.items()}",
           ""]
 
     L += ["# %% [markdown]", "# ## 2. Prepare the data (decisions listed in the plan)", "# %%"]
@@ -444,13 +446,21 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
     if binary and not cl:
         # statsmodels computes HC0 for logit whatever HC type is asked for; HC1 is HC0 times n / (n - k), which is
         # exactly what clustering with one cluster per row gives.
-        L += ["_model = smf.logit(FORMULA, data=df)",
-              "fit = _model.fit(disp=0, cov_type='cluster', cov_kwds={'groups': np.arange(len(_model.endog))})  # HC1",
+        L += ["try:",
+              "    _model = smf.logit(FORMULA, data=df)",
+              "    fit = _model.fit(disp=0, cov_type='cluster', cov_kwds={'groups': np.arange(len(_model.endog))})  # HC1",
+              "except np.linalg.LinAlgError:",
+              "    fail('The model cannot be estimated: a predictor is constant or a combination of the others.', "
+              "'Remove that predictor, or check the filters that leave it constant.')",
               "margeff = fit.get_margeff().summary_frame()",
               "RESULT['values']['model'] = 'logit'",
               "add_metric('Pseudo R² (McFadden)', fit.prsquared)"]
     elif binary:
-        L += [f"fit = smf.logit(FORMULA, data=df).fit(disp=0, {cov})",
+        L += ["try:",
+              f"    fit = smf.logit(FORMULA, data=df).fit(disp=0, {cov})",
+              "except np.linalg.LinAlgError:",
+              "    fail('The model cannot be estimated: a predictor is constant or a combination of the others.', "
+              "'Remove that predictor, or check the filters that leave it constant.')",
               "margeff = fit.get_margeff().summary_frame()",
               "RESULT['values']['model'] = 'logit'",
               "add_metric('Pseudo R² (McFadden)', fit.prsquared)"]
@@ -459,7 +469,8 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
               "RESULT['values']['model'] = 'ols'",
               "RESULT['values']['outcome_01'] = bool(set(df[Y].dropna().unique()) <= {0, 1})  # a linear probability model",
               "add_metric('R²', fit.rsquared, 'Share of variation in the outcome explained by the model')",
-              "add_metric('Adjusted R²', fit.rsquared_adj)"]
+              "add_metric('Adjusted R²', fit.rsquared_adj)",
+              "RESULT['values']['r2_adj'] = float(fit.rsquared_adj)"]
     if cl:
         L += [f"n_clusters = int(df[{lit(cl)}].nunique())",
               "RESULT['values']['n_clusters'] = n_clusters",
@@ -473,6 +484,7 @@ def _regression(v, o, ident, kinds, cols) -> list[str]:
                   "not reliable.')"]
     L += ["add_metric('Observations', int(fit.nobs))",
           "add_metric('AIC', fit.aic)",
+          "RESULT['values']['aic'] = float(fit.aic)",
           "def pretty(term):",
           "    for safe in sorted(LABEL, key=len, reverse=True):",
           "        term = term.replace(safe, LABEL[safe])",
@@ -649,6 +661,7 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
               "add_metric('Baseline accuracy', accuracy_score(y_test, base), 'Always predicting the most common class')",
               "add_metric('Cross-validated balanced accuracy (train)', cv.mean(), f'{CV_FOLDS} folds, SD {cv.std():.3f}')",
               "add_metric('Macro F1 (test set)', f1_score(y_test, pred, average='macro'))",
+              "RESULT['values']['macro_f1'] = float(f1_score(y_test, pred, average='macro'))",
               "RESULT['values'].update({'task': TASK, 'accuracy': acc, 'balanced_accuracy': bacc,",
               "                         'baseline': accuracy_score(y_test, base), 'cv_mean': cv.mean(), 'cv_sd': cv.std()})",
               "if y.nunique() == 2:",
@@ -685,6 +698,7 @@ def _prediction(v, o, ident, kinds, cols) -> list[str]:
               "add_metric('R² (test set)', r2_score(y_test, pred), 'Share of variation in held-out rows explained')",
               "add_metric('RMSE (test set)', rmse, 'Typical prediction error, in the units of the target')",
               "add_metric('MAE (test set)', mean_absolute_error(y_test, pred))",
+              "RESULT['values']['mae'] = float(mean_absolute_error(y_test, pred))",
               "add_metric('Baseline RMSE', float(np.sqrt(mean_squared_error(y_test, base))), 'Always predicting the training mean')",
               "add_metric('Cross-validated R² (train)', cv.mean(), f'{CV_FOLDS} folds, SD {cv.std():.3f}')",
               "RESULT['values'].update({'task': TASK, 'r2': r2_score(y_test, pred), 'rmse': rmse,",
@@ -818,7 +832,8 @@ def _time_trend(v, o, ident, kinds, cols) -> list[str]:
               "df['period'] = per.astype(str)",
               "df['period_num'] = per.apply(lambda p: p.ordinal)"]
     L += ["keys = ['period', 'period_num'] + ([G] if G else [])",
-          "series = df.groupby(keys)[V].agg([AGG, 'count']).reset_index().rename(columns={AGG: 'value', 'count': 'n'})",
+          "series = df.groupby(keys)[V].agg(['count'] if AGG == 'count' else [AGG, 'count']).reset_index()",
+          "series = series.assign(value=series[AGG], n=series['count'])[keys + ['value', 'n']]",
           "series = series.sort_values('period_num')",
           "show = series.drop(columns=['period_num']).rename(columns={'value': f'{AGG} of {LABEL[V]}'})",
           "if G:",
@@ -882,9 +897,14 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
                 "    _a, _b = _groups[_keep[0]], _groups[_keep[1]]",
                 "    _va, _vb = cc_sd(_a) ** 2 / len(_a), cc_sd(_b) ** 2 / len(_b)",
                 "    _diff, _se = cc_mean(_a) - cc_mean(_b), math.sqrt(_va + _vb)",
+                "    cc_put('diff', _diff, 'difference of the two means')",
+                "if len(_keep) == 2 and _se == 0:",
+                "    for _k in ('diff_ci_low', 'diff_ci_high', 'p', 'effect_size'):",
+                "        cc_skip(_k, 'Not recomputed: neither group varies, so the t statistic and the effect size are '",
+                "                'not defined (whatever the main computation shows for them).')",
+                "elif len(_keep) == 2:",
                 "    _dof = (_va + _vb) ** 2 / (_va ** 2 / (len(_a) - 1) + _vb ** 2 / (len(_b) - 1))",
                 "    _half = float(cc_sp.stdtrit(_dof, 0.975)) * _se",
-                "    cc_put('diff', _diff, 'difference of the two means')",
                 "    cc_put('diff_ci_low', _diff - _half, 'Welch–Satterthwaite t interval')",
                 "    cc_put('diff_ci_high', _diff + _half, 'Welch–Satterthwaite t interval')",
                 "    cc_put('p', cc_p_t(_diff / _se, _dof), \"Welch's t statistic and degrees of freedom\")",
@@ -933,7 +953,8 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
                 "    for _b in _V[_i + 1:]:",
                 "        _x, _y = cc_arr(PREPARED[_a]), cc_arr(PREPARED[_b])",
                 "        _ok = ~np.isnan(_x) & ~np.isnan(_y)",
-                "        cc_put(f'r:{LABEL[_a]}:{LABEL[_b]}', cc_pearson(_x[_ok], _y[_ok]), 'centred cross-products')",
+                "        cc_put(f'r:{LABEL[_a]}:{LABEL[_b]}', cc_pearson(_x[_ok], _y[_ok]), 'centred cross-products',",
+                "               label=f'Correlation of {LABEL[_a]} and {LABEL[_b]}')",
                 "_ta, _tb = RENAME[RESULT['values']['top_a']], RENAME[RESULT['values']['top_b']]",
                 "_x, _y = cc_arr(PREPARED[_ta]), cc_arr(PREPARED[_tb])",
                 "_ok = ~np.isnan(_x) & ~np.isnan(_y)",
@@ -953,7 +974,8 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
         cl = ident.get(o.get("cluster")) if o.get("cluster") else None
         return [call("cc_regression", "PREPARED", y, [("cat", p) for p in cat] + [("num", p) for p in num],
                      num + ([] if binary else [y]), "logit" if binary else "ols", "cluster" if cl else "HC1",
-                     cluster=cl, binary=binary, standardize=num if o.get("standardize") else [], text=cat)]
+                     cluster=cl, binary=binary, standardize=num if o.get("standardize") else [], text=cat,
+                     extra=True)]
     if method == "time_trend":
         agg = o.get("agg", "mean")
         fn = {"mean": "cc_mean", "median": "cc_median", "sum": "np.sum", "min": "np.min", "max": "np.max",
@@ -985,6 +1007,12 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
                 "    cc_put('balanced_accuracy', float(np.mean([np.mean(_yp[_yt == c] == c) for c in np.unique(_yt)])),"
                 " 'mean of the recall of each class')",
                 "    cc_put('baseline', float(np.mean(_yt == _yb)), 'share correct when always predicting the commonest class')",
+                "    _f1 = []",
+                "    for _c in sorted(set(_yt.tolist()) | set(_yp.tolist())):",
+                "        _tp = float(np.sum((_yp == _c) & (_yt == _c)))",
+                "        _pp, _ap = float(np.sum(_yp == _c)), float(np.sum(_yt == _c))",
+                "        _f1.append(2 * _tp / (_pp + _ap) if _pp + _ap else 0.0)",
+                "    cc_put('macro_f1', float(np.mean(_f1)), 'mean over classes of 2·TP / (predicted + actual)')",
                 "    _cls = sorted(set(np.asarray(y).tolist()))",
                 "    if len(_cls) == 2:",
                 "        _s = pipe.predict_proba(X_test)[:, list(pipe.classes_).index(_cls[1])]",
@@ -997,7 +1025,8 @@ def _second(method: str, v: dict, o: dict, ident: dict, kinds: dict) -> list[str
                 "    _yt, _yp, _yb = _yt.astype(float), _yp.astype(float), _yb.astype(float)",
                 "    cc_put('r2', 1 - float(np.sum((_yt - _yp) ** 2)) / float(np.sum((_yt - _yt.mean()) ** 2)), '1 − SSR / SST')",
                 "    cc_put('rmse', math.sqrt(float(np.mean((_yt - _yp) ** 2))), 'root mean squared error')",
-                "    cc_put('baseline_rmse', math.sqrt(float(np.mean((_yt - _yb) ** 2))), 'root mean squared error')"]
+                "    cc_put('baseline_rmse', math.sqrt(float(np.mean((_yt - _yb) ** 2))), 'root mean squared error')",
+                "    cc_put('mae', float(np.mean(np.abs(_yt - _yp))), 'mean absolute error')"]
     if method == "clustering":
         return ["if len(Z) <= SIL_N:",
                 "    _Z, _lab = np.asarray(Z, dtype=float), np.asarray(km.labels_)",

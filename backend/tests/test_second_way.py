@@ -24,24 +24,51 @@ def test_numbers_agree_within_one_part_in_a_million_and_differ_beyond():
     assert cc["summary"].startswith("2 of 5 headline numbers came out differently")
 
 
-def test_no_second_computation_means_no_crosscheck_and_skips_are_reported():
+def test_no_second_computation_means_no_crosscheck_and_unrecomputed_numbers_are_counted():
     assert second_way.compare({"values": {"x": 1}}) is None
     assert second_way.compare(None) is None
-    cc = second_way.compare(_outputs({"a": 1.0}, {"a": 1.0}, {"silhouette": "Not recomputed: sampled."}))
+    out = _outputs({"mean:a": 1.0, "silhouette": 0.4, "n_used": 300}, {"mean:a": 1.0},
+                   {"silhouette": "Not recomputed: sampled."})
+    out["metrics"] = [{"name": "Silhouette score", "value": 0.4}, {"name": "Cross-validated R² (train)", "value": 0.3},
+                      {"name": "Mean", "value": 1.0}]
+    cc = second_way.compare(out, "analysis")
     assert cc["n_agree"] == 1 and cc["skipped"] == [{"key": "silhouette", "label": "Silhouette score",
                                                      "why": "Not recomputed: sampled."}]
-    assert "1 could not be recomputed" in cc["summary"]
+    assert cc["unchecked"] == [{"key": "silhouette", "label": "Silhouette score", "why": "Not recomputed: sampled."}]
+    assert cc["summary"] == ("The one headline number recomputed came out the same when computed a second way. 1 other "
+                             "headline number could not be computed a second way: not recomputed: sampled.")
+    assert {m["name"] for m in cc["shown_only"]} == {"Silhouette score", "Cross-validated R² (train)", "Mean"}
+    assert next(m for m in cc["shown_only"] if m["name"].startswith("Cross"))["why"] == "a refit on resampled training rows"
+    # A model that could not be recomputed: every number of it is counted, with the model's reason
+    out = _outputs({"coef:(1):x": 0.5, "se:(1):x": 0.1, "n:(1)": 40, "coef:(2):x": 0.4, "n:sample": 40},
+                   {"coef:(2):x": 0.4}, {"(1):": "Not recomputed: separation."})
+    cc = second_way.compare(out, "reproduction")
+    assert {u["key"] for u in cc["unchecked"]} == {"coef:(1):x", "se:(1):x", "n:(1)"}
+    assert cc["skipped"][0]["label"] == "Model (1)" and cc["n_unchecked"] == 3
+
+
+def test_a_coefficient_that_is_zero_either_way_is_judged_against_its_standard_error():
+    out = _outputs({"coef:d": 3.59e-07, "se:d": 2.8e7, "coef:x": 1.0, "se:x": 1e-9, "p:d": 1e-140},
+                   {"coef:d": -4.13e-08, "coef:x": 1.0001, "p:d": 1.2e-140})
+    cc = second_way.compare(out, "analysis")
+    by = {r["key"]: r["status"] for r in cc["rows"]}
+    assert by == {"coef:d": "agree", "coef:x": "differ", "p:d": "agree"}
 
 
 def test_labels_name_what_each_number_is():
-    assert second_way.label("coef:Model 1:educ") == "Coefficient on educ (Model 1)"
-    assert second_way.label("se:C(region)[T.West]") == "Standard error of C(region)[T.West]"
-    assert second_way.label("n:(2)") == "Observations ((2))"
+    assert second_way.label("coef:(1):educ", "reproduction") == "Coefficient on educ, model (1)"
+    assert second_way.label("coef:Q1: score", "analysis") == "Coefficient on Q1: score"
+    assert second_way.label("se:C(region)[T.West]", "analysis") == "Standard error of C(region)[T.West]"
+    assert second_way.label("n:(2)") == "Observations, model (2)"
     assert second_way.label("r:age:income") == "Correlation of age and income"
     assert second_way.label("stat:mean:age|female=1") == "Mean of age (female=1)"
     assert second_way.label("stat:pct:education:Bachelor's") == "Percent of education = Bachelor's"
     assert second_way.label("stat:count:_|g=1") == "Count (g=1)"
     assert second_way.label("top_mean") == "Highest group value"
+    # A label the program gives (it knows the column names) is used as it is
+    out = _outputs({"r:Q1:x:y": 0.5}, {"r:Q1:x:y": 0.5})
+    out["second"]["labels"] = {"r:Q1:x:y": "Correlation of Q1:x and y"}
+    assert second_way.compare(out, "analysis")["rows"][0]["label"] == "Correlation of Q1:x and y"
 
 
 def _plan(keys_and_reported):
@@ -67,3 +94,17 @@ def test_a_value_whose_computations_differ_is_never_counted_as_a_match():
     alld = compare(plan, {"values": values, "crosscheck": {"differ_keys": ["coef:(1):x", "se:(1):x"]}}, "succeeded")
     assert alld["verdict"] == "could_not_check" and "none could be judged" in alld["summary"]
     assert "could not be checked" not in alld["summary"]
+
+
+def test_unrecomputed_values_are_said_and_disputed_p_values_withhold_the_conclusion_check():
+    plan = _plan([("coef:(1):x", 0.5), ("coef:(2):x", 0.4)])
+    values = {"coef:(1):x": 0.5001, "se:(1):x": 0.1, "p:(1):x": 0.001, "coef:(2):x": 0.4001, "se:(2):x": 0.1,
+              "p:(2):x": 0.06}
+    cmp = compare(plan, {"values": values, "crosscheck": {"differ_keys": ["p:(2):x"], "unchecked_keys": ["coef:(1):x"]}},
+                  "succeeded")
+    r1, r2 = cmp["rows"]
+    assert r1["status"] == "match" and r1["not_recomputed"] and cmp["n_not_recomputed"] == 1
+    assert "1 compared value could not be computed a second way" in cmp["summary"]
+    assert r2["status"] == "match" and "checks" not in r2 and "not judged" in r2["checks_withheld"]
+    assert "checks" in r1
+    assert "1 more coefficient was not judged" in (cmp["conclusion"] or {}).get("text", "")

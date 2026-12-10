@@ -434,7 +434,7 @@ def _execute_run(run_id: str) -> None:
                 if result is not None:
                     outputs.update(result)
                     if not uploaded:  # the generated programs compute their headline numbers a second way (7.1)
-                        crosscheck = second_way.compare(outputs)
+                        crosscheck = second_way.compare(outputs, run.kind)
                         if crosscheck:
                             outputs["crosscheck"] = crosscheck
                 run.outputs = outputs
