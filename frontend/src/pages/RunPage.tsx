@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { displayTitle, useAppName, useCrumbs } from "../context";
 import { SourceProvider } from "../components/Evidence";
 import { Icon } from "../components/Icon";
@@ -12,6 +12,7 @@ import type { Run } from "../types";
 
 export default function RunPage() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const run = useResource<Run>(`/api/runs/${id}`, (r) => r.status === "queued" || r.status === "running");
   useDocumentTitle(run.data?.title, useAppName());
   const rp = run.data?.project;
@@ -40,7 +41,7 @@ export default function RunPage() {
             {r.status !== "queued" && r.status !== "running" && <div className="row wrap between" style={{ marginTop: 14, gap: 10 }}><ExportMenu run={r} /><CompareWith run={r} /></div>}
           </div>
         </div>
-        <RunView run={r} extra={<DecisionVariants run={r} />} />
+        <RunView run={r} extra={<DecisionVariants run={r} />} explain={params.get("explain")} />
         {p && <div style={{ marginTop: 20 }}><RunNotes projectId={p.id} kind={p.kind} run={r} /></div>}
       </div>
     </SourceProvider>

@@ -32,7 +32,7 @@ function highlight(line: string): ReactNode[] {
   return out;
 }
 
-export function CodeView({ code, highlightLine, maxHeight, label }: { code: string; highlightLine?: number; maxHeight?: number; label?: string }) {
+export function CodeView({ code, highlightLine, highlightRange, maxHeight, label }: { code: string; highlightLine?: number; highlightRange?: [number, number]; maxHeight?: number; label?: string }) {
   const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
   const ref = useRef<HTMLTableRowElement>(null);
   useEffect(() => { ref.current?.scrollIntoView({ block: "center" }); }, [highlightLine]);
@@ -41,7 +41,7 @@ export function CodeView({ code, highlightLine, maxHeight, label }: { code: stri
       <table>
         <tbody>
           {lines.map((ln, i) => (
-            <tr key={i} className={highlightLine === i + 1 ? "hl" : undefined} ref={highlightLine === i + 1 ? ref : undefined}>
+            <tr key={i} className={highlightLine === i + 1 ? "hl" : highlightRange && i + 1 >= highlightRange[0] && i + 1 <= highlightRange[1] ? "hl-soft" : undefined} ref={highlightLine === i + 1 ? ref : undefined}>
               <td className="ln">{i + 1}</td>
               <td className="src">{highlight(ln)}</td>
             </tr>

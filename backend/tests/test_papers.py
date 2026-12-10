@@ -303,3 +303,40 @@ def test_group_counts_and_shares_follow_the_row_definition(sample, assets):
         assert 0 < women < n_group  # the number of women, not the group's size
         assert v[f"stat:count:region|{g}={gv}"] == n_group
         assert 0 < v[f"stat:mean:region:Midwest|{g}={gv}"] < 100  # a group table prints a category as a percentage
+
+
+def test_explain_a_reproduced_number(sample, assets):
+    """7.2: a compared value opens its table cell, the lines that fit the model and record it, its second computation,
+    the paper's value and the preparation steps with their evidence."""
+    from app.models import Run
+    from app.services.explain import cell_keys, explain
+
+    targets = {t["id"]: t for t in detect_targets(sample["doc"])}
+    data = {"file_id": "d1", "name": "rural_broadband_survey.csv", "sha256": "x"}
+    plan = draft_plan(targets["table-2"], sample["doc"], sample["wt"], sample["profile"], sample["hits"], data, [])
+    code = generate_code(plan)
+    result = _run_code(code, assets)
+    result["crosscheck"] = second_way.compare(result)
+    run = Run(id="r1", kind="reproduction", code=code, outputs=result, plan_snapshot=plan, status="succeeded",
+              code_origin="template", comparison=compare(plan, result, "succeeded"))
+    key = next(c["key"] for c in plan["comparisons"] if c["key"].startswith("se:"))
+    e = explain(run, key)
+    assert e["tracked"] and e["value"] == result["values"][key]
+    assert e["printed"]["table_id"] == "coefficients" and e["printed"]["column"] == "std_err"
+    lines = code.splitlines()
+    fit, rec = e["code"]
+    assert "smf.ols" in fit["text"] and fit["text"].startswith("# Model")
+    assert "RESULT['values'][f'se:" in lines[rec["line"] - 1]
+    assert e["second"]["status"] == "agree" and "cc_regression" in e["second"]["code"]["text"]
+    assert e["paper"]["status"] == "match" and e["label"] == next(c["label"] for c in plan["comparisons"] if c["key"] == key)
+    assert any("HC1" in s for s in e["settings"])
+    assert [s["step"] for s in e["steps"]][0] == "Loaded data"
+    assert any("[stated" in n for s in e["steps"] for n in s["notes"])
+    # A cell of the coefficient table is the same number
+    ck = cell_keys(run)["coefficients"]
+    cell = next(c for c, k in ck.items() if k == key)
+    assert explain(run, f"cell:coefficients:{cell}")["key"] == key
+    with pytest.raises(KeyError):
+        explain(run, "coef:(9):nothing")
+    with pytest.raises(KeyError):
+        explain(run, "cell:coefficients:999:coef")

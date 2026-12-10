@@ -69,7 +69,37 @@ import pandas as pd
 warnings.filterwarnings("ignore", category=FutureWarning)
 OUT = Path("outputs")
 OUT.mkdir(exist_ok=True)
-RESULT = {"tables": [], "charts": [], "metrics": [], "values": {}, "warnings": [], "steps": []}
+# Which line of this program produced each output, for "Explain this number" in the workbench.
+LINES = {"values": {}, "tables": {}, "metrics": {}, "second": {}}
+
+
+def where():
+    """The line of the program's top level that is running (the call that led here)."""
+    f = sys._getframe(1)
+    while f.f_back is not None and f.f_code.co_name != "<module>":
+        f = f.f_back
+    return f.f_lineno
+
+
+class Recorded(dict):
+    """A dict that notes the program line that set each key."""
+    def __init__(self, book):
+        super().__init__()
+        self._book = book
+
+    def __setitem__(self, key, value):
+        self._book[key] = where()
+        super().__setitem__(key, value)
+
+    def update(self, *args, **kwargs):
+        line = where()
+        for key in dict(*args, **kwargs):
+            self._book[key] = line
+        super().update(*args, **kwargs)
+
+
+RESULT = {"tables": [], "charts": [], "metrics": [], "values": Recorded(LINES["values"]), "warnings": [], "steps": [],
+          "lines": LINES}
 
 
 def fail(message, hint=""):
@@ -131,7 +161,7 @@ def round_sig(frame, decimals=5, digits=4):
 
 
 def log_step(description, frame):
-    RESULT["steps"].append({"step": description, "rows": int(len(frame))})
+    RESULT["steps"].append({"step": description, "rows": int(len(frame)), "line": where()})
     print(f"[{len(frame):>8,} rows] {description}")
 
 
@@ -152,6 +182,7 @@ def jsonable(obj):
 
 
 def add_table(table_id, title, frame, note=""):
+    LINES["tables"][table_id] = where()
     frame = frame.copy()
     frame.to_csv(OUT / f"{table_id}.csv", index=False)
     RESULT["tables"].append({"id": table_id, "title": title, "note": note,
@@ -164,6 +195,7 @@ def add_chart(spec):
 
 
 def add_metric(name, value, description=""):
+    LINES["metrics"][name] = where()
     RESULT["metrics"].append({"name": name, "value": jsonable(value), "description": description})
 
 

@@ -12,7 +12,7 @@ type Block =
   | { type: "callout"; tone: "neutral" | "warn"; text: string }
   | { type: "facts"; items: { label: string; value: string; evidence?: Evidence; tone?: string }[] }
   | { type: "list"; title?: string; items: { text: string; evidence?: Evidence; meta?: string; multiline?: boolean }[] }
-  | { type: "table"; title?: string; columns: string[]; rows: (string | number)[][]; note?: string };
+  | { type: "table"; title?: string; columns: string[]; rows: (string | number)[][]; note?: string; link_col?: number; links?: (string | null)[] };
 
 interface Report {
   kind: Kind; project_id: string; title: string; subtitle: string; description: string; headline: string;
@@ -50,7 +50,8 @@ function BlockView({ b }: { b: Block }) {
         {b.title && <div className="rep-list-title">{b.title}</div>}
         <div className="table-wrap"><table className="table compact">
           <thead><tr>{b.columns.map((c, j) => <th key={j}>{c}</th>)}</tr></thead>
-          <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : String(c).length <= 22 ? "nowrap" : undefined}>{keepWhole(String(c))}</td>)}</tr>)}</tbody>
+          <tbody>{b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className={j > 0 && NUMERIC.test(String(c)) ? "num" : String(c).length <= 22 ? "nowrap" : undefined}>
+            {j === b.link_col && b.links?.[k] ? <Link className="num-link" to={b.links[k]!} title="Where this number comes from (on the run page)">{keepWhole(String(c))}</Link> : keepWhole(String(c))}</td>)}</tr>)}</tbody>
         </table></div>
         {b.note && <div className="footnote">{keepWhole(b.note)}</div>}
       </div>);

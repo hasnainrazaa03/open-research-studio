@@ -38,8 +38,9 @@ def test_labels_name_what_each_number_is():
     assert second_way.label("se:C(region)[T.West]") == "Standard error of C(region)[T.West]"
     assert second_way.label("n:(2)") == "Observations ((2))"
     assert second_way.label("r:age:income") == "Correlation of age and income"
-    assert second_way.label("stat:mean:age|female=1") == "mean of age (female=1)"
-    assert second_way.label("stat:pct:education:Bachelor's") == "pct of education = Bachelor's"
+    assert second_way.label("stat:mean:age|female=1") == "Mean of age (female=1)"
+    assert second_way.label("stat:pct:education:Bachelor's") == "Percent of education = Bachelor's"
+    assert second_way.label("stat:count:_|g=1") == "Count (g=1)"
     assert second_way.label("top_mean") == "Highest group value"
 
 

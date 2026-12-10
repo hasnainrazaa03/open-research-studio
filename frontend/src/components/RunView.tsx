@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAsyncAction } from "../hooks";
@@ -6,6 +6,7 @@ import type { Run, RunLite, SampleFlow, Verdict } from "../types";
 import { Chart } from "./charts/Charts";
 import { CodeView } from "./CodeView";
 import { DataTable } from "./DataTable";
+import { ExplainContext, ExplainDrawer, Explainable, type Excerpt } from "./Explain";
 import { EvidenceBadge, Sources } from "./Evidence";
 import { Icon } from "./Icon";
 import { SweepPanel, SweepVariantCallout } from "./Sweep";
@@ -233,7 +234,7 @@ function ComparisonPanel({ run }: { run: Run }) {
                 <tr key={r.id}>
                   <td>{r.label}{r.source?.page && <div className="tiny subtle">{r.source.label}, p. {r.source.page}</div>}</td>
                   <td className="num">{r.verified && <span className="verified-mark" title="You checked this value against the PDF before approving"><Icon name="check" size={11} stroke={2.6} /><span className="sr-only">checked against the PDF</span></span>}{r.reported_raw ?? fmtNum(r.reported, 4)}{r.origin === "entered" && <div className="tiny subtle">entered by you</div>}</td>
-                  <td className="num">{r.computed === null ? "—" : fmtNum(r.computed, 5)}</td>
+                  <td className="num">{r.computed === null ? "—" : <Explainable refKey={r.key} label={`the reproduced ${r.label}`}>{fmtNum(r.computed, 5)}</Explainable>}</td>
                   <td className="num">{r.difference === null ? "—" : (r.difference > 0 ? "+" : "") + (Math.abs(r.difference) < 1 ? r.difference.toFixed(5) : fmtNum(r.difference, 3))}</td>
                   <td className="small muted">{r.tolerance?.label ?? `±${r.tolerance?.value}`}</td>
                   <td className="status">
@@ -295,6 +296,12 @@ function InterpretationPanel({ run }: { run: Run }) {
   );
 }
 
+/** A result table whose numbers open where they came from. */
+function ExplainTable({ t }: { runId: string; t: NonNullable<Run["outputs"]["tables"]>[number] }) {
+  const ctx = useContext(ExplainContext);
+  return <DataTable columns={t.columns} rows={t.rows} maxHeight={360} onExplain={ctx ? (ri, col) => ctx.open(`cell:${t.id}:${ri}:${col}`) : undefined} />;
+}
+
 /** A number with enough significant digits to see where two computations part. */
 function sig(v: number | null, digits: number): string {
   if (v === null || v === undefined) return "—";
@@ -314,7 +321,7 @@ function CrosscheckPanel({ run }: { run: Run }) {
         <tbody>{rows.map((r) => (
           <tr key={r.key}>
             <td>{r.label}{r.note && <div className="tiny subtle">{r.note}</div>}</td>
-            <td className="num">{sig(r.first, digits)}</td>
+            <td className="num">{r.status === "unpaired" ? sig(r.first, digits) : <Explainable refKey={r.key} label={r.label}>{sig(r.first, digits)}</Explainable>}</td>
             <td className="num">{sig(r.second, digits)}</td>
             <td className="small muted">{r.status === "differ" ? <span className="badge bad">Differs</span> : r.status === "unpaired" ? <span className="badge">Not paired</span> : null} {r.how}</td>
           </tr>))}
@@ -351,7 +358,7 @@ function ResultsBody({ run }: { run: Run }) {
           {o.metrics.map((m) => (
             <div key={m.name} className="metric">
               <div className="k">{m.name}</div>
-              <div className="v num">{/p-value/i.test(m.name) && typeof m.value === "number" && m.value < 0.001 ? "< 0.001" : fmtNum(m.value as number, 3)}</div>
+              <div className="v num"><Explainable refKey={`metric:${m.name}`} label={m.name}>{/p-value/i.test(m.name) && typeof m.value === "number" && m.value < 0.001 ? "< 0.001" : fmtNum(m.value as number, 3)}</Explainable></div>
               {m.description && <div className="d">{m.description}</div>}
             </div>
           ))}
@@ -361,7 +368,7 @@ function ResultsBody({ run }: { run: Run }) {
       {o.tables?.map((t) => (
         <div key={t.id} className="stack tight">
           <div className="row between"><h3>{t.title}</h3><a className="linklike" href={`/api/runs/${run.id}/export/zip`}>CSV in bundle</a></div>
-          <DataTable columns={t.columns} rows={t.rows} maxHeight={360} />
+          <ExplainTable runId={run.id} t={t} />
           {t.note && <div className="footnote">{t.note}</div>}
         </div>
       ))}
@@ -493,8 +500,13 @@ function Provenance({ run }: { run: Run }) {
   );
 }
 
-export function RunView({ run, compact = false, extra }: { run: Run; compact?: boolean; extra?: ReactNode }) {
+export function RunView({ run, compact = false, extra, explain: initialExplain }: { run: Run; compact?: boolean; extra?: ReactNode; explain?: string | null }) {
   const [tab, setTab] = useState<"results" | "code" | "logs" | "provenance">("results");
+  // 7.2: the number whose origin is open, and the lines it pointed to in the Code tab.
+  const [explain, setExplain] = useState<string | null>(initialExplain ?? null);
+  const [codeFocus, setCodeFocus] = useState<Excerpt | null>(null);
+  const explainCtx = useMemo(() => (run.status === "succeeded" && run.code_origin !== "uploaded"
+    ? { open: (ref: string) => setExplain(ref) } : null), [run.status, run.code_origin]);
   const active = run.status === "queued" || run.status === "running";
   const used = run.inputs?.find((i) => i.role === "data");
   const current = (run as Run & { current_data?: { file_id: string; name: string; version: number } | null }).current_data;
@@ -509,8 +521,11 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
     wasActive.current = active;
   }, [active, run.status]);
   return (
+    <ExplainContext.Provider value={explainCtx}>
     <div className="stack loose">
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
+      {explain && explainCtx && <ExplainDrawer runId={run.id} refKey={explain} onClose={() => setExplain(null)}
+        onShowCode={(ex) => { setExplain(null); setCodeFocus(ex); setTab("code"); }} />}
       {used && current && used.file_id !== current.file_id && (
         <Callout tone="warn" title="This run used an earlier data file">
           It ran on {used.name} (version {used.version}); the project now uses {current.name} (version {current.version}). Its results describe the earlier file.
@@ -574,7 +589,8 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
                 <span>{run.code_origin === "template" ? "This is the exact script that ran. Comments in [brackets] show the evidence behind each step." : "Code supplied with the paper (read-only)."}</span>
                 <button className="btn xs" onClick={() => navigator.clipboard?.writeText(run.code)}>Copy</button>
               </div>
-              <CodeView code={run.code} maxHeight={compact ? 420 : 640} label="Code that ran" />
+              {codeFocus && <div className="small muted" role="status">Lines {codeFocus.start}–{codeFocus.end} are highlighted: {codeFocus.purpose.toLowerCase()}.</div>}
+              <CodeView code={run.code} maxHeight={compact ? 420 : 640} label="Code that ran" highlightLine={codeFocus?.line} highlightRange={codeFocus ? [codeFocus.start, codeFocus.end] : undefined} />
             </div>
           )}
           {tab === "logs" && <pre className="logs">{run.logs || "(no output)"}</pre>}
@@ -582,5 +598,6 @@ export function RunView({ run, compact = false, extra }: { run: Run; compact?: b
         </>
       )}
     </div>
+    </ExplainContext.Provider>
   );
 }

@@ -2,8 +2,10 @@ import { useState } from "react";
 import { fmtNum } from "./ui";
 
 /** Generic table for result tables and raw data previews. Values are rendered as text (never HTML). */
-export function DataTable({ columns, rows, maxHeight = 420, pageSize = 0, compact = false, rowLabel }: {
+export function DataTable({ columns, rows, maxHeight = 420, pageSize = 0, compact = false, rowLabel, onExplain }: {
   columns: string[]; rows: unknown[][]; maxHeight?: number; pageSize?: number; compact?: boolean; rowLabel?: string;
+  /** Numbers become buttons that open where they came from (row index in ``rows``, column name). */
+  onExplain?: (row: number, column: string) => void;
 }) {
   const [page, setPage] = useState(0);
   const numeric = columns.map((_, j) => rows.some((r) => typeof r[j] === "number") && rows.every((r) => r[j] === null || r[j] === undefined || typeof r[j] === "number"));
@@ -24,7 +26,11 @@ export function DataTable({ columns, rows, maxHeight = 420, pageSize = 0, compac
                   const isNull = v === null || v === undefined || (typeof v === "number" && !Number.isFinite(v));
                   return (
                     <td key={j} className={numeric[j] ? "num" : undefined}>
-                      {isNull ? <span className="null">missing</span> : typeof v === "number" ? fmtNum(v, 4) : String(v)}
+                      {isNull ? <span className="null">missing</span> : typeof v === "number"
+                        ? (onExplain ? <button type="button" className="num-link" title="Where this number comes from"
+                            aria-label={`Where ${fmtNum(v, 4)} comes from: ${String(r[0] ?? "")}, ${columns[j]}`}
+                            onClick={() => onExplain(page * pageSize + i, columns[j])}>{fmtNum(v, 4)}</button> : fmtNum(v, 4))
+                        : String(v)}
                     </td>
                   );
                 })}

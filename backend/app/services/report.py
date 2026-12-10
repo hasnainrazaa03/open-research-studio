@@ -8,6 +8,8 @@ samples say so. All times are UTC.
 """
 from __future__ import annotations
 
+from urllib.parse import quote
+
 import re
 
 from sqlalchemy import select
@@ -335,6 +337,9 @@ def paper_report(db: Session, project: Project) -> dict:
                                      _fmt(r.get("difference"), 3), (r.get("tolerance") or {}).get("label", ""),
                                      STATUS.get(r.get("status"), r.get("status")) + (" (checked against the PDF)" if r.get("verified") else "")]
                                     for r in rows],
+                           # 7.2: each reproduced value opens where it came from on the run page
+                           "link_col": 2, "links": [f"/runs/{run.id}?explain={quote(r['key'], safe='')}"
+                                                    if r.get("computed") is not None and r.get("key") else None for r in rows],
                            "note": cmp.get("provenance") or ""})
         elif (run.outputs or {}).get("tables"):
             blocks.append(_table_block(run.outputs["tables"][0], "Recomputed values (nothing to compare them with)"))

@@ -314,7 +314,10 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
 
     from ..services.extensions import extensions_of
 
+    from ..services.explain import cell_keys
+
     out = {**r.to_dict(full=True), "project": p.to_dict() if p else None, "commitment": commitment_status(db, r),
+           "cell_keys": cell_keys(r) if r.status == "succeeded" else {},
            "extensions": extensions_of(db, r.project_id, r.id) if r.kind == "reproduction" else [],
            "current_data": file_ref(latest_file(db, r.project_id, "data")), "paper_compared": paper_of(db, r)}
     ext = (r.plan_snapshot or {}).get("extension_of") or {}
@@ -332,6 +335,19 @@ def get_run(run_id: str, db: Session = Depends(get_db)) -> dict:
 
         out["comparison"] = {**out["comparison"], "robustness": robustness(db, r)}
     return out
+
+
+@router.get("/runs/{run_id}/explain")
+def explain_number(run_id: str, ref: str, db: Session = Depends(get_db)) -> dict:
+    """Where a number on the run came from (7.2): its table cell, code lines, second computation and the steps before
+    it. ``ref`` is a recorded value's key, "metric:<name>" or "cell:<table id>:<row>:<column>"."""
+    from ..services.explain import explain
+
+    r = _run(db, run_id)
+    try:
+        return explain(r, ref)
+    except KeyError:
+        raise HTTPException(404, "This run has no such number.") from None
 
 
 @router.get("/runs/{run_id}/export/{fmt}")

@@ -551,3 +551,36 @@ def test_cramers_v_uses_the_uncorrected_chi_square_and_shares_are_not_rounded(pr
     share = 100 * ct.div(ct.sum(axis=1), axis=0)[v["level"]]
     assert abs(v["top_mean"] - share.max()) < 1e-12 and abs(v["bottom_mean"] - share.min()) < 1e-12
     assert second_way.compare(result)["n_differ"] == 0
+
+
+def test_explain_numbers_of_a_dataset_analysis(profile, assets):
+    """7.2: a coefficient, a metric and a table cell of an analysis open where they came from."""
+    from app.models import Run
+    from app.services.explain import cell_keys, explain
+
+    out, _ = assess(QUESTIONS["regression"], profile, DATA)
+    plan = out["plan"]
+    code = generate_code(plan, profile)
+    job = new_job_dir("test")
+    shutil.copyfile(assets / "district_indicators.csv", job / "inputs" / "district_indicators.csv")
+    (job / "code" / "main.py").write_text(code)
+    sel, res = execute(job, "template")
+    result = collect_outputs(job, job / "c")["result"]
+    shutil.rmtree(job)
+    assert res.exit_code == 0, res.stderr[-2000:]
+    result["crosscheck"] = second_way.compare(result)
+    run = Run(id="r2", kind="analysis", code=code, outputs=result, plan_snapshot=plan, status="succeeded",
+              code_origin="template")
+    key = next(k for k in result["values"] if k.startswith("coef:") and k != "coef:Intercept")
+    e = explain(run, key)
+    assert e["printed"]["table_id"] == "coefficients" and e["printed"]["column"] == "estimate"
+    assert "fit = smf.ols" in e["code"][0]["text"] and e["second"]["status"] == "agree"
+    assert any(s["notes"] for s in e["steps"])                      # the listwise-deletion decision, at least
+    m = explain(run, "metric:R²")
+    assert m["value"] == next(x["value"] for x in result["metrics"] if x["name"] == "R²")
+    assert "add_metric('R²'" in m["code"][0]["text"]
+    ck = cell_keys(run)
+    assert set(ck["coefficients"].values()) >= {k for k in result["values"] if k.startswith(("coef:", "se:", "p:"))}
+    other = explain(run, "cell:vif:0:VIF") if any(t["id"] == "vif" for t in result["tables"]) else None
+    if other:
+        assert "key" not in other and "add_table('vif'" in other["code"][0]["text"]

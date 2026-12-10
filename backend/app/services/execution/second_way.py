@@ -38,6 +38,7 @@ def cc_put(key, value, how):
         value = float("nan")
     SECOND["values"][key] = value if math.isfinite(value) else None
     SECOND["how"][key] = how
+    LINES["second"][key] = where()
 
 
 def cc_skip(key, why):
@@ -328,7 +329,9 @@ def label(key: str) -> str:
     if kind == "stat":
         stat, _, var = rest.partition(":")
         var, _, grp = var.partition("|")
-        return f"{stat} of {var.replace(':', ' = ')}" + (f" ({grp})" if grp else "")
+        words = {"count": "Count", "pct": "Percent", "mean": "Mean", "median": "Median", "sd": "SD", "min": "Minimum",
+                 "max": "Maximum"}.get(stat, stat)
+        return (words if var in {"", "_"} else f"{words} of {var.replace(':', ' = ')}") + (f" ({grp})" if grp else "")
     if kind in {"mean", "median"} and rest:
         return f"{names[kind]} {rest}"
     fixed = {"n": "Observations", "r2": "R²", "diff": "Difference in means", "diff_ci_low": "Difference, 95% CI low",

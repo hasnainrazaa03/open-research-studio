@@ -960,3 +960,11 @@ main:focus { outline: none; }
   .sweep-table th[scope=row], .sweep-table td, .sweep-table td.num, .table.compact.sweep-table td { border: 0; padding: 2px 10px; text-align: left; }
   .sweep-table td::before { content: attr(data-label) ": "; color: var(--ink-3); font-weight: 600; }
 }
+
+/* 7.2 Explain this number */
+.num-link { font: inherit; color: inherit; background: none; border: 0; padding: 0 1px; cursor: pointer; border-bottom: 1px dotted #9aa6bd; border-radius: 2px; font-variant-numeric: tabular-nums; }
+.num-link:hover { color: var(--primary); border-bottom-color: var(--primary); }
+.num-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.explain h4 { font-size: 13px; font-weight: 700; color: var(--ink-2); margin: 0; }
+.code-view.excerpt { max-height: 240px; font-size: 12px; }
+.code-view tr.hl-soft td { background: rgba(124, 92, 255, .07); }
