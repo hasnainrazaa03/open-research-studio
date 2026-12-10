@@ -187,6 +187,22 @@ def test_compare_two_runs(client, assets):
     client.delete(f"/api/projects/{p['id']}")
 
 
+def explorable_data(text: str) -> dict:
+    """The data an explorable report carries, after checking that it loads nothing and runs only its own script."""
+    import base64
+    import hashlib
+    import json
+    import re
+
+    csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', text).group(1)
+    assert "default-src 'none'" in csp and "connect-src 'none'" in csp
+    script = re.search(r"<script>(.*?)</script>", text, re.S).group(1)
+    assert f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'" in csp
+    assert "<script src" not in text and "http://" not in text and "https://" not in text and "<link" not in text
+    raw = re.search(r'<script type="application/json" id="data">(.*?)</script>', text, re.S).group(1)
+    return json.loads(raw.replace("<\\/", "</").replace("<\\!--", "<!--"))
+
+
 def test_decision_variants(client, assets):
     p = client.post("/api/projects", json={"kind": "paper"}).json()
     for role, name in [("paper", "rural_broadband_paper.pdf"), ("data", "rural_broadband_survey.csv")]:
@@ -216,6 +232,18 @@ def test_decision_variants(client, assets):
     effect = {x["id"]: x["effect"] for x in v["sensitivity"]}
     assert effect[zero["changed"][0]] == "worse" and effect["se_type"] == "within_rounding"  # SEs move, still round
     assert v["best"] == {"n_matched": 8, "n_checked": 8, "n_combinations": 4}   # HC0-HC3 all match: a tie, not "the" answer
+    # 7.3: the explorable report switches between these precomputed runs, with the paper's values beside them
+    page = client.get(f"/api/runs/{run['id']}/export/explorable")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    data = explorable_data(page.text)
+    assert len(data["variants"]) == 6 and sum(x["is_base"] for x in data["variants"]) == 1
+    assert {d["id"] for d in data["decisions"]} == {d["id"] for d in v["decisions"]}
+    assert data["mode"] == "one decision at a time" and len(data["values"]) == 8
+    assert all(x["reference"] is not None and x["where"] for x in data["values"])
+    base = next(x for x in data["variants"] if x["is_base"])
+    assert base["run_id"] == run["id"] and base["choices"] == data["start"] and base["n_matched"] == 8
+    assert sorted(base["status"].values()) == ["match"] * 8 and base["crosscheck"].startswith("All ")
+    assert "R00001" not in page.text                                              # numbers only, never rows
     # A variant's own summary points back to the same family; running again creates nothing new
     assert client.get(f"/api/plans/{zero['plan_id']}/variants").json()["base_id"] == plan["id"]
     assert client.post(f"/api/plans/{zero['plan_id']}/variants").json()["run_ids"] == []

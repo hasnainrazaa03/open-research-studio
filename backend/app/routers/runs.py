@@ -354,6 +354,15 @@ def explain_number(run_id: str, ref: str, db: Session = Depends(get_db)) -> dict
 def export_run(run_id: str, fmt: str, include_inputs: bool = False, db: Session = Depends(get_db)) -> Response:
     r = _run(db, run_id)
     p = db.get(Project, r.project_id)
+    if fmt == "explorable":
+        from ..services.explorable import explorable_html
+
+        try:
+            page = explorable_html(db, r)
+        except ValueError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from exc
+        return Response(page, media_type="text/html; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="explorable-report-{r.id}.html"'})
     if fmt == "script":
         return Response(r.code, media_type="text/x-python",
                         headers={"Content-Disposition": f'attachment; filename="{script_name(r)}"'})

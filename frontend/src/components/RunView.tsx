@@ -51,12 +51,13 @@ const EXPORTS = [
   { fmt: "summary", label: "Run summary (.md)", icon: "paper" },
   { fmt: "results", label: "Results (.json)", icon: "table" },
   { fmt: "zip", label: "Everything (.zip)", icon: "download" },
+  { fmt: "explorable", label: "Explorable report (.html)", icon: "layers" },
 ];
 
 export function ExportMenu({ run }: { run: Run }) {
   return (
     <div className="row wrap" style={{ gap: 6 }}>
-      {EXPORTS.filter((e) => run.code_origin !== "uploaded" || !["notebook", "script"].includes(e.fmt)).map((e) => (
+      {EXPORTS.filter((e) => run.code_origin !== "uploaded" || !["notebook", "script", "explorable"].includes(e.fmt)).map((e) => (
         <a key={e.fmt} className="btn sm" href={`/api/runs/${run.id}/export/${e.fmt}`}>
           <Icon name={e.icon} size={14} />{e.label}
         </a>

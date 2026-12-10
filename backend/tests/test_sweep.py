@@ -46,6 +46,22 @@ def test_sweep_runs_each_settled_choice_once_and_reports_beside_the_primary(clie
         assert abs(by["cluster"]["values"][k]["value"] - sw["primary"]["values"][k]["value"]) < 1e-9
         code = client.get(f"/api/runs/{by['cluster']['run']['id']}").json()["code"]
         assert "cov_type='cluster'" in code
+        # 7.3: the explorable report switches each settled choice to its variant (one at a time)
+        from tests.test_api import explorable_data
+
+        page = client.get(f"/api/runs/{run['id']}/export/explorable")
+        assert page.status_code == 200
+        data = explorable_data(page.text)
+        assert {d["id"] for d in data["decisions"]} == ids and data["mode"] == "one choice at a time"
+        assert len(data["variants"]) == len(ids) + 1 and all(len(d["options"]) == 2 for d in data["decisions"])
+        assert {x["key"] for x in data["values"]} == set(sw["primary"]["values"]) | {"Rows used"}
+        tv = next(x for x in data["variants"] if x["choices"]["trim"] == "variant")
+        assert tv["values"]["Rows used"] == by["trim"]["n_used"] and sum(c == "variant" for c in tv["choices"].values()) == 1
+        assert "D0001" not in page.text                                            # numbers only, never rows
+        # The same file from a variant's own run starts from that variant
+        vdata = explorable_data(client.get(f"/api/runs/{by['trim']['run']['id']}/export/explorable").text)
+        assert len(vdata["variants"]) == len(ids) + 1 and vdata["start"]["trim"] == "variant"
+        assert sum(c == "variant" for c in vdata["start"].values()) == 1
 
         # Variant runs say what they are; the report keeps them beside the primary, not as results of their own.
         vrun = client.get(f"/api/runs/{by['trim']['run']['id']}").json()
