@@ -266,8 +266,8 @@ def test_the_second_computation_catches_hc0_reported_as_hc1_for_logit(sample, as
     fixed = _run_code(code, assets)
     cc = second_way.compare(fixed)
     assert cc["n_differ"] == 0 and cc["n_agree"] > 20
-    old = re.sub(r"_model = smf\.logit\((.*?)\)\nfit = _model\.fit\(disp=0, cov_type='cluster'[^\n]*\n",
-                 r"fit = smf.logit(\1).fit(disp=0, cov_type='HC1')\n", code)
+    old = re.sub(r"    _model = smf\.logit\((.*?)\)\n    fit = _model\.fit\(disp=0, cov_type='cluster'[^\n]*\n",
+                 r"    fit = smf.logit(\1).fit(disp=0, cov_type='HC1')\n", code)
     assert old != code and "np.arange(len(_model.endog))" not in old
     cc_old = second_way.compare(_run_code(old, assets))
     differ = set(cc_old["differ_keys"])
