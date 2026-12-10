@@ -106,6 +106,12 @@ OTHER_TESTS = re.compile(
     r"\b(adjusted|corrected)|(adjusted|corrected) (for )?multiple|corrected p|bonferroni|\bholm\b|[šs]id[áa]k|benjamini|"
     r"hochberg|yekutieli|\bfdr\b|false discovery|family[- ]?wise|\bfwer\b|\bq[- ]?values?\b|\bromano\b|westfall|"
     r"sharpened", re.I)
+# Stars that test something other than "the coefficient is zero", said in the table's own note or caption ("the test
+# that the coefficient equals one", "significance of the difference from column (1)").
+OTHER_NULL = re.compile(r"(?i)\b(tests?|testing|hypothes[ie]s)\s+(that|whether|of)\s+(the\s+)?(coefficients?|estimates?|"
+                        r"effects?)\s+(equals?|is equal to|are equal to|=)\s*(one|1|unity)\b|\b(significan\w*|stars?)\b[^.]{0,40}"
+                        r"\bdifferences?\s+(from|with|to|relative to|between)\s+(the\s+)?(columns?|col\.|models?|specifications?|"
+                        r"the\s+(control|baseline|first|previous))|\bdifferent\s+from\s+(one|1|unity)\b")
 # The note says the shares are of those who answered (so a row's N may be smaller than the table's).
 ANSWERED = re.compile(r"\banswered\b|\bresponded\b|\bnon-?missing\b|\bvalid (percent|percentages|responses|answers|"
                       r"cases)\b|\bexcluding missing\b|\bmissing\b[^.]{0,40}\bexcluded\b|\bavailable (data|cases)\b|"
@@ -496,7 +502,7 @@ def _test_wording(target: dict, document: dict | None, panel: str | None = None)
               ("the table's headings", " ".join(heads), False),
               ("the panel heading", panel or "", False)]
     for where, text, sentences in places:
-        m = OTHER_TESTS.search(text)
+        m = OTHER_TESTS.search(text) or (OTHER_NULL.search(text) if sentences else None)
         if m:
             return f"{where}: “{_quote(text, m) if sentences else _short_quote(text, m)}”"
     for sent in (document or {}).get("sentences", []):
@@ -525,6 +531,17 @@ def _own_table_id(base: str) -> str | None:
     if ident[:1].isdigit() and pre:
         ident = ("A" if pre.startswith("appendix") else "E") + ident
     return ident
+
+
+CONTRAST_BEFORE = re.compile(r"(?i)\b(unlike|compared\s+(with|to)|in\s+contrast\s+(with|to)|contrary\s+to|as\s+opposed\s+to|"
+                             r"relative\s+to|different\s+from|rather\s+than|instead\s+of|than\s+(in\s+)?)\s*(the\s+)?$")
+
+
+def _names_table(text: str, me: str | None) -> bool:
+    """The text names this table other than to contrast it ("Unlike Table 5, Table 6 reports standard errors" is not
+    about Table 5)."""
+    return bool(me) and any(me in ids and not CONTRAST_BEFORE.search(text[max(0, pos - 30):pos])
+                            for pos, ids in _tables_named(text))
 
 
 def _tables_named(text: str) -> list[tuple[int, set[str]]]:
@@ -1276,8 +1293,7 @@ def _regression(target: dict, document: dict | None, out: dict) -> None:
     looks_like_t = bool(under) and all(abs(x) >= 1.6 for x in under)
     base_id = re.sub(r",\s*panel\s+\w+$", "", target.get("label") or "", flags=re.I)
     me_ = _own_table_id(base_id)
-    about = [x.get("text") or "" for x in (document or {}).get("sentences", [])
-             if me_ and any(me_ in ids for _, ids in _tables_named(x.get("text") or ""))]
+    about = [x.get("text") or "" for x in (document or {}).get("sentences", []) if _names_table(x.get("text") or "", me_)]
     brk: set[str] = set()
     brk_where: dict[str, str] = {}
     below_brk: set[str] = set()
